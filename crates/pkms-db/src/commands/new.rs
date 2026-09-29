@@ -123,12 +123,15 @@ pub fn execute(config: &crate::NoteCreationConfig, opts: &NewOptions) -> Result<
         let _ = writeln!(content, ":END:\n#+title: {}", opts.title);
 
         if let Some(ref tags) = opts.tags
-            && !tags.is_empty()
+            && tags.iter().any(|t| !t.is_empty())
         {
-            let ft = tags.iter().fold(String::new(), |mut acc, t| {
-                let _ = write!(acc, ":{t}:");
-                acc
-            });
+            let ft = tags
+                .iter()
+                .filter(|t| !t.is_empty())
+                .fold(String::from(":"), |mut acc, t| {
+                    let _ = write!(acc, "{t}:");
+                    acc
+                });
             let _ = writeln!(content, "#+filetags: {ft}");
         }
 

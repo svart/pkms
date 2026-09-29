@@ -52,10 +52,15 @@ fn test_new_with_tags() {
         "Tagged New",
         "--create",
         "--tags",
-        "foo,bar",
+        "foo,,bar",
     ]);
     assert!(status.success());
     assert_eq!(v["created"], true);
+    let content = fs::read_to_string(v["path"].as_str().unwrap()).unwrap();
+    assert!(
+        content.contains("\n#+filetags: :foo:bar:\n"),
+        "unexpected content:\n{content}"
+    );
 }
 
 #[test]
