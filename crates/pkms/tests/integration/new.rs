@@ -384,6 +384,25 @@ fn test_new_body_missing_file_creates_nothing() {
     assert!(!contains_file_with(&root, "missing_body"));
 }
 
+#[test]
+fn test_new_rejects_invalid_tags_and_creates_nothing() {
+    for tag in ["foo bar", "foo:bar"] {
+        let (_dir, root) = setup_db();
+        let (_stdout, stderr, status) = run(&[
+            "--db",
+            root.to_str().unwrap(),
+            "new",
+            "Bad Tag",
+            "--create",
+            "--tags",
+            tag,
+        ]);
+        assert!(!status.success(), "tag {tag:?} was accepted");
+        assert!(stderr.contains("Invalid org tag"), "stderr: {stderr}");
+        assert!(!contains_file_with(&root, "bad_tag"));
+    }
+}
+
 fn contains_file_with(dir: &std::path::Path, needle: &str) -> bool {
     fs::read_dir(dir).unwrap().any(|entry| {
         let path = entry.unwrap().path();

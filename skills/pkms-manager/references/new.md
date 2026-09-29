@@ -17,6 +17,8 @@ Without `--create`, `new` is a dry run. `--heading` generates a heading-level
 content from a file or stdin (`-`) after the generated header; it requires
 `--create`, conflicts with `--heading`, and the body must not repeat the
 `:PROPERTIES:`/`#+title` header.
+`--tags` rejects tags containing whitespace or `:`; use
+`some_tag`-style names.
 
 After creation or heading-ID changes, run:
 

@@ -56,6 +56,19 @@ pub fn execute(config: &crate::NoteCreationConfig, opts: &NewOptions) -> Result<
     let ignore = config.org.ignore_patterns.as_slice();
     let new_notes_dir = config.new_notes_dir.as_path();
 
+    let tags: Vec<String> = opts
+        .tags
+        .iter()
+        .flatten()
+        .filter(|t| !t.is_empty())
+        .cloned()
+        .collect();
+    let filetags = if tags.is_empty() {
+        None
+    } else {
+        Some(pkms_org::org_edit::format_filetags(&tags)?)
+    };
+
     let mut uuid = uuid::Uuid::new_v4().to_string();
     let slug = title_to_slug(&opts.title);
     let now = chrono::Local::now();
@@ -122,16 +135,7 @@ pub fn execute(config: &crate::NoteCreationConfig, opts: &NewOptions) -> Result<
 
         let _ = writeln!(content, ":END:\n#+title: {}", opts.title);
 
-        if let Some(ref tags) = opts.tags
-            && tags.iter().any(|t| !t.is_empty())
-        {
-            let ft = tags
-                .iter()
-                .filter(|t| !t.is_empty())
-                .fold(String::from(":"), |mut acc, t| {
-                    let _ = write!(acc, "{t}:");
-                    acc
-                });
+        if let Some(ref ft) = filetags {
             let _ = writeln!(content, "#+filetags: {ft}");
         }
 

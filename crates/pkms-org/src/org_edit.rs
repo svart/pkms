@@ -33,20 +33,27 @@ pub fn update_filetags(path: impl AsRef<Path>, tags: &[String]) -> Result<bool> 
     Ok(true)
 }
 
-fn update_filetags_in_content(content: &str, tags: &[String]) -> Result<String> {
-    let mut tags = tags
-        .iter()
-        .map(|tag| tag.trim().to_string())
-        .collect::<Vec<_>>();
-    for tag in &tags {
+/// Format tags as a canonical `#+filetags:` value (`:a:b:`), keeping their order.
+/// Rejects an empty list and tags that are empty or contain colons or whitespace.
+pub fn format_filetags(tags: &[String]) -> Result<String> {
+    for tag in tags {
         ensure!(
             !tag.is_empty() && tag.chars().all(|ch| ch != ':' && !ch.is_whitespace()),
             "Invalid org tag '{tag}': tags cannot be empty or contain colons or whitespace"
         );
     }
+    ensure!(!tags.is_empty(), "At least one org tag is required");
+    Ok(format!(":{}:", tags.join(":")))
+}
+
+fn update_filetags_in_content(content: &str, tags: &[String]) -> Result<String> {
+    let mut tags = tags
+        .iter()
+        .map(|tag| tag.trim().to_string())
+        .collect::<Vec<_>>();
     tags.sort();
     tags.dedup();
-    ensure!(!tags.is_empty(), "At least one org tag is required");
+    let directive = format!("#+filetags: {}", format_filetags(&tags)?);
 
     let mut lines = content
         .split_inclusive('\n')
@@ -62,7 +69,6 @@ fn update_filetags_in_content(content: &str, tags: &[String]) -> Result<String> 
             (!newline.is_empty()).then_some(newline)
         })
         .unwrap_or("\n");
-    let directive = format!("#+filetags: :{}:", tags.join(":"));
 
     if let Some(index) = org_keyword_position(&lines, "#+filetags:") {
         let (_, ending) = split_line_ending(&lines[index]);

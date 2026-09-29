@@ -205,6 +205,10 @@ Write the boilerplate file:
 pkms new "My Note" --create --tags "project,idea" --aliases "Alias One,Alias Two"
 ```
 
+Tags are written in the given order as `#+filetags: :project:idea:`. Empty
+items are skipped; a tag containing whitespace or `:` is rejected before
+anything is written.
+
 Write the note with body content from a file, or from stdin with `-`:
 
 ```bash
