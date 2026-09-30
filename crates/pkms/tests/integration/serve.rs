@@ -51,7 +51,7 @@ fn test_serve_renders_initial_note_and_linked_note() {
     assert!(favicon.contains("HTTP/1.1 200 OK"));
     assert!(favicon.contains("Content-Type: image/svg+xml"));
     assert!(favicon.contains("aria-label=\"pkms\""));
-    assert!(favicon.contains("stroke=\"#f0c85a\""));
+    assert!(favicon.contains("fill=\"#f0c85a\""));
 
     let linked = http_get(host_port, "/?id=bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb");
     assert!(linked.contains("<h1>Note B</h1>"));
