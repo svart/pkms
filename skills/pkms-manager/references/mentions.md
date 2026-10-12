@@ -27,6 +27,10 @@ Behavior:
 - The target is a UUID, title, alias, or path. `-` reads org text from stdin;
   there is no implicit stdin detection. `--incoming` cannot read stdin.
 - A heading UUID target scans only that heading's subtree.
+- Matching is case-insensitive whole-word matching. All-caps names with two or
+  more letters (`TURN`, `LLMNR`) match only in capitals, and a hyphenated
+  compound such as "just-in-time" is one word, so it names neither `just` nor
+  `time`.
 - The command never reports text inside links, URLs, keyword lines, drawers,
   planning lines, src/example/export blocks, `~code~`, `=verbatim=`,
   timestamps, or heading tags.

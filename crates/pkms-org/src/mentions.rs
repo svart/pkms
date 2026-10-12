@@ -2,7 +2,11 @@
 //!
 //! [`MentionMatcher`] finds prose phrases that name a note by title or alias.
 //! Matching is case-insensitive, whole-word, and leftmost-longest without
-//! overlaps. Org syntax that is not prose is never matched: links, URLs,
+//! overlaps. Names written entirely in capitals with at least two letters,
+//! such as `TURN` or `LLMNR`, are acronyms and match only in that case, so the
+//! word "turn" does not name the TURN note. A hyphen between word characters
+//! joins them into one word: "just-in-time" does not mention `just`.
+//! Org syntax that is not prose is never matched: links, URLs,
 //! keyword lines, drawers, planning lines, src/example/export blocks, inline
 //! code/verbatim, timestamps, and heading keywords/tags.
 
@@ -57,7 +61,11 @@ pub struct MentionHit<'m> {
 
 #[derive(Debug, Default)]
 pub struct MentionMatcher {
+    /// Case-insensitive names, keyed by their lowercase form.
     names: HashMap<String, Vec<MentionTarget>>,
+    /// Acronym names, keyed exactly as written. Each entry also carries the
+    /// targets of the case-insensitive name with the same letters.
+    acronyms: HashMap<String, Vec<MentionTarget>>,
     first_chars: HashSet<char>,
     /// Distinct name lengths in chars, longest first.
     lengths: Vec<usize>,
@@ -82,11 +90,18 @@ impl MentionMatcher {
             matcher.first_chars.extend(first.to_lowercase());
             lengths.insert(name.chars().count());
 
-            let targets = matcher.names.entry(name.to_lowercase()).or_default();
-            match targets.iter_mut().find(|target| target.uuid == uuid) {
-                Some(existing) if kind == MentionKind::Title => existing.kind = kind,
-                Some(_) => {}
-                None => targets.push(MentionTarget { uuid, kind }),
+            let targets = if is_acronym(name) {
+                matcher.acronyms.entry(name.to_string()).or_default()
+            } else {
+                matcher.names.entry(name.to_lowercase()).or_default()
+            };
+            add_target(targets, uuid, kind);
+        }
+        for (acronym, targets) in &mut matcher.acronyms {
+            if let Some(shared) = matcher.names.get(&acronym.to_lowercase()) {
+                for target in shared {
+                    add_target(targets, target.uuid.clone(), target.kind);
+                }
             }
         }
         matcher.lengths = lengths.into_iter().collect();
@@ -95,7 +110,7 @@ impl MentionMatcher {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
+        self.names.is_empty() && self.acronyms.is_empty()
     }
 
     /// Scan org text and return non-overlapping mentions in document order.
@@ -141,15 +156,31 @@ impl MentionMatcher {
         }
         self.lengths.iter().find_map(|&len| {
             let end = start + len;
-            if end > chars.len() || chars.get(end).copied().is_some_and(is_word_char) {
+            if end > chars.len() || continues_word(chars, end) {
                 return None;
             }
-            let candidate: String = chars[start..end].iter().collect::<String>().to_lowercase();
-            self.names
+            let candidate: String = chars[start..end].iter().collect();
+            self.acronyms
                 .get(&candidate)
+                .or_else(|| self.names.get(&candidate.to_lowercase()))
                 .map(|targets| (len, targets.as_slice()))
         })
     }
+}
+
+/// Add a target unless the note is already present; a title wins over an alias.
+fn add_target(targets: &mut Vec<MentionTarget>, uuid: NoteId, kind: MentionKind) {
+    match targets.iter_mut().find(|target| target.uuid == uuid) {
+        Some(existing) if kind == MentionKind::Title => existing.kind = kind,
+        Some(_) => {}
+        None => targets.push(MentionTarget { uuid, kind }),
+    }
+}
+
+/// A name of capitals only, with at least two letters, is an acronym.
+fn is_acronym(name: &str) -> bool {
+    let letters: Vec<char> = name.chars().filter(|c| c.is_alphabetic()).collect();
+    letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase())
 }
 
 /// Return the `id:` link targets present in org text.
@@ -234,9 +265,22 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// True when the char at `idx` continues the word that ends just before it:
+/// a word char, or a hyphen followed by a word char.
+fn continues_word(chars: &[char], idx: usize) -> bool {
+    match chars.get(idx) {
+        Some(&'-') => chars.get(idx + 1).copied().is_some_and(is_word_char),
+        Some(&c) => is_word_char(c),
+        None => false,
+    }
+}
+
 fn is_candidate_start(chars: &[char], idx: usize) -> bool {
     let c = chars[idx];
-    c != MASK && !c.is_whitespace() && (idx == 0 || !is_word_char(chars[idx - 1]))
+    let after_word = idx > 0
+        && (is_word_char(chars[idx - 1])
+            || (chars[idx - 1] == '-' && idx > 1 && is_word_char(chars[idx - 2])));
+    c != MASK && !c.is_whitespace() && !after_word
 }
 
 #[cfg(test)]
@@ -394,6 +438,61 @@ Rust in a quote
                     kind: MentionKind::Alias
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn does_not_match_parts_of_hyphenated_compounds() {
+        let m = matcher(&[
+            ("just", A, MentionKind::Title),
+            ("time", B, MentionKind::Title),
+        ]);
+
+        assert_eq!(
+            phrases(&m, "A just-in-time compiler, not just in time."),
+            vec![(1, 30, "just".to_string()), (1, 38, "time".to_string())]
+        );
+    }
+
+    #[test]
+    fn matches_hyphenated_names_only_as_whole_compounds() {
+        let m = matcher(&[("Wi-Fi", A, MentionKind::Title)]);
+
+        assert_eq!(
+            phrases(&m, "Use Wi-Fi, not Wi-Fi-only mode."),
+            vec![(1, 5, "Wi-Fi".to_string())]
+        );
+    }
+
+    #[test]
+    fn matches_all_caps_names_only_in_the_same_case() {
+        let m = matcher(&[("TURN", A, MentionKind::Title)]);
+
+        assert_eq!(
+            phrases(&m, "TURN relays media. Turn left, then turn right."),
+            vec![(1, 1, "TURN".to_string())]
+        );
+    }
+
+    #[test]
+    fn lowercase_phrase_skips_acronym_sharing_its_name() {
+        let m = matcher(&[
+            ("TURN", A, MentionKind::Title),
+            ("Turn", B, MentionKind::Alias),
+        ]);
+
+        let hits = m.find_mentions("TURN and turn");
+
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].targets.len(), 2);
+        assert_eq!(hits[0].targets[0].uuid, A);
+        assert_eq!(hits[0].targets[1].uuid, B);
+        assert_eq!(
+            hits[1].targets,
+            &[MentionTarget {
+                uuid: NoteId::new(B),
+                kind: MentionKind::Alias
+            }]
         );
     }
 

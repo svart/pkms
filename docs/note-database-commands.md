@@ -160,8 +160,12 @@ pkms mentions <uuid-or-title> --output-format ndjson
 pkms mentions - < draft.org                        # a draft not yet saved
 ```
 
-Matching is case-insensitive and Unicode-aware. A match must be a whole word:
-the characters on both sides must not be letters, digits, or `_`. When names
+Matching is case-insensitive and Unicode-aware, except for acronyms: a name
+written entirely in capitals with at least two letters, such as `TURN` or
+`LLMNR`, matches only in capitals, so the word "turn" does not name the `TURN`
+note. A match must be a whole word: the characters on both sides must not be
+letters, digits, or `_`, and a hyphen between word characters joins them into
+one word, so "just-in-time" mentions neither `just` nor `time`. When names
 overlap, the longest one wins, so `Machine Learning` beats `Learning`. The
 scanner skips text that is not prose:
 
