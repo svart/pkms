@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Component, Path},
     time::UNIX_EPOCH,
@@ -30,6 +30,8 @@ pub(crate) struct OrgSourceInventory {
     pub root: String,
     pub discovered_files: u64,
     pub note_ids: HashSet<String>,
+    /// Content hash of each unique source note, keyed by note ID.
+    pub note_hashes: HashMap<String, String>,
     pub empty_notes: u64,
     pub excluded_files: u64,
 }
@@ -64,6 +66,7 @@ fn export_org_notes_with_inventory(
     let discovered_files = results.len() as u64;
     let mut records = Vec::new();
     let mut note_ids = HashSet::new();
+    let mut note_hashes = HashMap::new();
     let mut empty_notes = 0;
     let mut excluded_files = 0;
     for result in results {
@@ -87,6 +90,10 @@ fn export_org_notes_with_inventory(
         let aliases = clean_list(result.parsed.aliases.clone());
         let tags = clean_list(result.parsed.filetags.clone());
         let updated_at = modified_unix_seconds(&result.path)?;
+        let note_hash = content_hash(raw_content);
+        if unique_note_id {
+            note_hashes.insert(note_id.as_str().to_string(), note_hash.clone());
+        }
 
         records.push(RetrievalRecord::Note(NoteRecord {
             schema_version: SUPPORTED_SCHEMA_VERSION,
@@ -96,7 +103,7 @@ fn export_org_notes_with_inventory(
             aliases: aliases.clone(),
             tags: tags.clone(),
             updated_at,
-            content_hash: content_hash(raw_content),
+            content_hash: note_hash,
         }));
 
         let chunks = chunk_note(ChunkNoteInput {
@@ -123,6 +130,7 @@ fn export_org_notes_with_inventory(
             root: display_path(&root),
             discovered_files,
             note_ids,
+            note_hashes,
             empty_notes,
             excluded_files,
         },

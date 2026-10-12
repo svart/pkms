@@ -232,6 +232,53 @@ fn test_rag_status_reports_source_index_completeness() {
 }
 
 #[test]
+fn test_rag_status_reports_notes_changed_since_index() {
+    let db = TestDb::clean();
+    db.write_roam(
+        "edited.org",
+        ":PROPERTIES:\n:ID:       2a2a2a2a-2a2a-4a2a-8a2a-2a2a2a2a2a2a\n:END:\n#+title: Edited\n\nOriginal body.\n",
+    );
+    db.write_roam(
+        "untouched.org",
+        ":PROPERTIES:\n:ID:       2b2b2b2b-2b2b-4b2b-8b2b-2b2b2b2b2b2b\n:END:\n#+title: Untouched\n\nStable body.\n",
+    );
+    let rag_db = db.root().join("rag.sqlite3");
+    let (_, stderr, status) = run_hash(&[
+        "--db",
+        db.root().to_str().unwrap(),
+        "rag",
+        "index",
+        "--rag-db",
+        rag_db.to_str().unwrap(),
+    ]);
+    assert!(status.success(), "index failed: {stderr}");
+    let status_args = [
+        "--db",
+        db.root().to_str().unwrap(),
+        "--output-format",
+        "json",
+        "rag",
+        "status",
+        "--rag-db",
+        rag_db.to_str().unwrap(),
+    ];
+
+    let (fresh, status) = run_hash_json(&status_args);
+    assert!(status.success());
+    assert_eq!(fresh["source"]["changed_notes"], 0);
+
+    db.write_roam(
+        "edited.org",
+        ":PROPERTIES:\n:ID:       2a2a2a2a-2a2a-4a2a-8a2a-2a2a2a2a2a2a\n:END:\n#+title: Edited\n\nOriginal body.\n\nA paragraph added after indexing.\n",
+    );
+    let (edited, status) = run_hash_json(&status_args);
+    assert!(status.success());
+    assert_eq!(edited["source"]["indexed_notes"], 2);
+    assert_eq!(edited["source"]["missing_notes"], 0);
+    assert_eq!(edited["source"]["changed_notes"], 1);
+}
+
+#[test]
 fn test_rag_index_and_status_share_configured_ignore_patterns() {
     let db = TestDb::clean();
     db.write_roam(

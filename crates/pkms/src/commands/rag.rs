@@ -223,14 +223,18 @@ fn render_status(ctx: &OutputContext, status: &pkms_rag::StatusResponse) -> Resu
         println!("Source root: {}", source.root);
         println!("Source files: {} discovered", source.discovered_files);
         println!(
-            "Source notes: {} indexable, {} indexed, {} empty, {} excluded, {} missing",
+            "Source notes: {} indexable, {} indexed, {} empty, {} excluded, {} missing, {} changed",
             source.indexable_notes,
             source.indexed_notes,
             source.empty_notes,
             source.excluded_files,
-            source.missing_notes
+            source.missing_notes,
+            source.changed_notes
         );
         println!("Orphaned index notes: {}", source.orphaned_index_notes);
+        if source.missing_notes + source.changed_notes > 0 {
+            println!("Index is behind the source; run `pkms rag index` to refresh it.");
+        }
     }
     Ok(())
 }

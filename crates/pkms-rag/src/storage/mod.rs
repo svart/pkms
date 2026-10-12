@@ -42,8 +42,21 @@ impl RagIndex {
         let connection = sqlite::connect(&self.db_path)?;
         let mut status = sqlite::status(&connection, &self.db_path)?;
         let source = crate::org_export::inspect_org_source_with_ignore(root, ignore_patterns)?;
-        let indexed_ids = sqlite::indexed_note_ids(&connection)?;
-        let indexed_notes = source.note_ids.intersection(&indexed_ids).count() as u64;
+        let indexed_hashes = sqlite::indexed_note_hashes(&connection)?;
+        let indexed_notes = source
+            .note_ids
+            .iter()
+            .filter(|id| indexed_hashes.contains_key(*id))
+            .count() as u64;
+        let changed_notes = source
+            .note_hashes
+            .iter()
+            .filter(|(id, hash)| {
+                indexed_hashes
+                    .get(*id)
+                    .is_some_and(|indexed| indexed != *hash)
+            })
+            .count() as u64;
         status.source = Some(crate::models::SourceStatus {
             root: source.root,
             discovered_files: source.discovered_files,
@@ -52,7 +65,8 @@ impl RagIndex {
             empty_notes: source.empty_notes,
             excluded_files: source.excluded_files,
             missing_notes: source.note_ids.len() as u64 - indexed_notes,
-            orphaned_index_notes: indexed_ids.len() as u64 - indexed_notes,
+            changed_notes,
+            orphaned_index_notes: indexed_hashes.len() as u64 - indexed_notes,
         });
         Ok(status)
     }

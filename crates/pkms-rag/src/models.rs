@@ -279,6 +279,9 @@ pub struct SourceStatus {
     pub empty_notes: u64,
     pub excluded_files: u64,
     pub missing_notes: u64,
+    /// Notes present in source and index whose content changed since indexing.
+    #[serde(default)]
+    pub changed_notes: u64,
     pub orphaned_index_notes: u64,
 }
 

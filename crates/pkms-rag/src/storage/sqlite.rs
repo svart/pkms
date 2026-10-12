@@ -2,7 +2,7 @@
 
 use std::{
     cmp::Ordering,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
@@ -222,15 +222,18 @@ pub(crate) fn status(conn: &Connection, db_path: impl AsRef<Path>) -> Result<Sta
     })
 }
 
-pub(crate) fn indexed_note_ids(conn: &Connection) -> Result<HashSet<String>> {
+/// Content hash of every indexed note, keyed by note ID.
+pub(crate) fn indexed_note_hashes(conn: &Connection) -> Result<HashMap<String, String>> {
     let mut stmt = conn
-        .prepare("SELECT note_id FROM notes")
-        .context("failed to prepare indexed note ID query")?;
+        .prepare("SELECT note_id, content_hash FROM notes")
+        .context("failed to prepare indexed note hash query")?;
     let rows = stmt
-        .query_map([], |row| row.get::<_, String>(0))
-        .context("failed to query indexed note IDs")?;
-    rows.collect::<rusqlite::Result<HashSet<_>>>()
-        .context("failed to read indexed note IDs")
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .context("failed to query indexed note hashes")?;
+    rows.collect::<rusqlite::Result<HashMap<_, _>>>()
+        .context("failed to read indexed note hashes")
 }
 
 fn set_metadata(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {

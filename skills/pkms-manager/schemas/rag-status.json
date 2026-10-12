@@ -23,6 +23,7 @@
         "empty_notes": { "type": "integer" },
         "excluded_files": { "type": "integer" },
         "missing_notes": { "type": "integer" },
+        "changed_notes": { "type": "integer" },
         "orphaned_index_notes": { "type": "integer" }
       },
       "required": [
@@ -33,6 +34,7 @@
         "empty_notes",
         "excluded_files",
         "missing_notes",
+        "changed_notes",
         "orphaned_index_notes"
       ],
       "additionalProperties": false
