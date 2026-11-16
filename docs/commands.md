@@ -104,6 +104,7 @@ When built with `--features web`:
 ```bash
 pkms serve <target>
 pkms serve <target> --port 0
+pkms serve <target> --open
 pkms serve docs/guide.md
 ```
 

@@ -33,6 +33,16 @@ JSON output prints the same startup event in structured form:
 pkms serve <target> --output-format json
 ```
 
+`--open` opens the startup URL in the default browser once the server is
+ready (`xdg-open` on Linux, `open` on macOS, `cmd /C start` on Windows):
+
+```bash
+pkms serve <uuid-or-title> --open
+```
+
+If no browser opener is available, the server prints a warning to stderr and
+keeps serving.
+
 The process stays in the foreground until interrupted.
 
 ## What It Renders

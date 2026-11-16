@@ -652,6 +652,152 @@ fn test_serve_heading_scoped_attachment() {
     let _ = child.wait();
 }
 
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn test_serve_open_flag_opens_startup_url_in_browser() {
+    let _server_guard = lock_server_test();
+    let (_dir, root) = setup_db();
+    let config_home = setup_test_config_home();
+    let bin_dir = tempfile::tempdir().unwrap();
+    let marker = bin_dir.path().join("opened-url.txt");
+    write_fake_browser_opener(bin_dir.path());
+
+    let mut child = Command::new(pkms_binary())
+        .args([
+            "--db",
+            root.to_str().unwrap(),
+            "serve",
+            "Note A",
+            "--port",
+            "0",
+            "--open",
+        ])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .env("PATH", bin_dir.path())
+        .env("PKMS_TEST_BROWSER_MARKER", &marker)
+        .env_remove("PKMS_DB_ROOT")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn pkms serve");
+
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert!(
+        line.starts_with("Serving http://"),
+        "unexpected line: {line}"
+    );
+    let url = line.trim().strip_prefix("Serving ").unwrap().to_string();
+
+    let opened = wait_for_browser_marker(&marker);
+    assert_eq!(opened, url);
+
+    let (_, rest) = url.split_once("://").unwrap();
+    let (host_port, path) = rest.split_once('/').unwrap();
+    let response = http_get(host_port, &format!("/{path}"));
+    assert!(response.contains("HTTP/1.1 200 OK"));
+    assert!(response.contains("<h1>Note A</h1>"));
+
+    child.kill().unwrap();
+    let _ = child.wait();
+}
+
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn test_serve_open_flag_without_browser_opener_keeps_serving() {
+    let _server_guard = lock_server_test();
+    let (_dir, root) = setup_db();
+    let config_home = setup_test_config_home();
+    let empty_bin = tempfile::tempdir().unwrap();
+
+    let mut child = Command::new(pkms_binary())
+        .args([
+            "--db",
+            root.to_str().unwrap(),
+            "serve",
+            "Note A",
+            "--port",
+            "0",
+            "--open",
+        ])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .env("PATH", empty_bin.path())
+        .env_remove("PKMS_DB_ROOT")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn pkms serve");
+
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert!(
+        line.starts_with("Serving http://"),
+        "unexpected line: {line}"
+    );
+    let url = line.trim().strip_prefix("Serving ").unwrap();
+    let (_, rest) = url.split_once("://").unwrap();
+    let (host_port, path) = rest.split_once('/').unwrap();
+
+    let response = http_get(host_port, &format!("/{path}"));
+    assert!(response.contains("HTTP/1.1 200 OK"));
+    assert!(response.contains("<h1>Note A</h1>"));
+
+    child.kill().unwrap();
+    let _ = child.wait();
+    let mut stderr = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
+    assert!(
+        stderr.contains("Failed to open browser"),
+        "unexpected stderr: {stderr}"
+    );
+}
+
+#[cfg(not(target_os = "windows"))]
+fn write_fake_browser_opener(bin_dir: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let path = bin_dir.join(opener);
+    std::fs::write(
+        &path,
+        "#!/bin/sh\nprintf '%s\\n' \"$1\" > \"$PKMS_TEST_BROWSER_MARKER\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(not(target_os = "windows"))]
+fn wait_for_browser_marker(marker: &std::path::Path) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if let Ok(content) = std::fs::read_to_string(marker) {
+            let trimmed = content.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "browser opener never wrote {}",
+            marker.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
 fn http_get(host_port: &str, path: &str) -> String {
     let mut stream = TcpStream::connect(host_port).unwrap();
     let write_result = write!(

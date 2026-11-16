@@ -61,6 +61,7 @@ pkms path <from> <to>
 
 ```bash
 pkms serve <target>
+pkms serve <target> --open
 ```
 
 It starts a foreground local web viewer. Internal links navigate with
@@ -68,7 +69,8 @@ It starts a foreground local web viewer. Internal links navigate with
 they resolve to allowed local paths. The initial target may be a UUID, title, or
 file path. The viewer shows collapsible floating
 contents and backlinks panels by default, plus hover previews for internal note
-links.
+links. `--open` opens the startup URL in the default browser; without a browser
+opener the server warns on stderr and keeps serving.
 
 `pkms rag` exists only in builds made with the `rag` feature. Use it for local
 retrieval indexing, search, cited retrieval, and the RAG HTTP API/UI.

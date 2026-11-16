@@ -674,6 +674,8 @@ pub struct ServeArgs {
         help = "Port to bind, or 0 for any free port"
     )]
     pub port: u16,
+    #[arg(long, help = "Open the served URL in the default browser")]
+    pub open: bool,
 }
 
 #[derive(Debug, Args)]
@@ -970,5 +972,21 @@ mod tests {
         assert!(help.contains("--rag-db"));
         assert!(help.contains("--embedding-batch-size"));
         assert!(help.contains("--embedding-max-body-chars"));
+    }
+
+    #[cfg(feature = "web")]
+    #[test]
+    fn serve_parses_open_flag() {
+        let cli = parse(&["pkms", "serve", "Note A", "--open"]);
+        let Command::Serve(args) = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(args.open);
+
+        let cli = parse(&["pkms", "serve", "Note A"]);
+        let Command::Serve(args) = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(!args.open);
     }
 }

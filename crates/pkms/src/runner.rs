@@ -123,14 +123,7 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
             &commands::path::options_from_args(args),
         ))?,
         #[cfg(feature = "web")]
-        Command::Serve(args) => success(commands::serve::run(
-            command_ctx,
-            &commands::serve::ServeOptions {
-                target: args.target.clone(),
-                host: args.host.clone(),
-                port: args.port,
-            },
-        ))?,
+        Command::Serve(args) => success(commands::serve::run(command_ctx, args))?,
     })
 }
 

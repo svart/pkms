@@ -63,6 +63,7 @@ a browser while keeping the source database local.
 ```bash
 cargo run --features web -- --db ~/Documents/org serve "Project Alpha"
 pkms serve <uuid-or-title> --port 0
+pkms serve <uuid-or-title> --open
 ```
 
 Start with [Web Viewer](web.md). Implementation details live in the
