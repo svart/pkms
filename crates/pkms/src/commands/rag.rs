@@ -213,7 +213,13 @@ fn render_status(ctx: &OutputContext, status: &pkms_rag::StatusResponse) -> Resu
     println!("FTS rows: {}", status.fts_rows);
     println!("Embeddings: {}", status.embeddings);
     match status.last_indexed_at {
-        Some(timestamp) => println!("Last indexed at: {timestamp}"),
+        Some(timestamp) => {
+            let indexed_at = chrono::DateTime::from_timestamp(timestamp, 0).map_or_else(
+                || timestamp.to_string(),
+                |date| date.format("%F %T UTC").to_string(),
+            );
+            println!("Last indexed at: {indexed_at}");
+        }
         None => println!("Last indexed at: never"),
     }
     if !status.embedding_models.is_empty() {

@@ -199,7 +199,21 @@ fn test_rag_status_reports_source_index_completeness() {
         rag_db.to_str().unwrap(),
     ]);
     assert!(status.success());
-    assert!(indexed["last_indexed_at"].as_i64().is_some());
+    let last_indexed_at = indexed["last_indexed_at"].as_i64().unwrap();
+    let indexed_at = chrono::DateTime::from_timestamp(last_indexed_at, 0).unwrap();
+    let (stdout, stderr, status) = run_hash(&[
+        "--db",
+        db.root().to_str().unwrap(),
+        "--output-format",
+        "text",
+        "rag",
+        "status",
+        "--rag-db",
+        rag_db.to_str().unwrap(),
+    ]);
+    assert!(status.success(), "status failed: {stderr}");
+    let expected = format!("Last indexed at: {}", indexed_at.format("%F %T UTC"));
+    assert!(stdout.lines().any(|line| line == expected), "{stdout}");
     assert_eq!(indexed["source"]["discovered_files"], 3);
     assert_eq!(indexed["source"]["indexable_notes"], 2);
     assert_eq!(indexed["source"]["indexed_notes"], 2);

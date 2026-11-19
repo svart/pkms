@@ -37,9 +37,10 @@ The index never refreshes itself: non-zero `missing_notes` or `changed_notes`
 means retrieval returns old or no content for those notes until the next
 `pkms rag index`. The top-level `stale_chunks` counter is internal ingest
 bookkeeping and is normally zero; it does not measure index freshness.
-`last_indexed_at` is the Unix timestamp of the last successful full rebuild, or
-`null` for an index that has never completed one; incremental `rag ingest` does
-not change it.
+Text output shows the last successful full rebuild as a UTC date and time, or
+`never` if an index has yet to complete one. In JSON, `last_indexed_at` is a
+Unix timestamp in seconds or `null`. Incremental `rag ingest` leaves this
+timestamp unchanged.
 
 Override the index path while using the configured `pkms` database root:
 
