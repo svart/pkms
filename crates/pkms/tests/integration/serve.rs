@@ -44,7 +44,7 @@ fn test_serve_renders_initial_note_and_linked_note() {
             .contains("<div class=\"note-panels\">\n<details class=\"side-panel contents-panel\">")
     );
     assert!(response.contains("<details class=\"side-panel backlinks-panel\">"));
-    assert!(response.contains("<button type=\"button\" class=\"theme-toggle\" hidden>"));
+    assert!(response.contains("class=\"theme-toggle workspace-icon\" aria-label=\"Theme\""));
     assert!(response.contains("<path class=\"theme-moon\""));
     assert!(response.contains("<g class=\"theme-sun\">"));
     assert!(response.contains("<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">"));
@@ -865,4 +865,93 @@ fn assert_complete_http_response(response: &[u8], path: &str) {
         body_len >= content_len,
         "partial HTTP response body for {path}: expected {content_len} bytes, got {body_len}"
     );
+}
+
+#[test]
+fn test_serve_workspace_search_graph_and_refresh() {
+    let _server_guard = lock_server_test();
+    let (_dir, root) = setup_db();
+    let config_home = setup_test_config_home();
+    std::fs::write(
+        root.join("navigation-fixture.org"),
+        "#+title: Research log\n#+filetags: :net:\n\n* Tunnels :experiment:\nThe echolocation mechanism uses cyclic buffers.\n",
+    )
+    .unwrap();
+    let mut child = Command::new(pkms_binary())
+        .args(["--db", root.to_str().unwrap(), "serve", "--port", "0"])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut startup = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut startup)
+        .unwrap();
+
+    let result = std::panic::catch_unwind(|| {
+        let host = startup
+            .trim()
+            .strip_prefix("Serving http://")
+            .unwrap()
+            .trim_end_matches('/');
+        let home = http_get(host, "/");
+        assert!(home.contains("class=\"workspace-home\""));
+        assert!(!home.contains("/workspace/d3-force.js"));
+        let graph_page = http_get(host, "/workspace/graph");
+        assert!(graph_page.contains("class=\"graph-canvas\""));
+        assert!(!graph_page.contains("Find a node"));
+        let engine = http_get(host, "/workspace/d3-force.js");
+        assert!(engine.contains("Content-Type: text/javascript"));
+        assert!(engine.contains("d3-force-3d 3.0.2"));
+        let search = http_get(
+            host,
+            "/workspace/search?q=%23net%20%23experiment%20text%3Aecholocaiton",
+        );
+        let matches: serde_json::Value =
+            serde_json::from_str(search.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let result = &matches[0];
+        assert_eq!(result["kind"], "Text");
+        assert!(result["context"].as_str().unwrap().contains("Tunnels"));
+        let href = result["href"].as_str().unwrap().split('#').next().unwrap();
+        let reader = http_get(host, href);
+        assert!(reader.contains("The echolocation mechanism"));
+        assert!(reader.contains("aria-label=\"Open in Emacs\""));
+        assert!(reader.contains("data-section=\"h-4\""));
+
+        let graph = http_get(
+            host,
+            "/workspace/graph-data?focus=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+        );
+        assert!(graph.contains("Note A"));
+        assert!(graph.contains("Note B"));
+        assert!(graph.contains("\"edges\":["));
+
+        let refresh = |origin: &str| {
+            let mut stream = TcpStream::connect(host).unwrap();
+            write!(stream, "POST /workspace/refresh HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nContent-Length: 0\r\n\r\n").unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        };
+        assert!(refresh("http://elsewhere.invalid").contains("403 Forbidden"));
+        std::fs::write(
+            root.join("navigation-fixture.org"),
+            "#+title: Research log\n\n* New location\nNewly indexed phrase.\n",
+        )
+        .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !http_get(host, "/workspace/search?q=Newly%20indexed").contains("New location") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "live note update timed out"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(http_get(host, href).contains("data-stale=\"true\""));
+    });
+    child.kill().unwrap();
+    child.wait().unwrap();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
 }

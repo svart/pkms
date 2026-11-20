@@ -14,7 +14,7 @@ use std::fmt::Write as FmtWrite;
 use std::path::Path;
 
 const THEME_JS: &str = include_str!("theme.js");
-const THEME_BUTTON: &str = r#"<button type="button" class="theme-toggle" hidden>
+pub(super) const THEME_BUTTON: &str = r#"<button type="button" class="theme-toggle" hidden>
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 <path class="theme-moon" d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/>
 <g class="theme-sun">

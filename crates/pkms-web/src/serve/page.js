@@ -1,4 +1,6 @@
-(() => {
+window.pkmsInitReader = () => {
+  const listeners = new AbortController();
+  const signal = listeners.signal;
   const HOVER_DELAY_MS = 450;
   const preview = document.getElementById("note-preview");
   const originalNote = document.querySelector(".note-body");
@@ -65,30 +67,39 @@
       window.requestAnimationFrame(updateActiveOutline);
     }
 
-    window.addEventListener("scroll", requestOutlineUpdate, { passive: true });
-    window.addEventListener("resize", requestOutlineUpdate);
+    window.addEventListener("scroll", requestOutlineUpdate, { passive: true, signal });
+    window.addEventListener("resize", requestOutlineUpdate, { signal });
     updateActiveOutline();
   }
 
   if (openButton && window.fetch) {
     openButton.addEventListener("click", async () => {
+      const status = document.querySelector("body > .workspace-status");
       const label = openButton.textContent;
       openButton.disabled = true;
+      let message;
       try {
         const response = await fetch(openButton.dataset.openUrl, { method: "POST" });
-        openButton.textContent = response.ok ? "Opened" : "Open failed";
-      } catch (_error) {
-        openButton.textContent = "Open failed";
+        message = response.ok ? "Opened in Emacs" : "Could not open in Emacs";
+      } catch {
+        message = "Could not open in Emacs";
       } finally {
-        window.setTimeout(() => {
-          openButton.textContent = label;
+        if (status) {
+          status.textContent = message;
+          status.hidden = false;
           openButton.disabled = false;
-        }, 1400);
+        } else {
+          openButton.textContent = message;
+          window.setTimeout(() => {
+            openButton.textContent = label;
+            openButton.disabled = false;
+          }, 1400);
+        }
       }
-    });
+    }, { signal });
   }
   if (!preview || !originalNote || !window.fetch) {
-    return;
+    return () => listeners.abort();
   }
 
   let hoverTimer = 0;
@@ -157,7 +168,7 @@
     }
     window.clearTimeout(hoverTimer);
     hoverTimer = window.setTimeout(() => showPreview(anchor), HOVER_DELAY_MS);
-  });
+  }, { signal });
 
   document.addEventListener("mouseout", (event) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -166,13 +177,13 @@
       return;
     }
     window.clearTimeout(hoverTimer);
-  });
+  }, { signal });
 
   originalNote.addEventListener("click", (event) => {
     if (!preview.hidden && !preview.contains(event.target)) {
       hidePreview();
     }
-  });
+  }, { signal });
 
   preview.addEventListener("wheel", (event) => {
     event.stopPropagation();
@@ -194,11 +205,16 @@
       event.preventDefault();
       preview.scrollTop = maxScrollTop;
     }
-  }, { passive: false });
+  }, { passive: false, signal });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       hidePreview();
     }
-  });
-})();
+  }, { signal });
+  return () => {
+    listeners.abort();
+    hidePreview();
+  };
+};
+window.pkmsDisposeReader = window.pkmsInitReader();

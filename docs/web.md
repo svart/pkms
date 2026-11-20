@@ -1,13 +1,14 @@
-# Web Viewer
+# Browser Navigation
 
-`pkms serve` renders one note and linked notes in a local browser-friendly HTTP
-viewer. It is built only when the umbrella crate enables the `web` feature.
+`pkms serve` opens a local browser workspace for searching, reading, and exploring
+Org notes. Build it with the `web` feature.
 
 ## Build and Run
 
 Run from a checkout:
 
 ```bash
+cargo run --features web -- --db ~/Documents/org serve --open
 cargo run --features web -- --db ~/Documents/org serve "Project Alpha"
 cargo run --features web -- --db ~/Documents/org serve docs/project-alpha.md
 ```
@@ -45,6 +46,47 @@ keeps serving.
 
 The process stays in the foreground until interrupted.
 
+## Search and explore
+
+Press **Ctrl+Shift+Space** or select **Search** to open the launcher. Type
+part of a title, heading, tag, or phrase. Use the arrow keys to select a
+result, Enter to open it, and Escape to return to the reader.
+
+| Input | Result |
+| --- | --- |
+| `routing` | Search titles, aliases, headings, tags, and note text together. |
+| `#network routing` | Search for routing in destinations tagged network. Multiple tags combine with AND. |
+| `title:routing`, `heading:routing`, `text:routing` | Limit a query to one field. The launcher also provides scope buttons. |
+| `text:"routing table"` | Find the phrase in text. |
+| `> refresh` | Refresh the current view immediately. |
+
+Search covers readable Org files in the configured discovery scope. Notes
+without IDs appear in search. The graph uses the IDs of notes and headings
+to show references and heading containment.
+
+Select the **Focus graph** icon to open the fullscreen graph and highlight the
+current note's links. A single click highlights a node's neighborhood and fits
+it to the canvas. Its name appears at the top. Double-click opens the note.
+Click another node to move the highlight, or click an edge or empty space to
+clear it. Drag a node to move it while its links respond to the physics. Drag
+the background to pan. **Neighbors** moves the camera to the highlighted
+neighborhood and dims the surrounding graph. **Full graph** fits the whole
+canvas. Use the left arrow to return to the most recently viewed note.
+
+**Graph settings** defaults to notes and subnotes, with daily notes hidden.
+Toggle **Show daily notes** to include notes in `daily/` or `dailies/` directory
+components. The browser remembers these choices and the theme. The graph uses
+org-roam-ui-style 2D forces, degree-based node colors, and plain links.
+
+The **Physics** sliders adjust repulsion between nodes, the pull of links,
+gravity toward the center, and how quickly the motion settles. Changes
+preview on the current graph and are saved in the browser. **Reset physics**
+restores the original force settings.
+
+Under **Node names**, set the minimum zoom for labels or choose **Always**.
+Set how many characters to keep before longer labels gain a trailing `...`.
+Hovering reveals a node's label at any zoom. The browser saves both settings.
+
 ## What It Renders
 
 - The selected Org note or Markdown file body.
@@ -67,8 +109,9 @@ The process stays in the foreground until interrupted.
 - Fenced Markdown source blocks use Syntect highlighting when they declare a
   language, including language identifiers such as `c++`.
 - Free-standing `http://` and `https://` URLs after org links are resolved.
-- An "Open in Emacs" action that uses the same default editor path as
-  `task open`.
+- An Emacs logo button labeled **Open in Emacs** on hover and keyboard focus.
+  It uses the same default editor as `task open`. The icon from GNU Emacs is
+  distributed under the [GPL-3.0-or-later asset license](../crates/pkms-web/src/serve/LICENSE-Emacs-Icon.txt).
 
 Standalone targets may use an `.org`, `.md`, or `.markdown` extension and do
 not need to be under the database root. Markdown uses CommonMark plus tables,
@@ -101,8 +144,16 @@ note actually contains.
 
 ## Architecture Notes
 
-`pkms serve` is a foreground local viewer, not a daemon or watcher. It loads the
-graph at startup and keeps no persistent derived state.
+On a loopback bind, `pkms serve` loads an in-memory snapshot for the reader,
+search, and graph. Its foreground monitor detects changes to discovered Org
+files and publishes a new snapshot. The browser checks for revisions while
+the graph is visible. It keeps existing node positions and briefly reheats
+the layout so changes can settle in place. Reader
+navigation preserves the loaded graph in the same document. The canvas backing
+buffer and active physics worker are released while reading.
+
+Non-loopback binds require an explicit start target and serve the existing
+reader. The navigation workspace and editor launch are available on loopback.
 
 CLI parsing and the editor callback live in the umbrella `pkms` crate. HTTP
 routing, note rendering, static assets, previews, KaTeX, Syntect, and page

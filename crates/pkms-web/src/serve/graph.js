@@ -1,0 +1,607 @@
+const SETTINGS_KEY = "pkms-graph-settings";
+const DARK_DEGREES = ["#bf616a", "#65737e", "#ecbe7b", "#a3be8c", "#46d9ff", "#8fa1b3", "#c678dd", "#b48ead", "#d08770"];
+const LIGHT_DEGREES = ["#9b4552", "#66737f", "#946509", "#567541", "#16718b", "#476a84", "#9f4db6", "#7e5489", "#a95338"];
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const labelSegments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
+
+function truncateLabel(title, limit) {
+  if (title.length <= limit) return title;
+  if (!labelSegments) {
+    const characters = Array.from(title);
+    return characters.length > limit ? characters.slice(0, limit).join("") + "..." : title;
+  }
+  let count = 0;
+  for (const { index } of labelSegments.segment(title)) {
+    if (count++ === limit) return title.slice(0, index) + "...";
+  }
+  return title;
+}
+
+function settings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    return saved && typeof saved === "object" ? saved : {};
+  } catch { return {}; }
+}
+
+function project(data, preferences, previous) {
+  const nodes = [];
+  const byId = new Map();
+  const original = new Int32Array(data.nodes.length).fill(-1);
+  for (const [index, node] of data.nodes.entries()) {
+    if ((node.daily && !preferences.dailies) || (node.parent && preferences.notesOnly)) continue;
+    original[index] = nodes.length;
+    byId.set(node.id, nodes.length);
+    nodes.push(node);
+  }
+  if (preferences.notesOnly) {
+    for (const [index, node] of data.nodes.entries()) {
+      if (node.parent) original[index] = byId.get(node.parent) ?? -1;
+    }
+  }
+
+  const pairs = [];
+  const seen = new Set();
+  const degree = new Uint32Array(nodes.length);
+  for (const edge of data.edges) {
+    const a = original[edge.source], b = original[edge.target];
+    if (a < 0 || b < 0 || (a === b && (edge.containment || edge.source !== edge.target))) continue;
+    const pair = Math.min(a, b) * nodes.length + Math.max(a, b);
+    if (seen.has(pair)) continue;
+    seen.add(pair);
+    pairs.push(a, b);
+    degree[a]++;
+    if (a !== b) degree[b]++;
+  }
+
+  const coordinates = new Float32Array(nodes.length * 2);
+  const added = new Set();
+  for (const [index, node] of nodes.entries()) {
+    const from = previous?.byId.get(node.id);
+    if (from !== undefined) {
+      coordinates[index * 2] = previous.coordinates[from * 2];
+      coordinates[index * 2 + 1] = previous.coordinates[from * 2 + 1];
+    } else {
+      if (previous) added.add(index);
+      const radius = 16 * Math.sqrt(index + 1);
+      coordinates[index * 2] = Math.cos(index * GOLDEN_ANGLE) * radius;
+      coordinates[index * 2 + 1] = Math.sin(index * GOLDEN_ANGLE) * radius;
+    }
+  }
+  for (let i = 0; added.size && i < pairs.length; i += 2) {
+    const a = pairs[i], b = pairs[i + 1];
+    const [node, neighbor] = added.has(a) ? [a, b] : [b, a];
+    if (!added.has(node) || added.has(neighbor)) continue;
+    const angle = node * GOLDEN_ANGLE;
+    coordinates[node * 2] = coordinates[neighbor * 2] + 45 * Math.cos(angle);
+    coordinates[node * 2 + 1] = coordinates[neighbor * 2 + 1] + 45 * Math.sin(angle);
+    added.delete(node);
+  }
+  return { nodes, byId, degree, coordinates, endpoints: Int32Array.from(pairs) };
+}
+
+export function mountGraph(root) {
+  const canvas = root.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const back = root.querySelector("[data-graph-back]");
+  const modeButton = root.querySelector("[data-graph-mode]");
+  const dialog = root.querySelector(".graph-settings");
+  const error = root.querySelector("[data-graph-error]");
+  const announcement = root.querySelector("[data-graph-selection]");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const preferences = settings();
+  const sliders = Array.from(dialog.querySelectorAll('.graph-slider input[type="range"]'));
+  const physicsSliders = new Set(dialog.querySelectorAll('.graph-physics input[type="range"]'));
+  const physics = {};
+  const labelSettings = {};
+  let physicsFrame = 0;
+  for (const input of sliders) {
+    const group = physicsSliders.has(input) ? "physics" : "labels";
+    const saved = preferences[group]?.[input.name];
+    if (Number.isFinite(saved)) input.value = saved;
+    readSlider(input);
+  }
+  const camera = { x: 0, y: 0, k: 1 };
+  let data, scene, request, worker, poll, cameraMotion;
+  let visible = false, neighborMode = false, layoutHeat = "initial", autoFit = true;
+  let frame = 0, width = 0, height = 0, highlightId = null, lastSelection = null, neighborhood = null;
+  let requestedFocus = null, press = null, clickTimer = 0, hoverIndex = -1, lastClick = null;
+  let layoutRevision = 0;
+
+  const sizeObserver = new ResizeObserver(resize);
+  const themeObserver = new MutationObserver(schedule);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  root.querySelector("[data-graph-settings]").addEventListener("click", () => {
+    dialog.querySelector('[value="all"]').checked = !preferences.notesOnly;
+    dialog.querySelector('[value="notes"]').checked = Boolean(preferences.notesOnly);
+    dialog.querySelector('[name="graph-dailies"]').checked = Boolean(preferences.dailies);
+    dialog.showModal();
+  });
+  dialog.addEventListener("input", (event) => {
+    if (sliders.includes(event.target)) {
+      readSlider(event.target);
+      if (physicsSliders.has(event.target)) queuePhysics();
+      else schedule();
+    }
+  });
+  dialog.addEventListener("change", (event) => {
+    if (sliders.includes(event.target)) {
+      savePreferences();
+      return;
+    }
+    preferences.notesOnly = dialog.querySelector('[value="notes"]').checked;
+    preferences.dailies = dialog.querySelector('[name="graph-dailies"]').checked;
+    savePreferences();
+    if (data) rebuild();
+  });
+  dialog.querySelector("[data-reset-physics]").addEventListener("click", () => {
+    for (const input of physicsSliders) {
+      input.value = input.defaultValue;
+      readSlider(input);
+    }
+    queuePhysics();
+    savePreferences();
+  });
+  modeButton.addEventListener("click", () => {
+    if (!scene) return;
+    neighborMode = !neighborMode;
+    const focus = highlightId || lastSelection || visibleId(requestedFocus) || scene.nodes[0]?.id;
+    select(neighborMode ? focus : null, true, true);
+  });
+  updateMode();
+
+  function readSlider(input) {
+    const group = physicsSliders.has(input) ? physics : labelSettings;
+    const value = input.valueAsNumber;
+    group[input.name] = value;
+    const number = value.toFixed(input.step.split(".")[1]?.length ?? 0);
+    const text = input.name === "zoom" ? (value === 0 ? "Always" : number + "×") : number;
+    dialog.querySelector(`output[for="${input.id}"]`).value = text;
+    if (input.name === "zoom") input.setAttribute("aria-valuetext", text);
+  }
+
+  function savePreferences() {
+    preferences.physics = { ...physics };
+    preferences.labels = { ...labelSettings };
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(preferences)); } catch { /* Keep tab settings. */ }
+  }
+
+  function queuePhysics() {
+    if (physicsFrame) return;
+    physicsFrame = requestAnimationFrame(() => {
+      physicsFrame = 0;
+      if (!scene?.nodes.length) return;
+      stopCamera();
+      if (worker) {
+        worker.postMessage({ type: "physics", revision: ++layoutRevision, physics });
+      } else {
+        layoutHeat = "settings";
+        startLayout();
+      }
+    });
+  }
+
+  function updateMode() {
+    const label = neighborMode ? "Full graph" : "Neighbors";
+    modeButton.setAttribute("aria-label", label);
+    modeButton.dataset.tooltip = label;
+    const icon = root.querySelector(neighborMode ? "[data-graph-full-icon]" : "[data-graph-neighbor-icon]");
+    modeButton.replaceChildren(icon.content.cloneNode(true));
+  }
+
+  function visibleId(id) {
+    if (scene?.byId.has(id)) return id;
+    const parent = data?.nodes.find((node) => node.id === id)?.parent;
+    return scene?.byId.has(parent) ? parent : null;
+  }
+
+  function select(id, fitSelection = false, animateFit = false) {
+    highlightId = visibleId(id);
+    neighborhood = null;
+    if (highlightId) {
+      lastSelection = highlightId;
+      const index = scene.byId.get(highlightId);
+      neighborhood = new Set([index]);
+      const { endpoints } = scene;
+      for (let i = 0; i < endpoints.length; i += 2) {
+        if (endpoints[i] === index) neighborhood.add(endpoints[i + 1]);
+        if (endpoints[i + 1] === index) neighborhood.add(endpoints[i]);
+      }
+      announcement.textContent = scene.nodes[index].title;
+    } else {
+      announcement.textContent = "";
+      neighborMode = false;
+    }
+    if (fitSelection) {
+      autoFit = true;
+      fit(animateFit);
+    }
+    updateMode();
+    schedule();
+  }
+
+  function stopCamera() {
+    cameraMotion = undefined;
+    autoFit = false;
+  }
+
+  function rebuild(liveUpdate = false) {
+    stopLayout();
+    const firstScene = !scene;
+    scene = project(data, preferences, scene);
+    hoverIndex = -1;
+    layoutHeat = firstScene ? "initial" : "change";
+    const focus = visibleId(highlightId) || (firstScene ? visibleId(requestedFocus) : null);
+    if (liveUpdate && !firstScene) autoFit = Boolean(cameraMotion);
+    select(focus, autoFit);
+    startLayout();
+    if (press?.moved && press.node) pin(press);
+  }
+
+  async function watch() {
+    if (!visible || document.hidden || request) return;
+    const controller = new AbortController();
+    request = controller;
+    const signal = controller.signal;
+    try {
+      if (data) {
+        const response = await fetch("/workspace/generation", { signal });
+        if (!response.ok) throw new Error("Graph unavailable");
+        if (await response.json() === data.generation) {
+          error.hidden = true;
+          return;
+        }
+      }
+      const response = await fetch("/workspace/graph-data", { signal });
+      if (!response.ok) throw new Error("Graph unavailable");
+      const next = await response.json();
+      if (signal.aborted) return;
+      data = next;
+      error.hidden = true;
+      rebuild(true);
+    } catch (failure) {
+      if (!signal.aborted) {
+        error.textContent = failure.message;
+        error.hidden = false;
+      }
+    } finally {
+      if (request === controller) request = undefined;
+    }
+  }
+
+  function show(focus, reader, fromHistory) {
+    visible = true;
+    requestedFocus = (fromHistory && lastSelection) || focus;
+    back.href = reader;
+    neighborMode = false;
+    select(requestedFocus, true);
+    sizeObserver.observe(canvas);
+    resize();
+    watch();
+    clearInterval(poll);
+    poll = setInterval(watch, 1000);
+    startLayout();
+  }
+
+  function hide() {
+    visible = false;
+    clearInterval(poll);
+    clearTimeout(clickTimer);
+    clickTimer = 0;
+    lastClick = null;
+    press = null;
+    cameraMotion = undefined;
+    request?.abort();
+    request = undefined;
+    sizeObserver.disconnect();
+    stopLayout();
+    cancelAnimationFrame(frame);
+    cancelAnimationFrame(physicsFrame);
+    frame = physicsFrame = 0;
+    canvas.width = canvas.height = 0;
+  }
+
+  function startLayout() {
+    if (!visible || document.hidden || !layoutHeat || worker || !ctx || !scene?.nodes.length) return;
+    const current = scene;
+    const run = new Worker("/workspace/graph-worker.js");
+    worker = run;
+    run.onmessage = ({ data: snapshot }) => {
+      if (run !== worker || current !== scene) return;
+      scene.coordinates = snapshot.coordinates;
+      if (press?.moved && press.node) copyPinPosition(press);
+      else if (snapshot.done && snapshot.revision === layoutRevision) {
+        layoutHeat = null;
+        stopLayout();
+      }
+      if (autoFit) fit();
+      schedule();
+    };
+    run.onerror = () => {
+      if (run === worker) stopLayout();
+    };
+    run.postMessage({
+      type: "layout",
+      revision: layoutRevision,
+      coordinates: scene.coordinates,
+      endpoints: scene.endpoints,
+      motion: !reducedMotion.matches,
+      heat: layoutHeat,
+      physics,
+    });
+  }
+
+  function stopLayout() {
+    worker?.terminate();
+    worker = undefined;
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!visible) return;
+    if (document.hidden) {
+      stopLayout();
+    } else {
+      watch();
+      startLayout();
+      if (press?.moved && press.node) pin(press);
+    }
+  });
+
+  function resize() {
+    if (!visible || !ctx) return;
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    const ratio = Math.min(devicePixelRatio, 2);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (autoFit) fit();
+    schedule();
+  }
+
+  function fit(animate = false) {
+    if (!scene?.nodes.length || !width || !height) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const points = neighborhood ?? scene.nodes.keys();
+    for (const at of points) {
+      const x = scene.coordinates[at * 2], y = scene.coordinates[at * 2 + 1];
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    const padding = Math.min(90, Math.min(width, height) * .14);
+    const target = {
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      k: Math.min(2, (width - padding * 2) / Math.max(maxX - minX, 35),
+        (height - padding * 2) / Math.max(maxY - minY, 35)),
+    };
+    if (animate && !reducedMotion.matches) {
+      cameraMotion = { from: { ...camera }, to: target, started: performance.now() };
+    } else if (cameraMotion) {
+      cameraMotion.to = target;
+    } else {
+      Object.assign(camera, target);
+    }
+  }
+
+  function screenX(at) { return width / 2 + (scene.coordinates[at * 2] - camera.x) * camera.k; }
+  function screenY(at) { return height / 2 + (scene.coordinates[at * 2 + 1] - camera.y) * camera.k; }
+  function radius(at) {
+    return Math.max(1, Math.min(23, 3 * Math.sqrt(3 + scene.degree[at] * .5) * camera.k ** .4));
+  }
+
+  function schedule() {
+    if (visible && ctx && !frame) frame = requestAnimationFrame(draw);
+  }
+
+  function draw(now) {
+    frame = 0;
+    if (cameraMotion) {
+      const { from, to, started } = cameraMotion;
+      const progress = Math.min(1, (now - started) / 450);
+      const eased = 1 - (1 - progress) ** 3;
+      camera.k = from.k * (to.k / from.k) ** eased;
+      // Keep the approaching neighborhood in view while magnification rises.
+      const distance = (1 - eased) * Math.min(1, from.k / camera.k);
+      camera.x = to.x + (from.x - to.x) * distance;
+      camera.y = to.y + (from.y - to.y) * distance;
+      if (progress < 1) schedule();
+      else cameraMotion = undefined;
+    }
+    ctx.clearRect(0, 0, width, height);
+    if (!scene) return;
+    const dark = document.documentElement.dataset.theme === "dark";
+    const colors = dark ? DARK_DEGREES : LIGHT_DEGREES;
+    const highlight = dark ? "#b48ead" : "#7e5489";
+    const { endpoints, nodes, degree } = scene;
+
+    function drawLinks(emphasized) {
+      ctx.beginPath();
+      for (let i = 0; i < endpoints.length; i += 2) {
+        const a = endpoints[i], b = endpoints[i + 1];
+        const local = Boolean(neighborhood?.has(a) && neighborhood.has(b));
+        if (emphasized !== local) continue;
+        const x = screenX(a), y = screenY(a), u = screenX(b), v = screenY(b);
+        if ((x < 0 && u < 0) || (x > width && u > width) || (y < 0 && v < 0) || (y > height && v > height)) continue;
+        ctx.moveTo(x, y);
+        ctx.lineTo(u, v);
+      }
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = dark ? "#4f5b66" : "#8a95a3";
+    ctx.globalAlpha = neighborhood ? .24 : .65;
+    drawLinks(false);
+    if (neighborhood) {
+      ctx.globalAlpha = .86;
+      ctx.strokeStyle = highlight;
+      drawLinks(true);
+    }
+
+    const batches = Array.from({ length: colors.length }, () => []);
+    const localNodes = [];
+    const labels = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const local = Boolean(neighborhood?.has(i));
+      const x = screenX(i), y = screenY(i), r = radius(i);
+      if (x + r < 0 || x - r > width || y + r < 0 || y - r > height) continue;
+      if (local) localNodes.push(i);
+      else batches[Math.min(degree[i], colors.length - 1)].push(i);
+      if (i === hoverIndex || camera.k >= labelSettings.zoom) labels.push(i);
+    }
+    function drawNodes(indices, color) {
+      ctx.beginPath();
+      for (const i of indices) {
+        const x = screenX(i), y = screenY(i), r = radius(i);
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    ctx.globalAlpha = neighborhood ? .32 : 1;
+    batches.forEach((indices, i) => drawNodes(indices, colors[i]));
+    ctx.globalAlpha = 1;
+    drawNodes(localNodes, highlight);
+    const selected = scene.byId.get(highlightId);
+    if (selected !== undefined) drawNodes([selected], dark ? "#dfdfdf" : "#323444");
+
+    ctx.fillStyle = dark ? "#c0c5ce" : "#323444";
+    ctx.font = "12px sans-serif";
+    ctx.textBaseline = "top";
+    ctx.textAlign = "center";
+    const occupied = [];
+    labels.sort((a, b) => Number(b === hoverIndex || b === selected) - Number(a === hoverIndex || a === selected) || degree[b] - degree[a]);
+    for (const i of labels.slice(0, 100)) {
+      const title = nodes[i].title;
+      const text = truncateLabel(title, labelSettings.length);
+      const half = ctx.measureText(text).width / 2 + 3;
+      const x = screenX(i), y = screenY(i) + radius(i) + 3;
+      if (occupied.some(([a, b, c]) => Math.abs(y - b) < 15 && Math.abs(x - a) < half + c)) continue;
+      occupied.push([x, y, half]);
+      ctx.fillText(text, x, y);
+    }
+  }
+
+  function hit(x, y) {
+    let closest = -1, distance = Infinity;
+    for (let i = 0; i < (scene?.nodes.length || 0); i++) {
+      const delta = Math.hypot(x - screenX(i), y - screenY(i));
+      if (delta < distance && delta <= radius(i) + 5) {
+        closest = i;
+        distance = delta;
+      }
+    }
+    return closest;
+  }
+
+  function copyPinPosition(point) {
+    const index = scene?.byId.get(point.node.id);
+    if (index !== undefined) {
+      scene.coordinates[index * 2] = point.worldX;
+      scene.coordinates[index * 2 + 1] = point.worldY;
+    }
+    return index;
+  }
+
+  function pin(point) {
+    const index = copyPinPosition(point);
+    if (index === undefined) return;
+    layoutHeat ||= "drag";
+    startLayout();
+    worker?.postMessage({ type: "pin", revision: ++layoutRevision, index, x: point.worldX, y: point.worldY });
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || press) return;
+    canvas.setPointerCapture(event.pointerId);
+    stopCamera();
+    const index = hit(event.offsetX, event.offsetY);
+    press = {
+      pointer: event.pointerId, x: event.offsetX, y: event.offsetY, moved: false, node: scene?.nodes[index],
+      worldX: scene?.coordinates[index * 2], worldY: scene?.coordinates[index * 2 + 1],
+    };
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!press) {
+      hoverIndex = hit(event.offsetX, event.offsetY);
+      canvas.style.cursor = hoverIndex >= 0 ? "grab" : "";
+      schedule();
+      return;
+    }
+    if (press.pointer !== event.pointerId) return;
+    const dx = event.offsetX - press.x, dy = event.offsetY - press.y;
+    if (!press.moved && Math.hypot(dx, dy) < 4) return;
+    press.moved = true;
+    press.x = event.offsetX;
+    press.y = event.offsetY;
+    clearTimeout(clickTimer);
+    lastClick = null;
+    if (press.node) {
+      press.worldX += dx / camera.k;
+      press.worldY += dy / camera.k;
+      pin(press);
+    } else {
+      camera.x -= dx / camera.k;
+      camera.y -= dy / camera.k;
+    }
+    schedule();
+  });
+
+  function releasePointer(event) {
+    if (press?.pointer !== event.pointerId) return;
+    if (press.moved && press.node) worker?.postMessage({ type: "release", revision: ++layoutRevision });
+    press = null;
+  }
+
+  canvas.addEventListener("pointerup", (event) => {
+    if (press?.pointer === event.pointerId && !press.moved) {
+      const point = press;
+      const node = point.node;
+      clearTimeout(clickTimer);
+      if (node && lastClick?.node?.id === node.id && performance.now() - lastClick.at < 450
+          && Math.hypot(point.x - lastClick.x, point.y - lastClick.y) < 8) {
+        lastClick = null;
+        lastSelection = node.id;
+        window.pkmsNavigate(node.href);
+      } else {
+        lastClick = { ...point, at: performance.now() };
+        clickTimer = setTimeout(() => select(node?.id, Boolean(node), true), node ? 260 : 0);
+      }
+    }
+    releasePointer(event);
+  });
+  canvas.addEventListener("pointercancel", releasePointer);
+  canvas.addEventListener("pointerleave", () => { hoverIndex = -1; schedule(); });
+  canvas.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    clearTimeout(clickTimer);
+    stopCamera();
+    const next = Math.max(.001, Math.min(12, camera.k * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .006)));
+    camera.x += (event.offsetX - width / 2) * (1 / camera.k - 1 / next);
+    camera.y += (event.offsetY - height / 2) * (1 / camera.k - 1 / next);
+    camera.k = next;
+    schedule();
+  }, { passive: false });
+  canvas.addEventListener("keydown", (event) => {
+    if (!scene?.nodes.length) return;
+    const selected = scene.byId.get(highlightId);
+    if (event.key === "Escape") {
+      neighborMode = false;
+      select(null, true);
+    } else if (event.key === "Enter" && selected !== undefined) {
+      window.pkmsNavigate(scene.nodes[selected].href);
+    } else if (["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(event.key)) {
+      const delta = ["ArrowUp", "ArrowLeft"].includes(event.key) ? -1 : 1;
+      const next = selected === undefined ? 0 : (selected + delta + scene.nodes.length) % scene.nodes.length;
+      select(scene.nodes[next].id, true);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
+
+  return { show, hide };
+}

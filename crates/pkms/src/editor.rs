@@ -50,8 +50,15 @@ pub fn target_for_note(
 
 #[cfg(feature = "web")]
 pub fn open_target(graph: &Graph, target: &str, editor: &str, line: Option<usize>) -> Result<()> {
-    open(editor, &target_for_note(graph, target, line)?);
-    Ok(())
+    let target = target_for_note(graph, target, line)?;
+    match run_editor(editor, &target) {
+        Some((_, Ok(status))) if status.success() => Ok(()),
+        Some((command, Ok(status))) => anyhow::bail!("{command} exited with {status}"),
+        Some((command, Err(error))) => {
+            Err(error).map_err(|error| anyhow::anyhow!("Could not start {command}: {error}"))
+        }
+        None => anyhow::bail!("Empty editor command"),
+    }
 }
 
 pub fn open(editor: &str, target: &EditorTarget) {

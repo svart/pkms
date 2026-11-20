@@ -75,10 +75,10 @@ or behavior has changed.
 `pkms` is primarily a stateless single-run CLI:
 
 - Parse args, resolve config, load org files, compute, print, exit.
-- Do not introduce implicit persistent caches, databases, daemons, or watch
-  mode.
-- `pkms serve` is the explicit foreground local HTTP viewer exception. It must
-  keep no persistent derived state.
+- Keep normal commands free of implicit persistent caches, databases, daemons,
+  and watch mode.
+- `pkms serve` is the foreground local HTTP viewer. It monitors Org files only
+  while it runs and keeps no persistent derived state.
 - `pkms rag` is the explicit derived-state exception: it owns a local SQLite
   retrieval index, and `pkms rag serve` is a foreground server rather than a
   daemon or watcher. Org files remain authoritative.

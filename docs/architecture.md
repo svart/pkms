@@ -19,7 +19,7 @@ and preserving user note data over background state.
 6. The process exits, except for explicit foreground servers: `pkms serve` when
    built with `web` and `pkms rag serve` when built with `rag`.
 
-Do not add implicit caches, daemons, watchers, or hidden persistent derived
+Do not add implicit caches, daemons, or hidden persistent derived
 state. The RAG SQLite index is explicit derived local state owned by
 `pkms rag` in `rag` builds; source org files remain authoritative.
 
@@ -113,7 +113,8 @@ See [TODO and Agenda](todo-agenda.md) and [Task System Design](task-system.md).
 
 ### Web Viewer
 
-`pkms serve` is compiled only with `--features web`. The command adapter lives
+`pkms serve` is compiled only with `--features web`. Its foreground process
+monitors discovered Org files to refresh the in-memory reader and graph. The command adapter lives
 in `pkms`, while note rendering, route handling, static assets, KaTeX, Syntect,
 and preview behavior live in `pkms-web`. The server is foreground-only and does
 not create persistent derived state. See [Web Viewer](web.md).

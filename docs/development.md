@@ -97,6 +97,11 @@ cargo test --features web --test integration <test-name>
 cargo build --features web
 ```
 
+To check the workspace in an isolated Chromium session, build with `web`,
+then run `python3 scripts/check-web-workspace.py` with Chromium and ChromeDriver
+on the path. The fixture exercises original tag styling, equal-size icon
+controls, a graph larger than 400 nodes, browser history, and live updates.
+
 SSH file-link check changes:
 
 ```bash

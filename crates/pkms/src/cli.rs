@@ -154,7 +154,7 @@ pub enum Command {
     #[command(name = "path", about = "Find shortest path between two notes")]
     Path(PathArgs),
     #[cfg(feature = "web")]
-    #[command(about = "Serve one rendered note and linked notes over local HTTP")]
+    #[command(about = "Navigate and read the notes database in a local browser")]
     Serve(ServeArgs),
 }
 
@@ -664,8 +664,8 @@ pub struct QueryArgs {
 #[cfg(feature = "web")]
 #[derive(Debug, Args)]
 pub struct ServeArgs {
-    #[arg(help = "Org UUID/title/path or Markdown file path to render first")]
-    pub target: String,
+    #[arg(help = "Optional Org UUID/title/path or Markdown file to render first")]
+    pub target: Option<String>,
     #[arg(long, default_value = "127.0.0.1", help = "Address to bind")]
     pub host: String,
     #[arg(

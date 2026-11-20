@@ -1,11 +1,15 @@
 # Crate: pkms-web
 
-`crates/pkms-web` owns the local note viewer used by `pkms serve`. It renders
-one selected note plus linked-note navigation through a foreground HTTP server.
+`crates/pkms-web` owns the local note viewer used by `pkms serve`. It provides a browser reader, launcher, and interactive graph through a
+foreground HTTP server. The standalone loopback server shares a versioned
+in-memory note snapshot across routes. The embedded RAG reader uses the
+existing rendering facade.
 
 ## Responsibilities
 
-- Load the current graph at server startup through `pkms-org`.
+- Load the current graph and source at startup through `pkms-org`. Replace
+  the standalone workspace generation when discovered Org files change or
+  the reader requests a refresh.
 - Resolve the initial Org target from UUID, path, or title, or a standalone Org
   or Markdown target from any readable file path.
 - Render org content to HTML, including headings, lists, tables, planning
@@ -30,6 +34,10 @@ one selected note plus linked-note navigation through a foreground HTTP server.
 | `lib.rs` | Narrow public viewer config, request, startup, and serving facade. |
 | `serve/mod.rs` | Private viewer module wiring and shared page assets. |
 | `serve/http.rs` | HTTP request routing and response handling. |
+| `serve/navigation.rs` | Search ranking, destinations, and graph projection. |
+| `serve/workspace.rs`, `serve/workspace-nav.js` | Workspace HTML and same-document reader/graph navigation. |
+| `serve/palette.js`, `serve/graph.js` | Launcher and lazy graph interactions, including tab-local layout restoration. |
+| `serve/vendor/d3-force.js` | Offline 2D force simulation. Its version and dependency notices are in `serve/vendor/D3-LICENSES.txt`. |
 | `serve/page.rs` | Page shell, panels, backlinks, preview hooks, and note layout. |
 | `serve/markdown_html.rs` | Markdown parsing, safe HTML events, and heading anchors. |
 | `serve/org_html.rs` | Org-to-HTML rendering entry point. |
@@ -47,8 +55,9 @@ one selected note plus linked-note navigation through a foreground HTTP server.
 
 - `pkms serve` must be compiled only when the umbrella crate enables the
   `web` feature.
-- The server is an explicit foreground command. Do not add watch mode,
-  background daemon behavior, or persistent derived state.
+- The server and its note monitor live in the foreground process. The
+  monitor checks the discovered file inventory and reparses only after it
+  changes. Derived state stays in memory.
 - Local `file:` and `attachment:` targets are served only when the rendered
   note declares the exact link.
 - File targets must resolve under the database root; attachment targets must

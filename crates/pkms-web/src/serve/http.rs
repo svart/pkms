@@ -2,17 +2,24 @@ use super::{
     assets, inline::percent_decode, markdown_html::declares_local_asset, render_markdown_html,
     render_note_html, render_preview_html, render_standalone_org_html,
 };
-use crate::{FileFormat, FileTarget, InitialTarget, OpenTargetFn, ViewerMethod, WebConfig};
+use super::{navigation::note_href, workspace};
+use crate::{
+    FileFormat, FileTarget, Generation, InitialTarget, OpenTargetFn, ServerState, ViewerMethod,
+    WebConfig,
+};
 use anyhow::{Context, Result};
 use pkms_org::graph::{Graph, Node, resolve_file_link_path_with_home};
 use pkms_org::parser::{Link, parse_note};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
 pub(crate) struct ServeState<'a> {
     pub(crate) config: &'a WebConfig,
     pub(crate) graph: &'a Graph,
+    pub(crate) workspace: Option<&'a Generation>,
     pub(crate) initial_target: Option<&'a InitialTarget>,
     pub(crate) open_target: OpenTargetFn,
     pub(crate) default_editor: &'a str,
@@ -25,6 +32,7 @@ enum Route<'a> {
     MarkdownAsset,
     Favicon,
     Open,
+    Workspace(&'a str),
     Font(&'a str),
     NotFound,
 }
@@ -111,11 +119,15 @@ fn is_client_disconnect_kind(kind: io::ErrorKind) -> bool {
     )
 }
 
-pub(crate) fn handle_connection(mut stream: TcpStream, state: &ServeState<'_>) -> Result<()> {
-    let mut reader = BufReader::new(stream.try_clone()?);
+pub(crate) fn handle_connection(mut stream: TcpStream, server: &ServerState<'_>) -> Result<()> {
+    let address = stream.local_addr()?;
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    let mut reader = BufReader::new(stream.try_clone()?).take(16 * 1024);
     let mut request_line = String::new();
-    reader.read_line(&mut request_line)?;
-    drain_headers(&mut reader)?;
+    if reader.read_line(&mut request_line)? == 0 {
+        return Ok(());
+    }
     let Some(request) = HttpRequest::parse(&request_line) else {
         return write_response(
             &mut stream,
@@ -124,11 +136,67 @@ pub(crate) fn handle_connection(mut stream: TcpStream, state: &ServeState<'_>) -
             b"Method not allowed",
         );
     };
+    let Some(headers) = read_headers(&mut reader)? else {
+        return write_response(
+            &mut stream,
+            400,
+            assets::ContentType::PlainText,
+            b"Invalid request headers",
+        );
+    };
+    let generation = Arc::clone(&server.generation.read().expect("viewer generation lock"));
+    let state = ServeState {
+        config: server.config,
+        graph: &generation.graph,
+        workspace: server.local_workspace.then_some(generation.as_ref()),
+        initial_target: server.initial_target.as_ref(),
+        open_target: server.open_target,
+        default_editor: server.default_editor,
+    };
 
-    let response = response_for_request(state, &request)?;
+    let expected = address.to_string();
+    let localhost = format!("localhost:{}", address.port());
+    let trusted_host =
+        headers.host == expected || (address.ip().is_loopback() && headers.host == localhost);
+    let editor_or_refresh = request.method == HttpMethod::Post
+        && matches!(request.path, "/open" | "/workspace/refresh");
+    let local_post = server.local_workspace
+        && address.ip().is_loopback()
+        && trusted_host
+        && headers.origin.strip_prefix("http://") == Some(headers.host.as_str())
+        && (headers.site.is_empty() || headers.site == "same-origin");
+    let response =
+        if (address.ip().is_loopback() && !trusted_host) || (editor_or_refresh && !local_post) {
+            HttpResponse::status(403, "The request requires the local PKMS origin")
+        } else if request.method == HttpMethod::Post && request.path == "/workspace/refresh" {
+            match server.refresh() {
+                Ok(true) => HttpResponse::text("Notes refreshed".into()),
+                Ok(false) => HttpResponse::status(409, "A refresh is already running"),
+                Err(error) => {
+                    log_request_error(&error);
+                    HttpResponse::status(
+                        500,
+                        "Refresh failed. The previous notes are still available.",
+                    )
+                }
+            }
+        } else {
+            match response_for_request(&state, &request) {
+                Ok(response) => response,
+                Err(error) => {
+                    log_request_error(&error);
+                    HttpResponse::status(500, "The viewer could not complete this request")
+                }
+            }
+        };
 
     if request.method == HttpMethod::Head {
-        write_headers(&mut stream, response.status, response.content_type, 0)
+        write_headers(
+            &mut stream,
+            response.status,
+            response.content_type,
+            response.body.len(),
+        )
     } else {
         write_response(
             &mut stream,
@@ -162,6 +230,7 @@ fn response_for_request(state: &ServeState<'_>, request: &HttpRequest<'_>) -> Re
         },
         HttpMethod::Get | HttpMethod::Head => match route {
             Route::Root => render_response(state, request.query),
+            Route::Workspace(path) => workspace_response(state, path, request.query),
             Route::Preview => preview_response(state, request.query),
             Route::Asset => asset_response(state, request.query),
             Route::MarkdownAsset => markdown_asset_response(state, request.query),
@@ -173,16 +242,38 @@ fn response_for_request(state: &ServeState<'_>, request: &HttpRequest<'_>) -> Re
     }
 }
 
-fn drain_headers(reader: &mut BufReader<TcpStream>) -> Result<()> {
+#[derive(Default)]
+struct RequestHeaders {
+    host: String,
+    origin: String,
+    site: String,
+}
+
+fn read_headers(reader: &mut impl BufRead) -> Result<Option<RequestHeaders>> {
+    let mut headers = RequestHeaders::default();
     let mut line = String::new();
     loop {
         line.clear();
-        let bytes_read = reader.read_line(&mut line)?;
-        if bytes_read == 0 || line == "\r\n" || line == "\n" {
-            break;
+        if reader.read_line(&mut line)? == 0 {
+            return Ok(None);
         }
+        if line == "\r\n" || line == "\n" {
+            return Ok(Some(headers));
+        }
+        let Some((name, value)) = line.split_once(':') else {
+            return Ok(None);
+        };
+        let field = match name.to_ascii_lowercase().as_str() {
+            "host" => &mut headers.host,
+            "origin" => &mut headers.origin,
+            "sec-fetch-site" => &mut headers.site,
+            _ => continue,
+        };
+        if !field.is_empty() || value.trim().is_empty() {
+            return Ok(None);
+        }
+        value.trim().clone_into(field);
     }
-    Ok(())
 }
 
 pub(crate) struct HttpResponse {
@@ -192,7 +283,7 @@ pub(crate) struct HttpResponse {
 }
 
 impl HttpResponse {
-    fn html(body: String) -> Self {
+    pub(super) fn html(body: String) -> Self {
         Self {
             status: 200,
             content_type: assets::ContentType::Html,
@@ -214,6 +305,21 @@ impl HttpResponse {
             content_type: assets::ContentType::PlainText,
             body: message.as_bytes().to_vec(),
         }
+    }
+
+    fn status(status: u16, message: &str) -> Self {
+        Self {
+            status,
+            ..Self::text(message.into())
+        }
+    }
+
+    fn json(value: &impl serde::Serialize) -> Result<Self> {
+        Ok(Self {
+            status: 200,
+            content_type: assets::ContentType::Json,
+            body: serde_json::to_vec(value)?,
+        })
     }
 
     fn text(message: String) -> Self {
@@ -287,9 +393,81 @@ impl AssetRequest {
     }
 }
 
+fn workspace_response(
+    state: &ServeState<'_>,
+    path: &str,
+    query: Option<&str>,
+) -> Result<HttpResponse> {
+    let Some(generation) = state.workspace else {
+        return Ok(HttpResponse::not_found("Workspace unavailable"));
+    };
+    match path {
+        "graph" => Ok(HttpResponse::html(workspace::graph_page())),
+        "search" => {
+            let navigation = generation.navigation();
+            let input = query_param(query, "q").unwrap_or_default();
+            if input.chars().count() > 200 {
+                return Ok(HttpResponse::status(
+                    400,
+                    "Search is limited to 200 characters",
+                ));
+            }
+            let scope = query_param(query, "scope").unwrap_or_else(|| "All".into());
+            let note = query_param(query, "note");
+            let limit = query_limit(query, 30, 100);
+            HttpResponse::json(&navigation.search(&input, &scope, note.as_deref(), limit))
+        }
+        "generation" => HttpResponse::json(&generation.id),
+        "graph-data" => HttpResponse::json(&generation.navigation().graph()),
+        _ => Ok(workspace::asset(path).unwrap_or_else(|| HttpResponse::not_found("Not found"))),
+    }
+}
+
+fn query_limit(query: Option<&str>, default: usize, maximum: usize) -> usize {
+    query_param(query, "limit")
+        .and_then(|limit| limit.parse().ok())
+        .unwrap_or(default)
+        .clamp(1, maximum)
+}
+
 fn render_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpResponse> {
     if let Some(requested) = query_param(query, "id") {
-        return render_org_response(state, &requested);
+        return render_org_response(state, &requested, query);
+    }
+    if let Some(handle) = query_param(query, "note") {
+        let Some((navigation, file)) = state.workspace.and_then(|generation| {
+            Some((
+                generation,
+                state
+                    .graph
+                    .files()
+                    .get(generation.navigation().file_index(&handle)?)?,
+            ))
+        }) else {
+            return Ok(HttpResponse::not_found(
+                "This search result expired. Search again to find the note.",
+            ));
+        };
+        let base = format!("/?note={handle}");
+        let html = render_standalone_org_html(
+            state.graph,
+            state.config,
+            &file.path,
+            &handle,
+            file.raw_content.as_deref().unwrap_or_default(),
+        );
+        return Ok(HttpResponse::html(workspace::reader(
+            &html,
+            Some(&base),
+            None,
+            section_line(navigation, query),
+            stale_location(navigation, query),
+            Some(&editor_url(
+                format!("/open?note={handle}"),
+                navigation,
+                section_line(navigation, query),
+            )),
+        )));
     }
     if let Some(requested) = query_param(query, "file") {
         let Some(target) = resolve_file_request(state, &requested) else {
@@ -298,27 +476,88 @@ fn render_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpRe
         return render_file_response(state, &target);
     }
     match state.initial_target {
-        Some(InitialTarget::Org(uuid)) => render_org_response(state, uuid.as_str()),
+        Some(InitialTarget::Org(uuid)) => render_org_response(state, uuid.as_str(), query),
         Some(InitialTarget::File(target)) => render_file_response(state, target),
+        None if state.workspace.is_some() => Ok(HttpResponse::html(workspace::home())),
         None => Ok(HttpResponse::not_found("Missing target")),
     }
 }
 
-fn render_org_response(state: &ServeState<'_>, requested: &str) -> Result<HttpResponse> {
-    let node = state.graph.resolve_target(requested)?;
-    let node = if let Some(primary_uuid) = state.graph.primary_uuid_for_heading(&node.uuid) {
-        state.graph.resolve_target(primary_uuid)?
-    } else {
-        node
+fn section_line(navigation: &Generation, query: Option<&str>) -> Option<usize> {
+    if stale_location(navigation, query) {
+        return None;
+    }
+    query_param(query, "line")?.parse().ok()
+}
+
+fn stale_location(navigation: &Generation, query: Option<&str>) -> bool {
+    query_param(query, "generation").is_some_and(|value| value.parse() != Ok(navigation.id))
+}
+
+fn render_org_response(
+    state: &ServeState<'_>,
+    requested: &str,
+    query: Option<&str>,
+) -> Result<HttpResponse> {
+    let Some(node) = state.graph.find_node(requested) else {
+        return Ok(HttpResponse::not_found("Note not found"));
     };
-    let content = std::fs::read_to_string(&node.path)
-        .with_context(|| format!("Failed to read {}", node.path.display()))?;
-    Ok(HttpResponse::html(render_note_html(
-        state.graph,
-        state.config,
-        node,
-        &content,
+    let location = state.graph.heading_location(&node.uuid);
+    let primary = location
+        .as_ref()
+        .and_then(|location| state.graph.node(&location.primary_uuid))
+        .unwrap_or(node);
+    let content = note_content(state, &primary.path)?;
+    let html = render_note_html(state.graph, state.config, primary, &content);
+    let Some(generation) = state.workspace else {
+        return Ok(HttpResponse::html(html));
+    };
+    let section = location
+        .map(|location| location.line_number)
+        .or_else(|| section_line(generation, query));
+    let open = editor_url(
+        format!("/open?id={}", super::inline::percent_encode(&node.uuid)),
+        generation,
+        section,
+    );
+    Ok(HttpResponse::html(workspace::reader(
+        &html,
+        Some(&note_href(&primary.uuid)),
+        Some(&node.uuid),
+        section,
+        stale_location(generation, query),
+        Some(&open),
     )))
+}
+
+fn editor_url(mut url: String, generation: &Generation, section: Option<usize>) -> String {
+    if let Some(line) = section {
+        use std::fmt::Write as _;
+        let _ = write!(&mut url, "&line={line}&generation={}", generation.id);
+    }
+    url
+}
+
+fn note_content<'a>(state: &'a ServeState<'_>, path: &Path) -> Result<std::borrow::Cow<'a, str>> {
+    if let Some(content) = state
+        .workspace
+        .and_then(|generation| {
+            if let Some(navigation) = generation.index.get() {
+                navigation
+                    .path_index(path)
+                    .and_then(|index| generation.graph.files().get(index))
+            } else {
+                generation.graph.file(path)
+            }
+        })
+        .and_then(|file| file.raw_content.as_deref())
+    {
+        return Ok(std::borrow::Cow::Borrowed(content));
+    }
+    Ok(std::borrow::Cow::Owned(
+        std::fs::read_to_string(path)
+            .with_context(|| format!("Failed to read {}", path.display()))?,
+    ))
 }
 
 fn render_file_response(state: &ServeState<'_>, target: &FileTarget) -> Result<HttpResponse> {
@@ -334,16 +573,21 @@ fn render_file_response(state: &ServeState<'_>, target: &FileTarget) -> Result<H
             &content,
         ),
     };
-    Ok(HttpResponse::html(html))
+    Ok(HttpResponse::html(if state.workspace.is_some() {
+        workspace::reader(&html, None, None, None, false, None)
+    } else {
+        html
+    }))
 }
 
 fn preview_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpResponse> {
     let Some(requested) = query_param(query, "id") else {
         return Ok(HttpResponse::not_found("Missing id"));
     };
-    let node = state.graph.resolve_target(&requested)?;
-    let content = std::fs::read_to_string(&node.path)
-        .with_context(|| format!("Failed to read {}", node.path.display()))?;
+    let Some(node) = state.graph.find_node(&requested) else {
+        return Ok(HttpResponse::not_found("Note not found"));
+    };
+    let content = note_content(state, &node.path)?;
     Ok(HttpResponse::html(render_preview_html(
         state.graph,
         state.config,
@@ -358,7 +602,8 @@ fn asset_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpRes
         Err(response) => return Ok(response),
     };
     let note = state.graph.resolve_target(&request.note_uuid)?;
-    if !note_declares_asset_link(&note.path, request.kind, &request.target)? {
+    let content = note_content(state, &note.path)?;
+    if !note_declares_asset_link(&content, request.kind, &request.target) {
         return Ok(HttpResponse::not_found("Asset not found"));
     }
     let asset = request.resolve(state, note);
@@ -417,15 +662,9 @@ fn markdown_asset_response(state: &ServeState<'_>, query: Option<&str>) -> Resul
     })
 }
 
-fn note_declares_asset_link(
-    note_path: &Path,
-    kind: assets::AssetKind,
-    target: &str,
-) -> Result<bool> {
-    let content = std::fs::read_to_string(note_path)
-        .with_context(|| format!("Failed to read {}", note_path.display()))?;
-    let parsed = parse_note(&content);
-    Ok(parsed
+fn note_declares_asset_link(content: &str, kind: assets::AssetKind, target: &str) -> bool {
+    let parsed = parse_note(content);
+    parsed
         .outgoing
         .iter()
         .chain(
@@ -440,14 +679,33 @@ fn note_declares_asset_link(
                 link_target.as_str() == target
             }
             _ => false,
-        }))
+        })
 }
 
 pub(crate) fn open_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpResponse> {
     if let Some(note_uuid) = query_param(query, "id") {
-        let node = state.graph.resolve_target(&note_uuid)?;
+        let Some(node) = state.graph.node(&note_uuid) else {
+            return Ok(HttpResponse::not_found("Note not found"));
+        };
+        if state.workspace.is_some() {
+            let heading = state
+                .graph
+                .primary_uuid_for_heading(&node.uuid)
+                .map(|_| node.uuid.as_str());
+            return open_graph_file(state, &node.path, heading, query);
+        }
         (state.open_target)(state.graph, &node.uuid, state.default_editor, Some(1))?;
         return Ok(HttpResponse::text(format!("Opened {}", node.title)));
+    }
+    if let Some(handle) = query_param(query, "note") {
+        let Some(file) = state
+            .workspace
+            .and_then(|generation| generation.navigation().file_index(&handle))
+            .and_then(|index| state.graph.files().get(index))
+        else {
+            return Ok(HttpResponse::not_found("Note no longer available"));
+        };
+        return open_graph_file(state, &file.path, None, query);
     }
     if let Some(file) = query_param(query, "file") {
         let Some(target) = resolve_file_request(state, &file) else {
@@ -465,6 +723,53 @@ pub(crate) fn open_response(state: &ServeState<'_>, query: Option<&str>) -> Resu
         )));
     }
     Ok(HttpResponse::not_found("Missing target"))
+}
+
+fn open_graph_file(
+    state: &ServeState<'_>,
+    path: &Path,
+    heading_id: Option<&str>,
+    query: Option<&str>,
+) -> Result<HttpResponse> {
+    let Some(generation) = state.workspace else {
+        return Ok(HttpResponse::not_found("Workspace unavailable"));
+    };
+    let canonical = std::fs::canonicalize(path)?;
+    if !assets::is_db_asset_allowed(&canonical, state.config.resolved_db_root()) {
+        return Ok(HttpResponse::not_found("Note no longer available"));
+    }
+    let line = if let Some(id) = heading_id {
+        let current = std::fs::read_to_string(&canonical)?;
+        let parsed = parse_note(&current);
+        let Some(heading) = parsed
+            .headings
+            .iter()
+            .find(|heading| heading.uuid.as_deref() == Some(id))
+        else {
+            return Ok(HttpResponse::not_found("Heading no longer available"));
+        };
+        heading.line_number
+    } else if let Some(line) = section_line(generation, query) {
+        let live = std::fs::read_to_string(&canonical)?;
+        let matched_line = generation.graph.file(path).is_some_and(|file| {
+            file.raw_content.as_deref() == Some(&live)
+                && file
+                    .parsed
+                    .headings
+                    .iter()
+                    .any(|heading| heading.line_number == line)
+        });
+        if matched_line { line } else { 1 }
+    } else {
+        1
+    };
+    (state.open_target)(
+        state.graph,
+        &canonical.to_string_lossy(),
+        state.default_editor,
+        Some(line),
+    )?;
+    Ok(HttpResponse::text("Opened note".into()))
 }
 
 pub(crate) fn resolve_file_target(config: &WebConfig, requested: &str) -> Result<FileTarget> {
@@ -545,6 +850,9 @@ fn route_for_path(path: &str) -> Route<'_> {
     if let Some(font_name) = path.strip_prefix("/font/") {
         return Route::Font(font_name);
     }
+    if let Some(path) = path.strip_prefix("/workspace/") {
+        return Route::Workspace(path);
+    }
     match path {
         "/" => Route::Root,
         "/preview" => Route::Preview,
@@ -602,13 +910,21 @@ fn write_headers(
 ) -> Result<()> {
     let reason = match status {
         200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
-        _ => "OK",
+        409 => "Conflict",
+        _ => "Internal Server Error",
+    };
+    let sandbox = if content_type == assets::ContentType::Svg {
+        "Content-Security-Policy: sandbox\r\n"
+    } else {
+        ""
     };
     write!(
         stream,
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {content_len}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n"
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {content_len}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\n{sandbox}\r\n"
     )?;
     Ok(())
 }

@@ -5,8 +5,10 @@ pub(super) mod highlight;
 pub(super) mod http;
 pub(super) mod inline;
 pub(super) mod markdown_html;
+pub(super) mod navigation;
 pub(super) mod org_html;
 pub(super) mod page;
+pub(super) mod workspace;
 
 pub(super) use http::HttpResponse;
 pub(super) use page::{

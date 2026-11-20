@@ -3,6 +3,8 @@ use pkms_org::{Graph, OrgConfig};
 use serde::Serialize;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod serve;
 
@@ -13,12 +15,13 @@ use serve::http::ServeState;
 use serve::http::{is_client_disconnect, open_response, resolve_file_target};
 #[cfg(test)]
 use serve::inline::{percent_decode, percent_encode, render_display_math, render_formatted_text};
+use serve::navigation::Navigation;
 use serve::{HttpResponse, http};
 #[cfg(test)]
 use serve::{assets, page_css, page_js, render_note_html, render_preview_html};
 
 pub struct ServeOptions {
-    pub target: String,
+    pub target: Option<String>,
     pub host: String,
     pub port: u16,
 }
@@ -147,6 +150,7 @@ impl NoteViewer {
         let state = ServeState {
             config: &self.config,
             graph: &self.graph,
+            workspace: None,
             initial_target: None,
             open_target: self.open_target,
             default_editor: &self.default_editor,
@@ -162,60 +166,188 @@ pub fn serve(
     default_editor: &str,
     started: impl FnOnce(&ServeStarted) -> Result<()>,
 ) -> Result<()> {
+    let inventory = note_inventory(config).ok();
     let graph = config.load_graph()?;
-    let initial_target = if http::is_supported_file_path(Path::new(&opts.target)) {
-        match graph.find_node(&opts.target) {
-            Some(node) => InitialTarget::Org(node.uuid.clone()),
-            None => InitialTarget::File(http::resolve_file_target(config, &opts.target)?),
-        }
-    } else {
-        InitialTarget::Org(graph.resolve_target(&opts.target)?.uuid.clone())
-    };
+    let initial_target = opts
+        .target
+        .as_deref()
+        .map(|target| {
+            if http::is_supported_file_path(Path::new(target)) {
+                match graph.find_node(target) {
+                    Some(node) => Ok(InitialTarget::Org(node.uuid.clone())),
+                    None => http::resolve_file_target(config, target).map(InitialTarget::File),
+                }
+            } else {
+                Ok(InitialTarget::Org(
+                    graph.resolve_target(target)?.uuid.clone(),
+                ))
+            }
+        })
+        .transpose()?;
     let listener = TcpListener::bind((opts.host.as_str(), opts.port))
         .with_context(|| format!("Failed to bind {}:{}", opts.host, opts.port))?;
     let addr = listener.local_addr()?;
+    let local_workspace = addr.ip().is_loopback();
+    anyhow::ensure!(
+        local_workspace || initial_target.is_some(),
+        "Starting the workspace without a target requires a loopback bind"
+    );
     let query = match &initial_target {
-        InitialTarget::Org(uuid) => format!("id={}", serve::inline::percent_encode(uuid)),
-        InitialTarget::File(target) => format!(
-            "file={}",
+        Some(InitialTarget::Org(uuid)) => format!("?id={}", serve::inline::percent_encode(uuid)),
+        Some(InitialTarget::File(target)) => format!(
+            "?file={}",
             serve::inline::percent_encode(&target.request_path)
         ),
+        None => String::new(),
     };
-    let url = format!("http://{}:{}/?{query}", addr.ip(), addr.port());
 
+    let initial = Arc::new(Generation::new(graph, config, epoch_millis()));
+    let state = ServerState {
+        generation: RwLock::new(Arc::clone(&initial)),
+        local_workspace,
+        refresh: Mutex::new(()),
+        config,
+        initial_target,
+        open_target,
+        default_editor,
+    };
     let started_event = ServeStarted {
-        url: url.clone(),
+        url: format!("http://{addr}/{query}"),
         host: addr.ip().to_string(),
         port: addr.port(),
-        uuid: match &initial_target {
-            InitialTarget::Org(uuid) => uuid.to_string(),
-            InitialTarget::File(_) => String::new(),
+        uuid: match &state.initial_target {
+            Some(InitialTarget::Org(uuid)) => uuid.to_string(),
+            _ => String::new(),
         },
-        path: match &initial_target {
-            InitialTarget::Org(_) => None,
-            InitialTarget::File(target) => Some(target.request_path.clone()),
+        path: match &state.initial_target {
+            Some(InitialTarget::File(target)) => Some(target.request_path.clone()),
+            _ => None,
         },
     };
     started(&started_event)?;
 
-    let state = ServeState {
-        config,
-        graph: &graph,
-        initial_target: Some(&initial_target),
-        open_target,
-        default_editor,
-    };
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                if let Err(err) = http::handle_connection(stream, &state) {
-                    http::log_request_error(&err);
+    std::thread::scope(|scope| {
+        let (_watch_lifetime, shutdown) = mpsc::channel::<()>();
+        let live = &state;
+        scope.spawn(move || live.watch_notes(inventory, &shutdown));
+        if local_workspace {
+            scope.spawn(move || {
+                initial.navigation();
+            });
+        }
+        let (send, receive) = mpsc::sync_channel(16);
+        let receive = Arc::new(Mutex::new(receive));
+        for _ in 0..4 {
+            let receive = Arc::clone(&receive);
+            let state = &state;
+            scope.spawn(move || {
+                loop {
+                    let stream = receive.lock().expect("request queue lock").recv();
+                    let Ok(stream) = stream else { break };
+                    if let Err(error) = http::handle_connection(stream, state) {
+                        http::log_request_error(&error);
+                    }
                 }
+            });
+        }
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => send
+                    .send(stream)
+                    .context("Viewer request workers stopped")?,
+                Err(error) => http::log_connection_error(&error),
             }
-            Err(err) => http::log_connection_error(&err),
+        }
+        Ok(())
+    })
+}
+
+pub(crate) struct Generation {
+    graph: Graph,
+    index: OnceLock<Navigation>,
+    root: PathBuf,
+    id: u64,
+}
+
+impl Generation {
+    fn new(graph: Graph, config: &WebConfig, id: u64) -> Self {
+        Self {
+            graph,
+            index: OnceLock::new(),
+            root: config
+                .resolved_db_root()
+                .canonicalize()
+                .unwrap_or_else(|_| config.resolved_db_root().to_owned()),
+            id,
         }
     }
-    Ok(())
+
+    fn navigation(&self) -> &Navigation {
+        self.index
+            .get_or_init(|| Navigation::new(&self.graph, &self.root, self.id))
+    }
+}
+
+pub(crate) struct ServerState<'a> {
+    generation: RwLock<Arc<Generation>>,
+    local_workspace: bool,
+    refresh: Mutex<()>,
+    config: &'a WebConfig,
+    initial_target: Option<InitialTarget>,
+    open_target: OpenTargetFn,
+    default_editor: &'a str,
+}
+
+impl ServerState<'_> {
+    fn refresh(&self) -> Result<bool> {
+        let Ok(_refresh) = self.refresh.try_lock() else {
+            return Ok(false);
+        };
+        let current = self.generation.read().expect("viewer generation lock").id;
+        let graph = self.config.load_graph()?;
+        let next = Generation::new(graph, self.config, epoch_millis().max(current + 1));
+        if self.local_workspace {
+            next.navigation();
+        }
+        *self.generation.write().expect("viewer generation lock") = Arc::new(next);
+        Ok(true)
+    }
+
+    fn watch_notes(&self, mut previous: Option<NoteInventory>, shutdown: &mpsc::Receiver<()>) {
+        while let Err(mpsc::RecvTimeoutError::Timeout) =
+            shutdown.recv_timeout(Duration::from_secs(1))
+        {
+            let Ok(current) = note_inventory(self.config) else {
+                continue;
+            };
+            if previous.as_ref() != Some(&current) {
+                match self.refresh() {
+                    Ok(true) => previous = Some(current),
+                    Ok(false) => {}
+                    Err(error) => tracing::debug!(%error, "Note refresh will retry"),
+                }
+            }
+        }
+    }
+}
+
+type NoteInventory = Vec<(PathBuf, SystemTime, u64)>;
+
+fn note_inventory(config: &WebConfig) -> Result<NoteInventory> {
+    pkms_org::discovery::discover_files(config.resolved_db_root(), &config.org.ignore_patterns)?
+        .into_iter()
+        .map(|path| {
+            let metadata = std::fs::metadata(&path)?;
+            Ok((path, metadata.modified()?, metadata.len()))
+        })
+        .collect()
+}
+
+fn epoch_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 #[cfg(test)]
@@ -475,6 +607,7 @@ Body.
         let state = ServeState {
             config: &config,
             graph: &graph,
+            workspace: None,
             initial_target: Some(&initial_target),
             open_target: noop_open_target,
             default_editor: "true",
@@ -505,6 +638,7 @@ Body.
         let state = ServeState {
             config: &config,
             graph: &graph,
+            workspace: None,
             initial_target: Some(&initial_target),
             open_target: record_open_target,
             default_editor: "emacsclient -n",
