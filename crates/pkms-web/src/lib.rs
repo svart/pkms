@@ -651,30 +651,15 @@ Body.
     }
 
     #[test]
-    fn panel_css_uses_page_background_and_stable_backlinks_summary() {
+    fn side_panels_use_a_distinct_background_and_wide_grid_columns() {
         let css = page_css();
-        let side_panel_css = css
-            .split(".contents-panel")
-            .next()
-            .expect("side panel rules should precede contents panel");
 
-        assert!(css.contains(".side-panel"));
-        assert!(css.contains("position: fixed;"));
-        assert!(css.contains("background: var(--bg);"));
-        assert!(!side_panel_css.contains("border: 1px solid var(--border);"));
-        assert!(css.contains(".backlinks-panel summary"));
-        assert!(css.contains("justify-content: flex-end;"));
-        assert!(css.contains("text-align: right;"));
-        assert!(css.contains(".backlinks-panel summary::after"));
-        assert!(css.contains("border-right: 0.42rem solid currentColor;"));
+        assert!(css.contains("background: var(--panel-bg);"));
+        assert!(css.contains(".note-panels {\n  display: flex;"));
+        assert!(css.contains("position: sticky;\n    grid-row: 1;"));
+        assert!(css.contains(".contents-panel {\n    grid-column: 1;"));
+        assert!(css.contains(".backlinks-panel {\n    grid-column: 3;"));
         assert!(css.contains(".outline-list a.active-outline"));
-        assert!(css.contains("font-weight: 700;"));
-        assert!(css.contains("@media (max-width: 1360px)"));
-        assert!(css.contains("width: min(17rem, calc(100vw - 1.5rem));"));
-        assert!(css.contains("left: 0.75rem;"));
-        assert!(css.contains("right: 0.75rem;"));
-        assert!(!css.contains("position: sticky;"));
-        assert!(!css.contains("width: min(78ch, calc(100% - 32px));\n    max-height: none;"));
 
         let js = page_js();
         assert!(js.contains("window.matchMedia(\"(min-width: 1361px)\")"));
@@ -1064,7 +1049,7 @@ generic export
 
         assert!(css.contains(".syn-code"));
         assert!(css.contains(".code pre .syn-code"));
-        assert!(css.contains("@media (prefers-color-scheme: dark)"));
+        assert!(css.contains(":root[data-theme=\"dark\"]{"));
         assert!(css.contains("#c0c5ce"));
         assert!(css.contains("background-color:transparent!important"));
     }

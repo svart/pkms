@@ -59,7 +59,7 @@ pub(crate) fn syntect_css() -> String {
     let dark_css =
         css_for_theme_with_class_style(syntect_theme("base16-ocean.dark"), SYNTECT_CLASS_STYLE)
             .unwrap_or_default();
-    css.push_str("@media (prefers-color-scheme: dark){");
+    css.push_str(":root[data-theme=\"dark\"]{");
     css.push_str(&dark_css);
     css.push('}');
     css.push_str(

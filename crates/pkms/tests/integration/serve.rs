@@ -39,8 +39,14 @@ fn test_serve_renders_initial_note_and_linked_note() {
     let response = http_get(host_port, &format!("/{path}"));
     assert!(response.contains("HTTP/1.1 200 OK"));
     assert!(response.contains("<h1>Note A</h1>"));
-    assert!(response.contains("<details class=\"side-panel contents-panel\">"));
+    assert!(
+        response
+            .contains("<div class=\"note-panels\">\n<details class=\"side-panel contents-panel\">")
+    );
     assert!(response.contains("<details class=\"side-panel backlinks-panel\">"));
+    assert!(response.contains("<button type=\"button\" class=\"theme-toggle\" hidden>"));
+    assert!(response.contains("<path class=\"theme-moon\""));
+    assert!(response.contains("<g class=\"theme-sun\">"));
     assert!(response.contains("<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">"));
     assert!(response.contains("window.matchMedia(\"(min-width: 1361px)\")"));
     assert!(response.contains("id=\"note-preview\""));

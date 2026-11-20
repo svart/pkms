@@ -40,6 +40,7 @@ one selected note plus linked-note navigation through a foreground HTTP server.
 | `serve/highlight.rs` | Syntect source highlighting and CSS. |
 | `serve/assets.rs` | Font and static asset serving. |
 | `serve/page.js` | Browser interactions for panels, previews, and open actions. |
+| `serve/theme.js` | Browser theme preference and toggle. |
 | `serve.css` | Viewer styling and bundled font declarations. |
 
 ## Invariants

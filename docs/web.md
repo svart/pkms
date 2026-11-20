@@ -50,6 +50,9 @@ The process stays in the foreground until interrupted.
 - The selected Org note or Markdown file body.
 - Internal `id:` links as viewer navigation.
 - Backlinks and table of contents panels.
+- A theme button in the note header. The moon switches to dark mode, and the
+  sun switches to light mode. The viewer follows the system theme until you
+  toggle it. The browser remembers your choice for the same address and port.
 - Hover previews for internal note links.
 - Org tables, lists, tags, TODO states, priorities, planning badges, inline
   markup, source blocks, syntax highlighting, and static KaTeX formula HTML.

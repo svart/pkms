@@ -13,6 +13,17 @@ use std::collections::BTreeMap;
 use std::fmt::Write as FmtWrite;
 use std::path::Path;
 
+const THEME_JS: &str = include_str!("theme.js");
+const THEME_BUTTON: &str = r#"<button type="button" class="theme-toggle" hidden>
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path class="theme-moon" d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/>
+<g class="theme-sun">
+<circle cx="12" cy="12" r="4"/>
+<path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42"/>
+</g>
+</svg>
+</button>"#;
+
 pub(crate) fn render_markdown_html(path: &Path, request_path: &str, content: &str) -> String {
     let rendered = render_markdown(content, request_path);
     let contents = render_markdown_contents_panel(&rendered.headings);
@@ -111,15 +122,21 @@ fn render_standalone_html(page: StandalonePage<'_>) -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>{}</title>
+<script>{THEME_JS}</script>
 <style>{}</style>
 </head>
 <body>
+<div class="note-panels">
 {contents}
+</div>
 <main>
 <header class="note-header">
 <div class="note-header-actions">
 <p class="eyebrow">{}</p>
+<div class="note-actions">
+{THEME_BUTTON}
 <button type="button" class="open-note-button" data-open-url="/open?file={}">Open in Emacs</button>
+</div>
 </div>
 {heading}</header>
 <article class="note-body {body_class}">
@@ -180,17 +197,23 @@ pub(crate) fn render_note_html(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>{title}</title>
+<script>{THEME_JS}</script>
 <style>{}</style>
 </head>
 <body>
+<div class="note-panels">
 {contents}
 {backlinks}
+</div>
 <aside id="note-preview" class="note-preview" data-preview-url="/preview" aria-live="polite" hidden></aside>
 <main>
 <header class="note-header">
 <div class="note-header-actions">
 <p class="eyebrow">pkms note</p>
+<div class="note-actions">
+{THEME_BUTTON}
 <button type="button" class="open-note-button" data-open-url="/open?id={}">Open in Emacs</button>
+</div>
 </div>
 <h1>{title}</h1>
 {tags}

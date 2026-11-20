@@ -1,6 +1,7 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #fafafa;
+  --panel-bg: #f0f1f3;
   --fg: #1f2328;
   --muted: #667085;
   --border: #d0d7de;
@@ -59,26 +60,26 @@
   font-weight: 400;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d1117;
-    --fg: #e6edf3;
-    --muted: #8b949e;
-    --border: #30363d;
-    --surface: #161b22;
-    --accent: #58a6ff;
-    --code: #161b22;
-    --mark: #3b3200;
-    --inline-code: #1f2937;
-    --tilde-code: #c9672c;
-    --mention-code: #7dd3fc;
-    --tag-bg: #102a43;
-    --tag-fg: #9ac8ff;
-    --scheduled-bg: #092f24;
-    --scheduled-fg: #7ce2b2;
-    --deadline-bg: #3b1d13;
-    --deadline-fg: #ffb199;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --panel-bg: #1b212a;
+  --fg: #e6edf3;
+  --muted: #8b949e;
+  --border: #30363d;
+  --surface: #161b22;
+  --accent: #58a6ff;
+  --code: #161b22;
+  --mark: #3b3200;
+  --inline-code: #1f2937;
+  --tilde-code: #c9672c;
+  --mention-code: #7dd3fc;
+  --tag-bg: #102a43;
+  --tag-fg: #9ac8ff;
+  --scheduled-bg: #092f24;
+  --scheduled-fg: #7ce2b2;
+  --deadline-bg: #3b1d13;
+  --deadline-fg: #ffb199;
 }
 
 * {
@@ -92,32 +93,34 @@ body {
   font: 18px/1.68 "PKMS Commissioner", ui-sans-serif, system-ui, sans-serif;
 }
 
+.note-panels,
 main {
   width: min(78ch, calc(100% - 32px));
   margin: 0 auto;
-  padding: 40px 0 64px;
+}
+
+.note-panels {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+main {
+  min-width: 0;
+  padding: 1rem 0 64px;
 }
 
 .side-panel {
-  position: fixed;
-  z-index: 10;
-  width: min(17rem, calc(50vw - 2rem));
-  max-height: calc(100vh - 3rem);
+  width: min(17rem, 100%);
+  min-width: 0;
+  max-height: 60vh;
   overflow: auto;
-  background: var(--bg);
+  background: var(--panel-bg);
   border-radius: 6px;
   padding: 0.65rem 0.75rem 0.75rem;
   font: 14px/1.45 "PKMS Commissioner", ui-sans-serif, system-ui, sans-serif;
-}
-
-.contents-panel {
-  top: 1.5rem;
-  left: 1.5rem;
-}
-
-.backlinks-panel {
-  top: 1.5rem;
-  right: 1.5rem;
 }
 
 .backlinks-panel summary {
@@ -127,8 +130,6 @@ main {
 
 .side-panel:not([open]) {
   width: auto;
-  max-height: none;
-  overflow: visible;
   padding-bottom: 0.65rem;
 }
 
@@ -140,6 +141,7 @@ main {
   color: var(--fg);
   font-weight: 700;
   list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .side-panel summary::-webkit-details-marker {
@@ -259,26 +261,44 @@ main {
   font-size: 1.12rem;
 }
 
-@media (max-width: 1360px) {
+@media (min-width: 1361px) {
+  body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 78ch minmax(0, 1fr);
+  }
+
+  .note-panels {
+    display: contents;
+  }
+
+  main {
+    grid-area: 1 / 2;
+    width: 100%;
+    padding-top: 40px;
+  }
+
   .side-panel {
-    width: min(17rem, calc(100vw - 1.5rem));
-    max-height: calc(100vh - 1.5rem);
+    position: sticky;
+    grid-row: 1;
+    align-self: start;
+    top: 1.5rem;
+    margin: 1.5rem;
+    width: min(17rem, calc(100% - 3rem));
+    max-height: calc(100vh - 3rem);
   }
 
   .contents-panel {
-    top: 0.75rem;
-    left: 0.75rem;
+    grid-column: 1;
+    justify-self: start;
   }
 
   .backlinks-panel {
-    top: 0.75rem;
-    right: 0.75rem;
+    grid-column: 3;
+    justify-self: end;
   }
+}
 
-  .side-panel:not([open]) {
-    width: auto;
-  }
-
+@media (max-width: 1360px) {
   .note-preview {
     right: 1rem;
     width: min(90vw, 46rem);
@@ -296,8 +316,16 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
   margin: 0 0 8px;
+}
+
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-inline-start: auto;
 }
 
 .eyebrow {
@@ -308,7 +336,8 @@ main {
   margin: 0;
 }
 
-.open-note-button {
+.open-note-button,
+.theme-toggle {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
@@ -320,9 +349,23 @@ main {
 }
 
 .open-note-button:hover,
-.open-note-button:focus-visible {
+.open-note-button:focus-visible,
+.theme-toggle:hover,
+.theme-toggle:focus-visible {
   border-color: color-mix(in srgb, var(--accent), var(--border) 35%);
   color: var(--accent);
+}
+
+.theme-toggle:not([hidden]) {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  padding: 0.3rem;
+}
+
+:root[data-theme="light"] .theme-sun,
+:root[data-theme="dark"] .theme-moon {
+  display: none;
 }
 
 .open-note-button[disabled] {
