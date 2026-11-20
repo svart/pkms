@@ -688,7 +688,7 @@ figcaption {
 }
 
 .katex {
-  font: normal 1.08em KaTeX_Main, "Cambria Math", "STIX Two Math", "Times New Roman", serif;
+  font: normal 1em KaTeX_Main, "Cambria Math", "STIX Two Math", "Times New Roman", serif;
   line-height: 1.2;
   text-indent: 0;
   text-rendering: auto;
@@ -697,6 +697,10 @@ figcaption {
 .katex-display {
   display: block;
   text-align: center;
+}
+
+.katex-display > .katex {
+  font-size: 1.08em;
 }
 
 .katex .katex-mathml {
