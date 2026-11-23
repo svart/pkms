@@ -59,7 +59,7 @@ def exercise(app, browser, root, screenshots):
             image = base64.b64decode(command("GET", "/screenshot"))
             (screenshots / name).write_bytes(image)
 
-    def slider_key(selector, key):
+    def send_keys(selector, key):
         target = command("POST", "/element", {"using": "css selector", "value": selector})
         command("POST", "/element/" + next(iter(target.values())) + "/value", {"text": key})
 
@@ -107,6 +107,114 @@ def exercise(app, browser, root, screenshots):
     assert not inspect("return Boolean(document.querySelector('[data-graph-return]'));")
     assert len(graph_data()["nodes"]) == 453
     screenshot("reader.png")
+
+    # Existing browsers may have a separate Recent row for every heading URL.
+    inspect("""
+      const key = 'pkms-reader-recent';
+      const [reader] = JSON.parse(sessionStorage.getItem(key));
+      const legacy = {title: reader.title, href: reader.href, kind: 'Recent'};
+      sessionStorage.setItem(key, JSON.stringify([
+        {...legacy, href: legacy.href + '&line=9#h-9'},
+        {...legacy, href: '/?id=aaaaaaaa-aaaa-4aaa-aaaa-0000000001f4'},
+        legacy,
+      ]));
+    """)
+    click("[data-search-open]")
+    query = "#launcher-query"
+    selected = "document.querySelector('#launcher-results [aria-selected=true]')"
+
+    def search(value, scope):
+        send_keys(query, "\ue009a\ue000\ue003" + value)
+        check(f"document.querySelector('.launcher-scopes [aria-pressed=true]')?.dataset.scope === '{scope}'"
+              " && !document.querySelector('#launcher-results').inert", f"Search did not settle for {value}")
+
+    check("!document.querySelector('#launcher-results').inert", "Initial search did not settle")
+    assert inspect("""
+      return [...document.querySelectorAll('#launcher-results li')]
+        .filter(row => row.querySelector('.result-kind').textContent === 'Recent')
+        .map(row => row.querySelector('.result-title').textContent);
+    """) == ["Field notebook"]
+    assert inspect("""
+      const label = document.querySelector('#launcher-title').getBoundingClientRect();
+      const all = document.querySelector('.launcher-scopes button').getBoundingClientRect();
+      const close = document.querySelector('.launcher-header > button').getBoundingClientRect();
+      return label.right < all.left && label.top < all.bottom && all.top < label.bottom
+        && close.top === all.top && close.height === all.height;
+    """)
+    search("@tags field", "Tags")
+    assert inspect(f"return {selected}.querySelector('.result-title').textContent;") == "#field"
+    search("@text", "Text")
+    assert inspect(f"return {selected}.querySelector('.result-kind').textContent.startsWith('Text');")
+    search("@text verified", "Text")
+    assert inspect(f"return {selected}.querySelector('.result-kind').textContent;") == "Text · Heading 2"
+    search("@text on timeout the engine reports", "Text")
+    assert inspect(f"""
+      const excerpt = {selected}.querySelector('.result-excerpt');
+      return excerpt?.textContent.startsWith('…') && excerpt.textContent.endsWith('…')
+        && [...excerpt.querySelectorAll('mark')].slice(0, 5).map(mark => mark.textContent.toLowerCase()).join(' ')
+          === 'on timeout the engine reports';
+    """), "The excerpt did not show and highlight the closest full match"
+    search("@all", "All")
+    assert inspect(f"return {selected}.querySelector('.result-kind').textContent;") == "Recent"
+    search("@notes", "Note")
+    assert inspect(f"return {selected}.querySelector('.result-kind').textContent;") == "Note"
+    search("@headings", "Heading")
+    assert inspect(f"return {selected}.querySelector('.result-kind').textContent;") == "Heading 2"
+    search("@local", "Current")
+    assert inspect("""
+      return [...document.querySelectorAll('.launcher .result-title')].map(result => result.textContent);
+    """) == ["Field notebook", "Calibration @notes", "Methods", "Outside context"]
+    search("@headings @notes", "Heading")
+    assert inspect(f"return {selected}.querySelector('.result-title').textContent;") == "Calibration @notes"
+    search("@headings calibration", "Heading")
+    assert inspect("return document.querySelector('#launcher-preview').hidden;")
+    assert inspect("return !performance.getEntriesByType('resource').some(entry => entry.name.includes('/workspace/context?'));")
+    click("#launcher-context")
+    assert inspect("return document.activeElement.id === 'launcher-query';"), "Context moved focus away from search"
+    check("document.querySelector('#launcher-preview strong')?.textContent === 'verified' && "
+          "!document.querySelector('#launcher-preview').hidden", "Context did not render Org formatting")
+    assert inspect("""
+      const preview = document.querySelector('#launcher-preview');
+      return preview.previousElementSibling.matches('.launcher-footer')
+        && !preview.textContent.includes('Routing notes')
+        && !preview.textContent.includes('Outside context');
+    """)
+    screenshot("search-context.png")
+    search("@text on timeout the engine reports", "Text")
+    check("document.querySelector('#launcher-preview strong mark')?.textContent === 'engine'",
+          "Context did not highlight the selected text result")
+    screenshot("search-excerpt.png")
+    search('@text "engine reports"', "Text")
+    check("document.querySelector('#launcher-context').checked && "
+          "document.querySelector('#launcher-preview strong mark')?.textContent === 'engine' && "
+          "[...document.querySelectorAll('#launcher-preview mark')].some(mark => mark.textContent.trim() === 'reports')",
+          "Context lost its setting or failed to highlight a phrase across Org formatting")
+    search("@headings", "Heading")
+    send_keys(query, "\ue015")  # ArrowDown
+    check("document.querySelector('#launcher-preview .heading-uuid')?.textContent === " + json.dumps(note_id(500)),
+          "Context did not follow keyboard selection to a heading with an ID")
+    assert inspect("return !document.querySelector('#launcher-preview').textContent.includes('Outside context');")
+    send_keys(query, "\ue013")  # ArrowUp
+    click(".launcher-footer label")
+    assert inspect("return document.activeElement.id === 'launcher-query';"), "The Context label moved focus"
+    assert inspect("return document.querySelector('#launcher-preview').hidden;")
+    send_keys(query, "\ue004")  # Tab
+    assert inspect("return document.activeElement.id === 'launcher-context';")
+    send_keys("#launcher-context", " ")
+    assert inspect("return document.activeElement.id === 'launcher-context' && document.activeElement.checked;")
+    send_keys(query, "\ue007")  # Enter
+    check("document.querySelector('#workspace-note')?.dataset.section && location.hash.startsWith('#h-')",
+          "Search did not open the selected heading")
+    assert inspect("""
+      const rows = JSON.parse(sessionStorage.getItem('pkms-reader-recent'));
+      return rows.length === 1 && rows[0].href === location.pathname + location.search + location.hash;
+    """), "Visiting a heading created a duplicate recent note or lost the latest location"
+    command("POST", "/back", {})
+    check("!location.hash && !document.querySelector('#workspace-note')?.dataset.section",
+          "Back did not return to the note before heading navigation")
+    click("[data-search-open]")
+    assert inspect("return document.querySelector('#launcher-context').checked;")
+    click(".launcher-header button[type=submit]")
 
     inspect("""
       const fetchPage = window.fetch.bind(window);
@@ -272,7 +380,7 @@ def exercise(app, browser, root, screenshots):
     """)
     assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 25
     check_wheel_zoom(.0015)
-    slider_key("#graph-scroll-sensitivity", "\ue010")  # End
+    send_keys("#graph-scroll-sensitivity", "\ue010")  # End
     assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).view.scrollSensitivity;") == 100
     check_wheel_zoom(.006)
     assert inspect("""
@@ -300,12 +408,12 @@ def exercise(app, browser, root, screenshots):
     check("window.fixtureNodeDraws === 451", "Notes-only scope still drew the heading node")
     click("[name=graph-dailies]")
     check("window.fixtureNodeDraws === 452", "Daily note did not appear")
-    slider_key("#graph-label-length", "\ue011")  # Home
-    slider_key("#graph-label-zoom", "\ue011")
+    send_keys("#graph-label-length", "\ue011")  # Home
+    send_keys("#graph-label-zoom", "\ue011")
     check("window.fixtureLabels.includes('Fixt...')", "Canvas labels did not use the length slider or the literal suffix")
-    slider_key("#graph-label-zoom", "\ue010")  # End
+    send_keys("#graph-label-zoom", "\ue010")  # End
     check("window.fixtureLabels.length === 0", "Canvas labels ignored the minimum zoom")
-    slider_key("#graph-label-zoom", "\ue011")
+    send_keys("#graph-label-zoom", "\ue011")
     assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).labels;") == {"zoom": 0, "length": 4}
     screenshot("settings.png")
     click("[data-graph-settings]")
@@ -358,7 +466,7 @@ def exercise(app, browser, root, screenshots):
     check("document.querySelector('[data-graph-selection]').textContent === 'Routing notes'",
           "Graph did not restore the selected note")
     click("[data-graph-settings]")
-    slider_key("#graph-label-zoom", "\ue010")  # End
+    send_keys("#graph-label-zoom", "\ue010")  # End
     click("[data-graph-settings]")
     point = wait_for(lambda: inspect(selected_pixel), "The node was not available to drag")
     pointer(move_to(*point))
@@ -416,7 +524,12 @@ def main():
         (root / "start.org").write_text(note(0, "Field notebook",
             f"#+filetags: :field:\n\n[[id:{note_id(1)}][Routing notes]]\n[[id:{note_id(2)}][Fixture 2]]\n\n"
             "* Methods :method:\n"
-            f":PROPERTIES:\n:ID: {note_id(500)}\n:END:\n"))
+            f":PROPERTIES:\n:ID: {note_id(500)}\n:END:\n"
+            "** Calibration @notes\nThe *verified* reading.\n\n"
+            "The engine estimates the current response window by measuring a sequence of earlier operations. "
+            "On timeout, the *engine* reports an error and advances the queue. "
+            "Long-running operations may resume after the system clears the remaining work.\n"
+            "* Outside context\n"))
         (root / "next.org").write_text(note(1, "Routing notes"))
         for i in range(2, 451):
             leader = 2 + (i - 2) // 45 * 45

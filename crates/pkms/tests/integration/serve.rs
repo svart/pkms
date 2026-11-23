@@ -876,6 +876,11 @@ fn test_serve_workspace_search_graph_and_refresh() {
         "#+title: Research log\n#+filetags: :net:\n\n* Tunnels :experiment:\nThe echolocation mechanism uses cyclic buffers.\n",
     )
     .unwrap();
+    std::fs::write(
+        root.join("filters.org"),
+        "#+title: Search fixture\n\n* The eager engineer checks filters that read\n\n** The engine checks filters that read\nThe engine checks\nfilters that *read*.\n\nThe engine checks filters that read again.\n\n* Split paragraphs\nThe engine checks.\n\nFilters that read.\n",
+    )
+    .unwrap();
     let mut child = Command::new(pkms_binary())
         .args(["--db", root.to_str().unwrap(), "serve", "--port", "0"])
         .env("XDG_CONFIG_HOME", config_home.path())
@@ -910,12 +915,47 @@ fn test_serve_workspace_search_graph_and_refresh() {
             serde_json::from_str(search.split_once("\r\n\r\n").unwrap().1).unwrap();
         let result = &matches[0];
         assert_eq!(result["kind"], "Text");
-        assert!(result["context"].as_str().unwrap().contains("Tunnels"));
+        assert_eq!(result["title"], "Tunnels");
+        assert!(
+            result["excerpt"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|part| { part["matched"] == true && part["text"] == "echolocation" })
+        );
         let href = result["href"].as_str().unwrap().split('#').next().unwrap();
         let reader = http_get(host, href);
         assert!(reader.contains("The echolocation mechanism"));
         assert!(reader.contains("aria-label=\"Open in Emacs\""));
         assert!(reader.contains("data-section=\"h-4\""));
+
+        let phrase = "/workspace/search?q=the%20engine%20checks%20filters%20that%20read";
+        let search = |path| {
+            let response = http_get(host, path);
+            serde_json::from_str::<Vec<serde_json::Value>>(
+                response.split_once("\r\n\r\n").unwrap().1,
+            )
+            .unwrap()
+        };
+        let matches = search(phrase);
+        assert_eq!(matches.len(), 1, "{matches:?}");
+        assert_eq!(matches[0]["kind"], "Heading");
+        assert_eq!(matches[0]["level"], 2);
+        assert!(
+            matches[0]["excerpt"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|part| { part["matched"] == true && part["text"] == "read" })
+        );
+        let text = search(&format!("{phrase}&scope=Text"));
+        assert_eq!(text.len(), 1, "{text:?}");
+        assert_eq!(text[0]["href"], matches[0]["href"]);
+        let href = matches[0]["href"].as_str().unwrap();
+        let query = href.split_once('?').unwrap().1.split('#').next().unwrap();
+        let context = http_get(host, &format!("/workspace/context?{query}"));
+        assert!(context.contains("<strong>read</strong>"));
+        assert!(!context.contains("Split paragraphs"));
 
         let graph = http_get(
             host,

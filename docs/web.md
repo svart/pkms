@@ -57,12 +57,20 @@ result, Enter to open it, and Escape to return to the reader.
 | `routing` | Search titles, aliases, headings, tags, and note text together. |
 | `#network routing` | Search for routing in destinations tagged network. Multiple tags combine with AND. |
 | `title:routing`, `heading:routing`, `text:routing` | Limit a query to one field. The launcher also provides scope buttons. |
+| `@all`, `@notes`, `@headings`, `@text`, `@tags`, `@local` | Select All, Notes, Headings, Text, Tags, or In this note. The first scope token sets the scope. Later tokens are searched as text. |
 | `text:"routing table"` | Find the phrase in text. |
 | `> refresh` | Refresh the current view immediately. |
 
 Search covers readable Org files in the configured discovery scope. Notes
-without IDs appear in search. The graph uses the IDs of notes and headings
-to show references and heading containment.
+without IDs appear in search. Each destination appears once, and heading
+results show the Org heading level. A multi-word search requires every word
+in a single title, alias, heading, or paragraph. A blank line separates
+paragraphs. Single-word searches still accept partial matches and typos.
+Text matches show a short excerpt with the matching words highlighted.
+Select **Context** below the results to render the selected note or heading
+subtree with matching words highlighted. The browser remembers this setting.
+The graph uses the IDs of notes and headings to show references and heading
+containment.
 
 Select the **Focus graph** icon to open the fullscreen graph and highlight the
 current note's links. A single click highlights a node's neighborhood and fits

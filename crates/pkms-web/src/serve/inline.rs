@@ -294,6 +294,26 @@ fn render_katex(input: &str, display_mode: bool) -> String {
     })
 }
 
+pub(super) fn strip_org_emphasis(mut text: &str) -> String {
+    let mut plain = String::new();
+    while let Some((start, end, style)) = find_emphasis(text) {
+        let delimiter = style.delimiter().len_utf8();
+        plain.push_str(&text[..start]);
+        let inner = &text[start + delimiter..end];
+        if matches!(
+            style,
+            InlineStyle::Verbatim | InlineStyle::OrangeCode | InlineStyle::BacktickCode
+        ) {
+            plain.push_str(inner);
+        } else {
+            plain.push_str(&strip_org_emphasis(inner));
+        }
+        text = &text[end + delimiter..];
+    }
+    plain.push_str(text);
+    plain
+}
+
 fn render_org_markup(text: &str) -> String {
     let Some((start, end, style)) = find_emphasis(text) else {
         return render_mentions(text);

@@ -40,19 +40,19 @@ const PALETTE: &str = r#"
 <dialog class="launcher" aria-labelledby="launcher-title">
   <form method="dialog" class="launcher-header">
     <label for="launcher-query" id="launcher-title">Search notes</label>
+    <div class="launcher-scopes" role="group" aria-label="Search scope"></div>
     <button type="submit" class="workspace-button" aria-label="Close search">Close</button>
   </form>
   <input id="launcher-query" type="search" maxlength="200" autofocus
     placeholder="Find a note, heading, or phrase…" role="combobox"
     aria-expanded="false" aria-controls="launcher-results" aria-autocomplete="list"
     autocomplete="off" spellcheck="false">
-  <div class="launcher-scopes" aria-label="Search scope"></div>
   <p class="launcher-status" role="status"></p>
-  <div class="launcher-content">
-    <ul id="launcher-results" role="listbox" aria-label="Results"></ul>
-    <aside class="launcher-preview" hidden></aside>
-  </div>
-  <footer class="launcher-help"><span>↑ ↓ Move · Enter Open · Esc Close</span><span>#tag · &gt; commands</span></footer>
+  <ul id="launcher-results" role="listbox" aria-label="Results"></ul>
+  <footer class="launcher-footer">
+    <label><input type="checkbox" id="launcher-context" aria-controls="launcher-preview"> Context</label>
+  </footer>
+  <aside id="launcher-preview" class="launcher-preview note-body" aria-label="Result context" tabindex="0" hidden></aside>
 </dialog>
 <p class="workspace-status" role="status" hidden></p>
 <script defer src="/workspace/palette.js"></script>

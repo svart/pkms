@@ -2,7 +2,11 @@ use super::{
     assets, inline::percent_decode, markdown_html::declares_local_asset, render_markdown_html,
     render_note_html, render_preview_html, render_standalone_org_html,
 };
-use super::{navigation::note_href, workspace};
+use super::{
+    navigation::note_href,
+    page::{render_search_context, standalone_org_node},
+    workspace,
+};
 use crate::{
     FileFormat, FileTarget, Generation, InitialTarget, OpenTargetFn, ServerState, ViewerMethod,
     WebConfig,
@@ -417,10 +421,47 @@ fn workspace_response(
             let limit = query_limit(query, 30, 100);
             HttpResponse::json(&navigation.search(&input, &scope, note.as_deref(), limit))
         }
+        "context" => search_context_response(state, generation, query),
         "generation" => HttpResponse::json(&generation.id),
         "graph-data" => HttpResponse::json(&generation.navigation().graph()),
         _ => Ok(workspace::asset(path).unwrap_or_else(|| HttpResponse::not_found("Not found"))),
     }
+}
+
+fn search_context_response(
+    state: &ServeState<'_>,
+    generation: &Generation,
+    query: Option<&str>,
+) -> Result<HttpResponse> {
+    let unavailable = || HttpResponse::not_found("Search context unavailable. Search again.");
+    if stale_location(generation, query) {
+        return Ok(unavailable());
+    }
+    let line = section_line(generation, query);
+    let rendered = if let Some(requested) = query_param(query, "id") {
+        let Some(node) = state.graph.node(&requested) else {
+            return Ok(unavailable());
+        };
+        let heading = state.graph.heading_location(&node.uuid);
+        let primary = heading
+            .as_ref()
+            .and_then(|location| state.graph.node(&location.primary_uuid))
+            .unwrap_or(node);
+        let content = note_content(state, &primary.path)?;
+        let line = heading.map(|location| location.line_number).or(line);
+        render_search_context(state.graph, state.config, primary, &content, line)
+    } else {
+        let Some(file) = query_param(query, "note")
+            .and_then(|handle| generation.navigation().file_index(&handle))
+            .and_then(|index| state.graph.files().get(index))
+        else {
+            return Ok(unavailable());
+        };
+        let content = file.raw_content.as_deref().unwrap_or_default();
+        let node = standalone_org_node(&file.path, content);
+        render_search_context(state.graph, state.config, &node, content, line)
+    };
+    Ok(rendered.map_or_else(unavailable, HttpResponse::html))
 }
 
 fn query_limit(query: Option<&str>, default: usize, maximum: usize) -> usize {

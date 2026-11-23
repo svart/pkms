@@ -58,6 +58,23 @@ pub(crate) fn render_standalone_org_html(
     request_path: &str,
     content: &str,
 ) -> String {
+    let node = standalone_org_node(path, content);
+    let title = &node.title;
+    let body = render_org_body(graph, config, &node, content);
+    let contents = render_contents_panel(config, content);
+    let heading = format!("<h1>{}</h1>\n", escape_html(title));
+    render_standalone_html(StandalonePage {
+        title,
+        eyebrow: "pkms org file",
+        request_path,
+        contents: &contents,
+        heading: &heading,
+        body_class: "org-file-body",
+        body: &body,
+    })
+}
+
+pub(super) fn standalone_org_node(path: &Path, content: &str) -> Node {
     let parsed = parse_note(content);
     let title = parsed.title.clone().unwrap_or_else(|| {
         path.file_stem()
@@ -66,9 +83,9 @@ pub(crate) fn render_standalone_org_html(
     let headings_count = parsed.headings.len();
     let heading_uuids = parsed.heading_uuids();
     let has_todos = parsed.has_todo_headings();
-    let node = Node {
+    Node {
         uuid: NoteId::new(path.to_string_lossy().into_owned()),
-        title: title.clone(),
+        title,
         path: path.to_path_buf(),
         filetags: parsed.filetags,
         categories: parsed.categories,
@@ -78,19 +95,7 @@ pub(crate) fn render_standalone_org_html(
         headings_count,
         heading_uuids,
         has_todos,
-    };
-    let body = render_org_body(graph, config, &node, content);
-    let contents = render_contents_panel(config, content);
-    let heading = format!("<h1>{}</h1>\n", escape_html(&title));
-    render_standalone_html(StandalonePage {
-        title: &title,
-        eyebrow: "pkms org file",
-        request_path,
-        contents: &contents,
-        heading: &heading,
-        body_class: "org-file-body",
-        body: &body,
-    })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -252,24 +257,48 @@ pub(crate) fn render_preview_html(
     )
 }
 
+pub(super) fn render_search_context(
+    graph: &Graph,
+    config: &WebConfig,
+    node: &Node,
+    content: &str,
+    line: Option<usize>,
+) -> Option<String> {
+    let section = if let Some(line) = line {
+        let headings = parse_note(content).headings;
+        let target = headings
+            .iter()
+            .find(|heading| heading.line_number == line)?;
+        Some(heading_subtree_content(&headings, target, content)?)
+    } else {
+        None
+    };
+    Some(render_org_body(
+        graph,
+        config,
+        node,
+        section.as_deref().unwrap_or(content),
+    ))
+}
+
 fn heading_preview_content(graph: &Graph, node: &Node, content: &str) -> Option<String> {
     graph.primary_uuid_for_heading(&node.uuid)?;
-
-    let parsed = parse_note(content);
-    let headings = parsed.headings;
-    let target_idx = headings
+    let headings = parse_note(content).headings;
+    let target = headings
         .iter()
-        .position(|heading| heading.uuid.as_deref() == Some(node.uuid.as_str()))?;
-    let target = &headings[target_idx];
+        .find(|heading| heading.uuid.as_deref() == Some(node.uuid.as_str()))?;
+    heading_subtree_content(&headings, target, content)
+}
+
+fn heading_subtree_content(
+    headings: &[Heading],
+    target: &Heading,
+    content: &str,
+) -> Option<String> {
     let start = target.line_number.checked_sub(1)?;
     let lines: Vec<&str> = content.lines().collect();
-    let end = parsed_heading_subtree_end_index(&headings, target, lines.len());
-    if start >= lines.len() || end <= start {
-        return None;
-    }
-    let mut block = lines[start..end].join("\n");
-    block.push('\n');
-    Some(block)
+    let end = parsed_heading_subtree_end_index(headings, target, lines.len());
+    Some(lines.get(start..end)?.join("\n"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

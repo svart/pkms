@@ -33,20 +33,22 @@
   box-shadow: 0 24px 90px #0005;
 }
 .launcher::backdrop { background: #10172678; }
-.launcher-header, .launcher-help { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+.launcher-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .launcher-header label { font-weight: 650; }
+.launcher-header .workspace-button { min-height: 1.5rem; padding: .15rem .42rem; font-size: .8rem; }
+.launcher-header > button { margin-left: auto; }
 #launcher-query {
   width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border);
   border-radius: .6rem; padding: .65rem .8rem; font: inherit; box-sizing: border-box;
 }
 #launcher-query { margin: .65rem 0; font-size: 1.15rem; }
 #launcher-query:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.launcher-scopes { display: flex; flex-wrap: wrap; gap: .4rem; }
+.launcher-scopes { display: flex; flex-wrap: wrap; gap: .3rem; }
 .launcher-scopes [aria-pressed="true"] { color: var(--tag-fg); background: var(--tag-bg); border-color: var(--accent); }
-.launcher-status, .launcher-help { color: var(--muted); margin: .55rem 0 .35rem; font-size: .82rem; }
-.launcher-content { display: flex; gap: .8rem; min-height: 2rem; }
+.launcher-status, .launcher-footer { color: var(--muted); margin: .55rem 0 .35rem; font-size: .82rem; }
 #launcher-results, .graph-neighbors { list-style: none; padding: 0; margin: 0; }
-#launcher-results { flex: 1; min-width: 0; max-height: min(45vh, 25rem); overflow: auto; }
+#launcher-results { min-height: 2rem; max-height: min(45vh, 25rem); overflow: auto; }
+.launcher:has(#launcher-context:checked) #launcher-results { max-height: min(27vh, 15rem); }
 #launcher-results li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .6rem; align-items: baseline;
   border-radius: .45rem; padding: .4rem .6rem; cursor: pointer;
@@ -54,14 +56,19 @@
 #launcher-results li:hover { background: var(--panel-bg); }
 #launcher-results [aria-selected="true"] { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--tag-bg); }
 #launcher-results small { grid-column: 1 / -1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#launcher-results .result-excerpt { white-space: normal; overflow-wrap: anywhere; }
+.launcher mark { background: var(--mark); color: var(--fg); }
 .result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .result-kind { font-size: .72rem; color: var(--muted); }
+.launcher-footer { padding-top: .45rem; border-top: 1px solid var(--border); }
+.launcher-footer label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.launcher-footer input { accent-color: var(--accent); }
 .launcher-preview {
-  width: 33%; overflow: auto; max-height: min(45vh, 25rem); border-left: 1px solid var(--border);
-  color: var(--muted); padding-left: .8rem; overflow-wrap: anywhere; font-size: .88rem;
+  overflow: auto; max-height: min(26vh, 16rem); overflow-wrap: anywhere;
+  padding: .55rem .6rem; border: 1px solid var(--border); border-radius: .45rem;
 }
-.launcher mark { color: var(--fg); background: var(--mark); }
-.launcher-help { padding-top: .45rem; border-top: 1px solid var(--border); }
+.launcher-preview > :first-child { margin-top: 0; }
+.launcher-preview > :last-child { margin-bottom: 0; }
 
 
 .workspace-icon,
@@ -124,7 +131,3 @@ body .graph-workspace {
 .graph-slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .1rem .75rem; }
 .graph-slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
 .graph-slider input { grid-column: 1 / -1; width: 100%; margin: .15rem 0; accent-color: var(--accent); }
-
-@media (max-width: 759px) {
-  .launcher-preview { display: none; }
-}

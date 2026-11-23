@@ -3,14 +3,24 @@
   const input = document.getElementById("launcher-query");
   const list = document.getElementById("launcher-results");
   const status = palette.querySelector(".launcher-status");
-  const preview = palette.querySelector(".launcher-preview");
+  const preview = document.getElementById("launcher-preview");
+  const context = document.getElementById("launcher-context");
   const scopes = palette.querySelector(".launcher-scopes");
   const workspaceStatus = document.querySelector("body > .workspace-status");
   const note = () => document.getElementById("workspace-note")?.dataset.note;
   const graphLink = () => document.querySelector("[data-current-graph]");
   const recentKey = "pkms-reader-recent";
+  const contextKey = "pkms-launcher-context";
+  try { context.checked = localStorage.getItem(contextKey) === "true"; }
+  catch { /* The checkbox still works without browser storage. */ }
   let origin, timer, request, selected, results = [];
   let previewRequest;
+  const scopeOptions = [
+    ["All", "All", "@all"], ["Note", "Notes", "@notes"], ["Heading", "Headings", "@headings"],
+    ["Text", "Text", "@text"], ["Tags", "Tags", "@tags"], ["Current", "In this note", "@local"],
+  ];
+  const scopeTokens = new Map(scopeOptions.map(([value, , token]) => [token, value]));
+  const tokens = /(?:\\(?:[\s\S]|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|[^\s"\\])+/gu;
   let searchScope = "All";
   let maximum = 30;
 
@@ -31,12 +41,25 @@
     workspaceStatus.textContent = message;
     workspaceStatus.hidden = false;
   };
+  function recentReaders(latest) {
+    const saved = readSession(recentKey, []);
+    const rows = latest ? [latest, ...saved] : saved;
+    const unique = [];
+    for (const row of rows) {
+      // Older history entries only stored the note title and the visited URL.
+      if (!unique.some((other) => row.note && other.note ? row.note === other.note : row.title === other.title)) {
+        unique.push(row);
+      }
+    }
+    return unique;
+  }
+
   function recordReader() {
-    if (location.pathname === "/" && note()) {
+    const current = note();
+    if (location.pathname === "/" && current) {
       const href = location.pathname + location.search + location.hash;
       const title = document.querySelector("main h1")?.textContent;
-      const old = readSession(recentKey, []);
-      writeSession(recentKey, [{ title, href, kind: "Recent" }, ...old.filter((row) => row.href !== href)].slice(0, 12));
+      writeSession(recentKey, recentReaders({ title, href, note: current, kind: "Recent" }).slice(0, 12));
     }
   }
 
@@ -54,7 +77,7 @@
 
   const recentPanel = document.querySelector(".home-recents");
   if (recentPanel) {
-    const rows = readSession(recentKey, []).slice(0, 6);
+    const rows = recentReaders().slice(0, 6);
     const recentList = recentPanel.querySelector("ul");
     for (const row of rows) {
       const url = localUrl(row.href, "/");
@@ -102,35 +125,45 @@
     }
   }
 
+  function scopeToken(query) {
+    if (query.trimStart().startsWith(">")) return undefined;
+    return Array.from(query.matchAll(tokens)).find(([token]) => scopeTokens.has(token.toLowerCase()));
+  }
+
   function setScope(value) {
+    const directive = scopeToken(input.value);
+    if (directive) {
+      const [token] = directive;
+      input.value = (input.value.slice(0, directive.index) + input.value.slice(directive.index + token.length))
+        .trimStart().replace(tokens, (word) => scopeTokens.has(word.toLowerCase()) ? "\\" + word : word);
+    }
     searchScope = value;
     maximum = 30;
-    for (const button of scopes.children) {
-      button.setAttribute("aria-pressed", String(button.dataset.scope === value));
-    }
     queueSearch(0);
   }
 
+  function indicateScope(value) {
+    for (const button of scopes.children) {
+      button.setAttribute("aria-pressed", String(button.dataset.scope === value));
+    }
+  }
+
   function updateScopes() {
-    const scopeLabels = [["All", "All"], ["Note", "Notes"], ["Heading", "Headings"], ["Text", "Text"], ["Tags", "Tags"]];
-    if (location.pathname === "/" && note()) scopeLabels.push(["Current", "In this note"]);
-    if (!scopeLabels.some(([value]) => value === searchScope)) searchScope = "All";
     scopes.replaceChildren();
-    for (const [value, label] of scopeLabels) {
+    for (const [value, label] of scopeOptions) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "workspace-button";
       button.dataset.scope = value;
       button.textContent = label;
-      button.setAttribute("aria-pressed", String(value === searchScope));
       button.addEventListener("click", () => { setScope(value); input.focus(); });
       scopes.append(button);
     }
+    indicateScope(searchScope);
   }
   updateScopes();
   window.addEventListener("pkms:navigate", () => {
     recordReader();
-    updateScopes();
     workspaceStatus.hidden = true;
   });
 
@@ -162,6 +195,26 @@
     hidePreview();
     origin?.focus();
   });
+  const contextLabel = context.closest("label");
+  contextLabel.addEventListener("mousedown", (event) => event.preventDefault());
+  contextLabel.addEventListener("click", (event) => {
+    if (event.target === context) return;
+    event.preventDefault();
+    context.click();
+  });
+  context.addEventListener("change", () => {
+    try { localStorage.setItem(contextKey, String(context.checked)); }
+    catch { /* The checkbox still works without browser storage. */ }
+    if (context.checked && !list.inert) list.children[selected]?.scrollIntoView({ block: "nearest" });
+    updatePreview(list.inert ? undefined : results[selected]);
+  });
+  preview.addEventListener("click", (event) => {
+    const link = event.target.closest("a[href]");
+    if (link && !link.target && localUrl(link.getAttribute("href"), "/")
+        && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      palette.close();
+    }
+  });
   input.addEventListener("input", (event) => {
     maximum = 30;
     if (!event.isComposing) queueSearch(55);
@@ -184,24 +237,35 @@
     request?.abort();
     hidePreview();
     list.inert = true;
-    timer = setTimeout(update, delay);
+    const directive = scopeToken(input.value);
+    const scope = directive ? scopeTokens.get(directive[0].toLowerCase()) : searchScope;
+    indicateScope(scope);
+    const query = directive
+      ? input.value.slice(0, directive.index) + input.value.slice(directive.index + directive[0].length)
+      : input.value;
+    timer = setTimeout(() => update(query.trimStart(), scope), delay);
   }
 
-  async function update() {
+  async function update(query, scope) {
     if (!palette.open) return;
-    const query = input.value.trimStart();
     const command = query.startsWith(">");
-    if (command || (!query && searchScope !== "Tags")) {
+    if (command || (!query && scope === "All")) {
       const words = command ? query.slice(1).toLowerCase().trim().split(/\s+/) : [];
       const matching = actions().filter((row) => words.every((word) => row.title.toLowerCase().includes(word)));
-      const recent = command || searchScope !== "All" ? [] : readSession(recentKey, []);
+      const recent = command ? [] : recentReaders();
       show([...recent, ...matching], false);
+      return;
+    }
+    const localNote = location.pathname === "/" ? note() : undefined;
+    if (scope === "Current" && !localNote) {
+      show([], false);
+      status.textContent = "Open a note to search within it.";
       return;
     }
     const controller = new AbortController();
     request = controller;
-    const params = new URLSearchParams({ q: query, scope: searchScope === "Current" ? "All" : searchScope, limit: String(maximum) });
-    if (searchScope === "Current" && note()) params.set("note", note());
+    const params = new URLSearchParams({ q: query, scope: scope === "Current" ? "All" : scope, limit: String(maximum) });
+    if (scope === "Current") params.set("note", localNote);
     try {
       const response = await fetch("/workspace/search?" + params, { signal: controller.signal });
       if (!response.ok) throw new Error("Search unavailable");
@@ -236,39 +300,28 @@
       title.textContent = row.title;
       const kind = document.createElement("span");
       kind.className = "result-kind";
-      kind.textContent = row.kind;
+      kind.textContent = row.level
+        ? (row.kind === "Heading" ? "Heading " + row.level : row.kind + " · Heading " + row.level)
+        : row.kind;
       item.append(title, kind);
       if (row.context && row.context !== row.title) {
         const context = document.createElement("small");
         context.textContent = row.context;
         item.append(context);
       }
-      if (row.snippet) {
-        const snippet = document.createElement("small");
-        snippet.className = "result-snippet";
-        highlight(snippet, row.snippet, row.highlights);
-        item.append(snippet);
+      if (row.excerpt?.length) {
+        const excerpt = document.createElement("small");
+        excerpt.className = "result-excerpt";
+        for (const part of row.excerpt) appendText(excerpt, part.text, part.matched);
+        item.append(excerpt);
       }
       item.addEventListener("click", () => activate(row));
       list.append(item);
     }
-    status.textContent = rows.length ? (more ? "Showing " + rows.length + " matches" : rows.length + " results") : "No matches";
+    const count = rows.length === 1 ? "1 result" : rows.length + " results";
+    status.textContent = more ? "Showing " + rows.length + " matches" : rows.length ? count : "No matches";
     input.setAttribute("aria-expanded", String(Boolean(results.length)));
     select(same < 0 ? 0 : same, false);
-  }
-
-  function highlight(target, value, ranges) {
-    const chars = Array.from(value);
-    let offset = 0;
-    for (const [start, end] of ranges ?? []) {
-      if (start < offset || end <= start || end > chars.length) continue;
-      target.append(chars.slice(offset, start).join(""));
-      const mark = document.createElement("mark");
-      mark.textContent = chars.slice(start, end).join("");
-      target.append(mark);
-      offset = end;
-    }
-    target.append(chars.slice(offset).join(""));
   }
 
   function select(index, scroll = true) {
@@ -286,6 +339,74 @@
     updatePreview(results[index]);
   }
 
+  function appendText(parent, text, matched = false) {
+    if (!text) return;
+    if (matched) {
+      const mark = document.createElement("mark");
+      mark.textContent = text;
+      parent.append(mark);
+    } else {
+      parent.append(text);
+    }
+  }
+
+  function highlightContext(root, terms) {
+    if (!terms?.length) return;
+    const word = "[\\p{Alphabetic}\\p{Number}+_#]";
+    const patterns = terms.map(({ value, whole_word }) => {
+      const literal = value.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+      return new RegExp(whole_word ? "(?<!" + word + ")" + literal + "(?!" + word + ")" : literal, "giu");
+    });
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const blockSelector = "p,h1,h2,h3,h4,h5,h6,li,pre,td,th,summary,figcaption,div";
+    let current, nodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest(".katex, [aria-hidden=true]")) continue;
+      const block = node.parentElement?.closest(blockSelector);
+      if (block !== current) {
+        highlightTextNodes(nodes, patterns);
+        current = block;
+        nodes = [];
+      }
+      nodes.push(node);
+    }
+    highlightTextNodes(nodes, patterns);
+  }
+
+  function highlightTextNodes(nodes, patterns) {
+    const text = nodes.map((node) => node.data).join("");
+    const matches = patterns.flatMap((pattern) => Array.from(text.matchAll(pattern),
+      (match) => [match.index, match.index + match[0].length]));
+    matches.sort((a, b) => a[0] - b[0]);
+    const ranges = [];
+    for (const [start, end] of matches) {
+      const last = ranges.at(-1);
+      if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+      else ranges.push([start, end]);
+    }
+
+    let offset = 0, index = 0;
+    for (const node of nodes) {
+      const end = offset + node.data.length;
+      if (ranges[index]?.[0] < end) {
+        const replacement = document.createDocumentFragment();
+        let cursor = offset;
+        while (ranges[index]?.[0] < end) {
+          const [from, to] = ranges[index];
+          const start = Math.max(offset, from);
+          if (cursor < start) appendText(replacement, text.slice(cursor, start));
+          cursor = Math.min(end, to);
+          appendText(replacement, text.slice(start, cursor), true);
+          if (to > end) break;
+          index++;
+        }
+        appendText(replacement, text.slice(cursor, end));
+        node.replaceWith(replacement);
+      }
+      offset = end;
+    }
+  }
+
   function hidePreview() {
     previewRequest?.abort();
     preview.hidden = true;
@@ -294,36 +415,38 @@
 
   function updatePreview(row) {
     hidePreview();
-    if (!row || row.kind === "Command" || row.kind === "Tag" || !row.href) return;
-    if (!matchMedia("(min-width: 760px)").matches && !row.snippet) return;
-    if (row.snippet) {
-      preview.hidden = false;
-      highlight(preview, row.snippet, row.highlights);
-      return;
-    }
-    const id = localUrl(row.href, "/")?.searchParams.get("id");
-    if (!id) return;
+    if (!context.checked || !row || row.kind === "Command") return;
+    const url = localUrl(row.href, "/");
+    if (!url?.search) return;
     const controller = new AbortController();
     previewRequest = controller;
     setTimeout(async () => {
       if (controller.signal.aborted) return;
       try {
-        const response = await fetch("/preview?" + new URLSearchParams({ id }), { signal: controller.signal });
-        if (!response.ok) return;
-        const text = await response.text();
+        const response = await fetch("/workspace/context" + url.search, { signal: controller.signal });
+        if (!response.ok) throw new Error("Context unavailable");
+        const html = await response.text();
         if (controller.signal.aborted) return;
-        const parsed = new DOMParser().parseFromString(text, "text/html");
-        preview.textContent = parsed.querySelector(".note-body, .preview-body")?.textContent?.trim().slice(0, 700)
-          || parsed.body.textContent.trim().slice(0, 700);
-        preview.hidden = !preview.textContent;
-      } catch { /* The result is available whenever its preview is unavailable. */ }
-    }, 180);
+        const body = document.createElement("template");
+        body.innerHTML = html;
+        body.content.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
+        highlightContext(body.content, row.highlights);
+        preview.replaceChildren(body.content);
+        if (!preview.textContent.trim() && !preview.querySelector("img")) {
+          preview.textContent = "No content.";
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        preview.textContent = "Context unavailable.";
+      }
+      preview.scrollTop = 0;
+      preview.hidden = false;
+    }, 150);
   }
 
   function activate(row) {
     if (list.inert) return;
     if (row.kind === "Tag") {
-      searchScope = "All";
       const untouched = input.value.trimEnd().match(/^(.*\s)#[^\s]*$/)?.[1] ?? "";
       input.value = untouched + row.title + " ";
       setScope("All");
