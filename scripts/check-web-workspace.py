@@ -75,6 +75,10 @@ def exercise(app, browser, root, screenshots):
     down, up = {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}
 
     command("POST", "/url", {"url": url + "/?id=" + note_id(0)})
+    assert inspect("""
+      const id = document.querySelector('.note-body h2 + .heading-uuid');
+      return id?.checkVisibility() ? id.textContent : null;
+    """) == note_id(500)
     for panel in (".contents-panel", ".backlinks-panel"):
         selector = json.dumps(panel)
         assert inspect(f"return document.querySelector({selector}).open;") is False, panel

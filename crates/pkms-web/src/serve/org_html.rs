@@ -368,6 +368,12 @@ fn render_heading_line(
     }
     html.push_str(&format!("</h{level}>\n"));
     if let Some(heading) = heading {
+        if let Some(uuid) = &heading.uuid {
+            html.push_str(&format!(
+                "<p class=\"uuid heading-uuid\">{}</p>\n",
+                escape_html(uuid)
+            ));
+        }
         html.push_str(&render_heading_dates(heading));
     }
     html

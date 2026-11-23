@@ -96,6 +96,7 @@ zoom. The browser saves both settings.
 ## What It Renders
 
 - The selected Org note or Markdown file body.
+- The `:ID:` beneath each Org heading that defines one.
 - Internal `id:` links as viewer navigation.
 - Backlinks and table of contents panels, collapsed by default.
 - A theme button in the note header. The moon switches to dark mode, and the

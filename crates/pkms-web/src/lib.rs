@@ -567,13 +567,23 @@ Sibling body.
         let beta_content = fs::read_to_string(&target_heading.path).unwrap();
 
         let page = render_note_html(&graph, &config, alpha, &alpha_content);
+        let beta = graph
+            .resolve_target("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+            .unwrap();
+        let target_page = render_note_html(&graph, &config, beta, &beta_content);
         let preview = render_preview_html(&graph, &config, target_heading, &beta_content);
 
         assert!(page.contains(
             "href=\"/?id=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb#h-8\" data-preview-id=\"dddddddd-dddd-4ddd-8ddd-dddddddddddd\""
         ));
+        let heading_id = "<p class=\"uuid heading-uuid\">dddddddd-dddd-4ddd-8ddd-dddddddddddd</p>";
+        assert!(target_page.contains(&format!("<h2 id=\"h-8\">Target Section</h2>\n{heading_id}")));
+        assert_eq!(
+            target_page.matches("class=\"uuid heading-uuid\"").count(),
+            1
+        );
         assert!(preview.contains("<h1>Target Section</h1>"));
-        assert!(preview.contains("<h2 id=\"h-1\">Target Section</h2>"));
+        assert!(preview.contains(&format!("<h2 id=\"h-1\">Target Section</h2>\n{heading_id}")));
         assert!(preview.contains("Target body."));
         assert!(preview.contains("<h3 id=\"h-6\">Target Child</h3>"));
         assert!(preview.contains("Child body."));
