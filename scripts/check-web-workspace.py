@@ -4,6 +4,7 @@
 import argparse
 import base64
 import json
+import math
 from pathlib import Path
 import socket
 import subprocess
@@ -144,6 +145,7 @@ def exercise(app, browser, root, screenshots):
       prototype.clearRect = function(...args) {
         if (this.canvas.matches('.graph-canvas')) {
           window.fixtureNodeDraws = 0;
+          window.fixtureLargestRadius = 0;
           window.fixtureLabels = [];
           window.fixtureViewFrames++;
         }
@@ -152,6 +154,7 @@ def exercise(app, browser, root, screenshots):
       prototype.arc = function(...args) {
         if (this.canvas.matches('.graph-canvas')) {
           ++window.fixtureNodeDraws;
+          window.fixtureLargestRadius = Math.max(window.fixtureLargestRadius, args[2]);
           if (Math.abs(this.globalAlpha - .32) < .01) window.fixtureDimDraws++;
           lastArc = args;
         }
@@ -228,12 +231,36 @@ def exercise(app, browser, root, screenshots):
     click("[data-graph-mode]")
     check("window.fixtureNodeDraws === 452", "Full graph did not restore the overview")
 
+    def wheel(delta):
+        command("POST", "/actions", {"actions": [{
+            "type": "wheel", "id": "wheel", "actions": [{
+                "type": "scroll", "origin": "viewport", "x": 500, "y": 350,
+                "deltaX": 0, "deltaY": delta, "duration": 0,
+            }],
+        }]})
+
+    def check_wheel_zoom(rate):
+        radius = inspect("return window.fixtureLargestRadius;")
+        wheel(100)
+        expected = radius * math.exp(-100 * rate * .4)
+        check(f"Math.abs(window.fixtureLargestRadius - {expected}) < .02",
+              "Wheel zoom did not match the active sensitivity")
+        wheel(-100)
+        check(f"Math.abs(window.fixtureLargestRadius - {radius}) < .02",
+              "Reverse wheel movement did not restore zoom")
+
     click("[data-graph-settings]")
     assert inspect("""
-      return document.querySelector('.graph-settings').open
+      return document.querySelector('.graph-settings').matches(':popover-open')
+        && !document.querySelector('.graph-settings button[type=submit]')
         && document.querySelector('[name=graph-nodes][value=all]').checked
         && !document.querySelector('[name=graph-dailies]').checked;
     """)
+    assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 25
+    check_wheel_zoom(.0015)
+    slider_key("#graph-scroll-sensitivity", "\ue010")  # End
+    assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).view.scrollSensitivity;") == 100
+    check_wheel_zoom(.006)
     assert inspect("""
       return Array.from(document.querySelectorAll('.graph-physics input'), slider => slider.valueAsNumber);
     """) == [910, .06, .01, .016]
@@ -267,7 +294,8 @@ def exercise(app, browser, root, screenshots):
     slider_key("#graph-label-zoom", "\ue011")
     assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).labels;") == {"zoom": 0, "length": 4}
     screenshot("settings.png")
-    click(".graph-settings button[type=submit]")
+    click("[data-graph-settings]")
+    assert inspect("return !document.querySelector('.graph-settings').matches(':popover-open');")
     click(".graph-actions .theme-toggle")
     assert inspect("""
       const value = JSON.parse(localStorage.getItem('pkms-graph-settings'));
@@ -344,6 +372,11 @@ def exercise(app, browser, root, screenshots):
     check(f"window.fixtureLayoutsRequested.filter(heat => heat === 'change').length >= {changes_before + 3}",
           "Edits, additions and deletions did not each gently reheat the layout")
     assert inspect("return document.querySelector('canvas') === window.fixtureCanvas;")
+
+    command("POST", "/refresh", {})
+    check("document.body.classList.contains('pkms-graph-visible')", "Reload did not restore the graph")
+    click("[data-graph-settings]")
+    assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 100
 
 
 def main():

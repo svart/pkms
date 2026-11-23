@@ -78,6 +78,11 @@ Toggle **Show daily notes** to include notes in `daily/` or `dailies/` directory
 components. The browser remembers these choices and the theme. The graph uses
 org-roam-ui-style 2D forces, degree-based node colors, and plain links.
 
+Settings apply immediately. Select **Graph settings** again or press Escape to
+close the panel. Under **Navigation**, adjust **Scroll zoom sensitivity** to
+change how much the graph zooms when you scroll. It defaults to 25% and the
+browser remembers your choice.
+
 The **Physics** sliders adjust repulsion between nodes, the pull of links,
 gravity toward the center, and how quickly the motion settles. Changes
 preview on the current graph and are saved in the browser. **Reset physics**

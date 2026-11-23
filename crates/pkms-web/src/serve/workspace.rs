@@ -139,7 +139,11 @@ pub(super) fn graph_page() -> String {
     let mode = icon_button("Neighbors", "data-graph-mode", NEIGHBORS_ICON);
     let full_icon = icon(GRAPH_ICON);
     let neighbor_icon = icon(NEIGHBORS_ICON);
-    let settings = icon_button("Graph settings", "data-graph-settings", SETTINGS_ICON);
+    let settings = icon_button(
+        "Graph settings",
+        r#"data-graph-settings popovertarget="graph-settings""#,
+        SETTINGS_ICON,
+    );
     let back = icon_link("Back to note", "/", "data-graph-back", BACK_ICON);
     let content = format!(
         r#"
@@ -152,8 +156,8 @@ pub(super) fn graph_page() -> String {
         <template data-graph-neighbor-icon>{neighbor_icon}</template>
         <p class="workspace-status" data-graph-error role="status" hidden></p>
         <p class="graph-selection" data-graph-selection aria-live="polite"></p>
-        <dialog class="graph-settings" aria-labelledby="graph-settings-title">
-          <form method="dialog">
+        <div id="graph-settings" class="graph-settings" popover role="region" aria-labelledby="graph-settings-title">
+          <div class="graph-settings-controls">
             <h2 id="graph-settings-title">Graph settings</h2>
             <fieldset>
               <legend>Nodes</legend>
@@ -161,7 +165,7 @@ pub(super) fn graph_page() -> String {
               <label><input type="radio" name="graph-nodes" value="notes"> Notes only</label>
             </fieldset>
             <label><input type="checkbox" name="graph-dailies"> Show daily notes</label>
-            <fieldset class="graph-physics graph-sliders">
+            <fieldset class="graph-physics graph-sliders" data-settings-group="physics">
               <legend>Physics</legend>
               <div class="graph-slider">
                 <label for="graph-repulsion">Repulsion</label><output for="graph-repulsion"></output>
@@ -179,8 +183,9 @@ pub(super) fn graph_page() -> String {
                 <label for="graph-settling">Settling speed</label><output for="graph-settling"></output>
                 <input id="graph-settling" name="settling" type="range" min="0.004" max="0.08" step="0.001" value="0.016">
               </div>
+              <button class="workspace-button" type="button" data-reset-physics>Reset physics</button>
             </fieldset>
-            <fieldset class="graph-sliders">
+            <fieldset class="graph-sliders" data-settings-group="labels">
               <legend>Node names</legend>
               <div class="graph-slider">
                 <label for="graph-label-zoom">Show names at zoom</label><output for="graph-label-zoom"></output>
@@ -191,12 +196,15 @@ pub(super) fn graph_page() -> String {
                 <input id="graph-label-length" name="length" type="range" min="4" max="120" step="1" value="42">
               </div>
             </fieldset>
-            <div class="graph-settings-actions">
-              <button class="workspace-button" type="button" data-reset-physics>Reset physics</button>
-              <button class="workspace-button" type="submit">Done</button>
-            </div>
-          </form>
-        </dialog>
+            <fieldset class="graph-sliders" data-settings-group="view">
+              <legend>Navigation</legend>
+              <div class="graph-slider">
+                <label for="graph-scroll-sensitivity">Scroll zoom sensitivity</label><output for="graph-scroll-sensitivity"></output>
+                <input id="graph-scroll-sensitivity" name="scrollSensitivity" type="range" min="5" max="100" step="5" value="25">
+              </div>
+            </fieldset>
+          </div>
+        </div>
       </main>"#
     );
     shell("Graph", &content, "")

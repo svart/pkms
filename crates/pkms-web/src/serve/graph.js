@@ -85,18 +85,21 @@ export function mountGraph(root) {
   const ctx = canvas.getContext("2d");
   const back = root.querySelector("[data-graph-back]");
   const modeButton = root.querySelector("[data-graph-mode]");
-  const dialog = root.querySelector(".graph-settings");
+  const panel = root.querySelector(".graph-settings");
   const error = root.querySelector("[data-graph-error]");
   const announcement = root.querySelector("[data-graph-selection]");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const preferences = settings();
-  const sliders = Array.from(dialog.querySelectorAll('.graph-slider input[type="range"]'));
-  const physicsSliders = new Set(dialog.querySelectorAll('.graph-physics input[type="range"]'));
+  const sliders = new Map(Array.from(panel.querySelectorAll('.graph-slider input[type="range"]'),
+    (input) => [input, input.closest("fieldset").dataset.settingsGroup]));
+  const notesOnly = panel.querySelector('[value="notes"]');
+  const dailies = panel.querySelector('[name="graph-dailies"]');
   const physics = {};
   const labelSettings = {};
+  const viewSettings = {};
+  const sliderSettings = { physics, labels: labelSettings, view: viewSettings };
   let physicsFrame = 0;
-  for (const input of sliders) {
-    const group = physicsSliders.has(input) ? "physics" : "labels";
+  for (const [input, group] of sliders) {
     const saved = preferences[group]?.[input.name];
     if (Number.isFinite(saved)) input.value = saved;
     readSlider(input);
@@ -111,31 +114,29 @@ export function mountGraph(root) {
   const sizeObserver = new ResizeObserver(resize);
   const themeObserver = new MutationObserver(schedule);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  root.querySelector("[data-graph-settings]").addEventListener("click", () => {
-    dialog.querySelector('[value="all"]').checked = !preferences.notesOnly;
-    dialog.querySelector('[value="notes"]').checked = Boolean(preferences.notesOnly);
-    dialog.querySelector('[name="graph-dailies"]').checked = Boolean(preferences.dailies);
-    dialog.showModal();
+  panel.querySelector('[value="all"]').checked = !preferences.notesOnly;
+  notesOnly.checked = Boolean(preferences.notesOnly);
+  dailies.checked = Boolean(preferences.dailies);
+  panel.addEventListener("input", ({ target }) => {
+    const group = sliders.get(target);
+    if (!group) return;
+    readSlider(target);
+    if (group === "physics") queuePhysics();
+    if (group === "labels") schedule();
   });
-  dialog.addEventListener("input", (event) => {
-    if (sliders.includes(event.target)) {
-      readSlider(event.target);
-      if (physicsSliders.has(event.target)) queuePhysics();
-      else schedule();
-    }
-  });
-  dialog.addEventListener("change", (event) => {
-    if (sliders.includes(event.target)) {
+  panel.addEventListener("change", ({ target }) => {
+    if (sliders.has(target)) {
       savePreferences();
       return;
     }
-    preferences.notesOnly = dialog.querySelector('[value="notes"]').checked;
-    preferences.dailies = dialog.querySelector('[name="graph-dailies"]').checked;
+    preferences.notesOnly = notesOnly.checked;
+    preferences.dailies = dailies.checked;
     savePreferences();
     if (data) rebuild();
   });
-  dialog.querySelector("[data-reset-physics]").addEventListener("click", () => {
-    for (const input of physicsSliders) {
+  panel.querySelector("[data-reset-physics]").addEventListener("click", () => {
+    for (const [input, group] of sliders) {
+      if (group !== "physics") continue;
       input.value = input.defaultValue;
       readSlider(input);
     }
@@ -151,18 +152,21 @@ export function mountGraph(root) {
   updateMode();
 
   function readSlider(input) {
-    const group = physicsSliders.has(input) ? physics : labelSettings;
+    const group = sliders.get(input);
     const value = input.valueAsNumber;
-    group[input.name] = value;
+    sliderSettings[group][input.name] = value;
     const number = value.toFixed(input.step.split(".")[1]?.length ?? 0);
-    const text = input.name === "zoom" ? (value === 0 ? "Always" : number + "×") : number;
-    dialog.querySelector(`output[for="${input.id}"]`).value = text;
-    if (input.name === "zoom") input.setAttribute("aria-valuetext", text);
+    let text = number;
+    if (input.name === "zoom") text = value === 0 ? "Always" : number + "×";
+    if (input.name === "scrollSensitivity") text = number + "%";
+    panel.querySelector(`output[for="${input.id}"]`).value = text;
+    if (text !== number) input.setAttribute("aria-valuetext", text);
   }
 
   function savePreferences() {
     preferences.physics = { ...physics };
     preferences.labels = { ...labelSettings };
+    preferences.view = { ...viewSettings };
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(preferences)); } catch { /* Keep tab settings. */ }
   }
 
@@ -285,6 +289,7 @@ export function mountGraph(root) {
 
   function hide() {
     visible = false;
+    panel.hidePopover();
     clearInterval(poll);
     clearTimeout(clickTimer);
     clickTimer = 0;
@@ -467,7 +472,6 @@ export function mountGraph(root) {
     drawNodes(localNodes, highlight);
     const selected = scene.byId.get(highlightId);
     if (selected !== undefined) drawNodes([selected], dark ? "#dfdfdf" : "#323444");
-
     ctx.fillStyle = dark ? "#c0c5ce" : "#323444";
     ctx.font = "12px sans-serif";
     ctx.textBaseline = "top";
@@ -579,7 +583,11 @@ export function mountGraph(root) {
     event.preventDefault();
     clearTimeout(clickTimer);
     stopCamera();
-    const next = Math.max(.001, Math.min(12, camera.k * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .006)));
+    const mode = event.deltaMode;
+    const unit = mode === WheelEvent.DOM_DELTA_LINE ? 16 : mode === WheelEvent.DOM_DELTA_PAGE ? height : 1;
+    const delta = Math.max(-100, Math.min(100, event.deltaY * unit));
+    const rate = .006 * viewSettings.scrollSensitivity / 100;
+    const next = Math.max(.001, Math.min(12, camera.k * Math.exp(-delta * rate)));
     camera.x += (event.offsetX - width / 2) * (1 / camera.k - 1 / next);
     camera.y += (event.offsetY - height / 2) * (1 / camera.k - 1 / next);
     camera.k = next;
