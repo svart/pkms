@@ -91,7 +91,7 @@ Hovering reveals a node's label at any zoom. The browser saves both settings.
 
 - The selected Org note or Markdown file body.
 - Internal `id:` links as viewer navigation.
-- Backlinks and table of contents panels.
+- Backlinks and table of contents panels, collapsed by default.
 - A theme button in the note header. The moon switches to dark mode, and the
   sun switches to light mode. The viewer follows the system theme until you
   toggle it. The browser remembers your choice for the same address and port.

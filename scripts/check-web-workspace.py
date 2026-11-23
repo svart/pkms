@@ -74,6 +74,13 @@ def exercise(app, browser, root, screenshots):
     down, up = {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}
 
     command("POST", "/url", {"url": url + "/?id=" + note_id(0)})
+    for panel in (".contents-panel", ".backlinks-panel"):
+        selector = json.dumps(panel)
+        assert inspect(f"return document.querySelector({selector}).open;") is False, panel
+        click(panel + " summary")
+        assert inspect(f"return document.querySelector({selector}).open;") is True, panel
+        click(panel + " summary")
+
     tag_styles = inspect("""
       return [...document.querySelectorAll('.note-body .tag, .note-tags .tag')].map(tag => {
         const style = getComputedStyle(tag);

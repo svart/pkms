@@ -18,7 +18,7 @@ use serve::inline::{percent_decode, percent_encode, render_display_math, render_
 use serve::navigation::Navigation;
 use serve::{HttpResponse, http};
 #[cfg(test)]
-use serve::{assets, page_css, page_js, render_note_html, render_preview_html};
+use serve::{assets, page_css, render_note_html, render_preview_html};
 
 pub struct ServeOptions {
     pub target: Option<String>,
@@ -794,10 +794,6 @@ Body.
         assert!(css.contains(".contents-panel {\n    grid-column: 1;"));
         assert!(css.contains(".backlinks-panel {\n    grid-column: 3;"));
         assert!(css.contains(".outline-list a.active-outline"));
-
-        let js = page_js();
-        assert!(js.contains("window.matchMedia(\"(min-width: 1361px)\")"));
-        assert!(js.contains("panel.open = widePanels.matches;"));
     }
 
     #[test]

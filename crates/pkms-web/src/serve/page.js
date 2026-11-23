@@ -4,16 +4,8 @@ window.pkmsInitReader = () => {
   const HOVER_DELAY_MS = 450;
   const preview = document.getElementById("note-preview");
   const originalNote = document.querySelector(".note-body");
-  const sidePanels = Array.from(document.querySelectorAll(".side-panel"));
   const outlineLinks = Array.from(document.querySelectorAll(".contents-panel a[href^='#h-']"));
   const openButton = document.querySelector(".open-note-button[data-open-url]");
-
-  if (sidePanels.length > 0) {
-    const widePanels = window.matchMedia("(min-width: 1361px)");
-    for (const panel of sidePanels) {
-      panel.open = widePanels.matches;
-    }
-  }
 
   if (originalNote && outlineLinks.length > 0) {
     const headings = outlineLinks

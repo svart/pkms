@@ -48,7 +48,6 @@ fn test_serve_renders_initial_note_and_linked_note() {
     assert!(response.contains("<path class=\"theme-moon\""));
     assert!(response.contains("<g class=\"theme-sun\">"));
     assert!(response.contains("<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">"));
-    assert!(response.contains("window.matchMedia(\"(min-width: 1361px)\")"));
     assert!(response.contains("id=\"note-preview\""));
     assert!(response.contains("href=\"/?id=bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb\""));
     assert!(response.contains("data-preview-id=\"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb\""));
