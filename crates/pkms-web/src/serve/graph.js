@@ -108,7 +108,7 @@ export function mountGraph(root) {
   let data, scene, request, worker, poll, cameraMotion;
   let visible = false, neighborMode = false, layoutHeat = "initial", autoFit = true;
   let frame = 0, width = 0, height = 0, highlightId = null, lastSelection = null, neighborhood = null;
-  let requestedFocus = null, press = null, clickTimer = 0, hoverIndex = -1, lastClick = null;
+  let requestedFocus = null, press = null, clickTimer = 0, hoverPoint = null, lastClick = null;
   let layoutRevision = 0;
 
   const sizeObserver = new ResizeObserver(resize);
@@ -233,7 +233,6 @@ export function mountGraph(root) {
     stopLayout();
     const firstScene = !scene;
     scene = project(data, preferences, scene);
-    hoverIndex = -1;
     layoutHeat = firstScene ? "initial" : "change";
     const focus = visibleId(highlightId) || (firstScene ? visibleId(requestedFocus) : null);
     if (liveUpdate && !firstScene) autoFit = Boolean(cameraMotion);
@@ -290,6 +289,7 @@ export function mountGraph(root) {
   function hide() {
     visible = false;
     panel.hidePopover();
+    hoverPoint = null;
     clearInterval(poll);
     clearTimeout(clickTimer);
     clickTimer = 0;
@@ -421,6 +421,7 @@ export function mountGraph(root) {
     const colors = dark ? DARK_DEGREES : LIGHT_DEGREES;
     const highlight = dark ? "#b48ead" : "#7e5489";
     const { endpoints, nodes, degree } = scene;
+    const hoverIndex = hoverPoint ? hit(hoverPoint.x, hoverPoint.y) : -1;
 
     function drawLinks(emphasized) {
       ctx.beginPath();
@@ -472,17 +473,29 @@ export function mountGraph(root) {
     drawNodes(localNodes, highlight);
     const selected = scene.byId.get(highlightId);
     if (selected !== undefined) drawNodes([selected], dark ? "#dfdfdf" : "#323444");
-    ctx.fillStyle = dark ? "#c0c5ce" : "#323444";
-    ctx.font = "12px sans-serif";
+    if (hoverIndex >= 0) {
+      const r = radius(hoverIndex) + 3;
+      ctx.beginPath();
+      ctx.ellipse(screenX(hoverIndex), screenY(hoverIndex), r, r, 0, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = highlight;
+      ctx.stroke();
+    }
+
+    const labelColor = dark ? "#c0c5ce" : "#323444";
     ctx.textBaseline = "top";
     ctx.textAlign = "center";
     const occupied = [];
-    labels.sort((a, b) => Number(b === hoverIndex || b === selected) - Number(a === hoverIndex || a === selected) || degree[b] - degree[a]);
+    labels.sort((a, b) => Number(b === hoverIndex) - Number(a === hoverIndex)
+      || Number(b === selected) - Number(a === selected) || degree[b] - degree[a]);
     for (const i of labels.slice(0, 100)) {
+      const hovered = i === hoverIndex;
+      ctx.font = hovered ? "bold 12px sans-serif" : "12px sans-serif";
+      ctx.fillStyle = hovered ? highlight : labelColor;
       const title = nodes[i].title;
       const text = truncateLabel(title, labelSettings.length);
       const half = ctx.measureText(text).width / 2 + 3;
-      const x = screenX(i), y = screenY(i) + radius(i) + 3;
+      const x = screenX(i), y = screenY(i) + radius(i) + (hovered ? 6 : 3);
       if (occupied.some(([a, b, c]) => Math.abs(y - b) < 15 && Math.abs(x - a) < half + c)) continue;
       occupied.push([x, y, half]);
       ctx.fillText(text, x, y);
@@ -528,10 +541,17 @@ export function mountGraph(root) {
       worldX: scene?.coordinates[index * 2], worldY: scene?.coordinates[index * 2 + 1],
     };
   });
+  function updateHover(event) {
+    hoverPoint = event.pointerType === "touch" ? null : { x: event.offsetX, y: event.offsetY };
+  }
+
+  canvas.addEventListener("pointerenter", (event) => {
+    updateHover(event);
+    schedule();
+  });
   canvas.addEventListener("pointermove", (event) => {
+    updateHover(event);
     if (!press) {
-      hoverIndex = hit(event.offsetX, event.offsetY);
-      canvas.style.cursor = hoverIndex >= 0 ? "grab" : "";
       schedule();
       return;
     }
@@ -578,7 +598,7 @@ export function mountGraph(root) {
     releasePointer(event);
   });
   canvas.addEventListener("pointercancel", releasePointer);
-  canvas.addEventListener("pointerleave", () => { hoverIndex = -1; schedule(); });
+  canvas.addEventListener("pointerleave", () => { hoverPoint = null; schedule(); });
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
     clearTimeout(clickTimer);

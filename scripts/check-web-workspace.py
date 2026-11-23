@@ -136,6 +136,7 @@ def exercise(app, browser, root, screenshots):
       const prototype = CanvasRenderingContext2D.prototype;
       const clear = prototype.clearRect;
       const arc = prototype.arc;
+      const ellipse = prototype.ellipse;
       const lineTo = prototype.lineTo;
       const fill = prototype.fill;
       const fillText = prototype.fillText;
@@ -147,6 +148,8 @@ def exercise(app, browser, root, screenshots):
           window.fixtureNodeDraws = 0;
           window.fixtureLargestRadius = 0;
           window.fixtureLabels = [];
+          window.fixtureHoverRing = null;
+          window.fixtureBoldLabels = [];
           window.fixtureViewFrames++;
         }
         return clear.apply(this, args);
@@ -161,8 +164,15 @@ def exercise(app, browser, root, screenshots):
         return arc.apply(this, args);
       };
       prototype.fillText = function(...args) {
-        if (this.canvas.matches('.graph-canvas')) window.fixtureLabels.push(args[0]);
+        if (this.canvas.matches('.graph-canvas')) {
+          window.fixtureLabels.push(args[0]);
+          if (this.font.startsWith('bold ')) window.fixtureBoldLabels.push(args[0]);
+        }
         return fillText.apply(this, args);
+      };
+      prototype.ellipse = function(...args) {
+        if (this.canvas.matches('.graph-canvas')) window.fixtureHoverRing = args.slice(0, 2);
+        return ellipse.apply(this, args);
       };
       prototype.fill = function(...args) {
         if (lastArc && this.canvas.matches('.graph-canvas') && this.fillStyle === '#323444') {
@@ -343,7 +353,17 @@ def exercise(app, browser, root, screenshots):
 
     check("document.querySelector('[data-graph-selection]').textContent === 'Routing notes'",
           "Graph did not restore the selected note")
+    click("[data-graph-settings]")
+    slider_key("#graph-label-zoom", "\ue010")  # End
+    click("[data-graph-settings]")
     point = wait_for(lambda: inspect(selected_pixel), "The node was not available to drag")
+    pointer(move_to(*point))
+    check(f"window.fixtureHoverRing?.every((value, axis) => Math.abs(value - {point}[axis]) < 2)"
+          " && window.fixtureBoldLabels.includes('Rout...')",
+          "Hover did not outline the draggable node and highlight its title below the label threshold")
+    pointer(move_to(24, 24))
+    check("window.fixtureHoverRing === null && window.fixtureLabels.length === 0",
+          "The hover ring and title did not clear when the pointer left the canvas")
     live_before = inspect("return window.fixtureLayoutFrames;")
     drag_target = [point[0] + 75, point[1] - 20]
     pointer(move_to(*point), down, move_to(*drag_target, duration=90))
