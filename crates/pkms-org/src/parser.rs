@@ -768,7 +768,7 @@ fn parse_link(target: &str) -> Option<Link> {
     if let Some(rest) = target.strip_prefix("file:") {
         return Some(Link::File(LinkTarget::new(rest)));
     }
-    if target.starts_with("org:") {
+    if target.starts_with("org:") || target.starts_with("pdf:") {
         return Some(Link::File(LinkTarget::new(target)));
     }
     if let Some(rest) = target.strip_prefix("attachment:") {

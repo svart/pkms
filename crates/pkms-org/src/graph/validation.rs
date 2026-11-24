@@ -3,8 +3,8 @@ use super::{
 };
 use crate::domain::{LinkTarget, NoteId};
 use crate::link_check::{
-    LinkCheckBackend, LinkCheckJob, LinkCheckKind, LinkSource, is_ssh_file_target,
-    sort_link_check_jobs,
+    LinkCheckBackend, LinkCheckJob, LinkCheckKind, LinkSource, LocalFileLinkChecker,
+    is_ssh_file_target, sort_link_check_jobs,
 };
 use crate::parser::{ID_PROPERTY_RE, Link, TITLE_RE, UUID_FORMAT_RE, validate_filetags_format};
 use std::collections::{HashMap, HashSet};
@@ -178,6 +178,21 @@ impl Graph {
         target: &str,
         db_root: &Path,
     ) -> NodeValidationIssues {
+        self.collect_node_validation_issues_with_file_checker(
+            node,
+            target,
+            db_root,
+            &LocalFileLinkChecker::default(),
+        )
+    }
+
+    pub fn collect_node_validation_issues_with_file_checker(
+        &self,
+        node: &Node,
+        target: &str,
+        db_root: &Path,
+        file_checker: &LocalFileLinkChecker,
+    ) -> NodeValidationIssues {
         let content = self.raw_content_for_path(&node.path).unwrap_or_default();
         let mut issues = Vec::new();
 
@@ -191,7 +206,12 @@ impl Graph {
         NodeValidationIssues {
             issues,
             broken_internal_links: self.collect_node_broken_internal_link_issues(node),
-            broken_file_links: collect_node_broken_file_link_issues(node, db_root, self.home_dir()),
+            broken_file_links: collect_node_broken_file_link_issues(
+                node,
+                db_root,
+                self.home_dir(),
+                file_checker,
+            ),
         }
     }
 
@@ -471,14 +491,13 @@ fn collect_node_broken_file_link_issues(
     node: &Node,
     db_root: &Path,
     home_dir: Option<&Path>,
+    file_checker: &LocalFileLinkChecker,
 ) -> Vec<BrokenFileLinkIssue> {
     node.outgoing
         .iter()
         .filter_map(|link| match link {
             Link::File(path_str)
-                if !crate::link_check::local_file_link_target_exists_with_home(
-                    path_str, &node.path, db_root, home_dir,
-                ) =>
+                if !file_checker.target_exists(path_str, &node.path, db_root, home_dir) =>
             {
                 Some(BrokenFileLinkIssue {
                     source_uuid: node.uuid.clone(),

@@ -1,4 +1,8 @@
+use crate::graph::{file_link_target_exists_with_home, resolve_file_link_path_with_home};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LinkCheckKind {
@@ -107,10 +111,92 @@ pub fn local_file_link_target_exists_with_home(
     db_root: &Path,
     home_dir: Option<&Path>,
 ) -> bool {
-    if is_ssh_file_target(target) {
-        return true;
+    LocalFileLinkChecker::default().target_exists(target, source_path, db_root, home_dir)
+}
+
+/// Share PDF metadata across file checks in a single invocation.
+#[derive(Default)]
+pub struct LocalFileLinkChecker {
+    pdf_page_counts: Mutex<HashMap<PathBuf, Option<usize>>>,
+}
+
+impl LocalFileLinkChecker {
+    pub fn target_exists(
+        &self,
+        target: &str,
+        source_path: &Path,
+        db_root: &Path,
+        home_dir: Option<&Path>,
+    ) -> bool {
+        if let Some(pdf_target) = target.strip_prefix("pdf:") {
+            return self.pdf_target_exists(pdf_target, source_path, db_root, home_dir);
+        }
+        is_ssh_file_target(target)
+            || file_link_target_exists_with_home(target, source_path, db_root, home_dir)
     }
-    crate::graph::file_link_target_exists_with_home(target, source_path, db_root, home_dir)
+
+    fn pdf_target_exists(
+        &self,
+        target: &str,
+        source_path: &Path,
+        db_root: &Path,
+        home_dir: Option<&Path>,
+    ) -> bool {
+        let (path, page_spec) = split_file_link_line_spec(target);
+        if page_spec.is_none()
+            && let Some((paths, _)) = path.split_once("@@")
+        {
+            return paths
+                .split("%&%")
+                .all(|path| self.pdf_target_exists(path, source_path, db_root, home_dir));
+        }
+        if is_ssh_file_target(path) {
+            return true;
+        }
+        let path = resolve_file_link_path_with_home(path, source_path, db_root, home_dir);
+        if !path.is_file() {
+            return false;
+        }
+
+        let Some(page_spec) = page_spec.filter(|spec| !spec.is_empty()) else {
+            return true;
+        };
+        // org-pdftools may add a position, annotation, or search after the page.
+        let page_end = ["++", ";;", "??"]
+            .iter()
+            .filter_map(|separator| page_spec.find(separator))
+            .min()
+            .unwrap_or(page_spec.len());
+        let page_number = &page_spec[..page_end];
+        let Ok(page) = page_number.parse::<usize>() else {
+            return false;
+        };
+        if page == 0 || !page_number.bytes().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+
+        let path = path.canonicalize().unwrap_or(path);
+        self.pdf_page_counts
+            .lock()
+            .expect("PDF page count cache poisoned")
+            .entry(path)
+            .or_insert_with_key(|path| pdf_page_count(path))
+            .is_none_or(|count| page <= count)
+    }
+}
+
+fn pdf_page_count(path: &Path) -> Option<usize> {
+    let output = Command::new("pdfinfo")
+        .env("LC_ALL", "C")
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix("Pages:")?.trim().parse().ok())
 }
 
 fn normalized_file_target(target: &str) -> &str {

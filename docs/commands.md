@@ -34,6 +34,12 @@ pkms validate <target>
 `validate` checks one note or reads targets from NDJSON stdin with
 `--from-stdin`.
 
+Both `validate` and `check --file-links` check local Org PDF links such as
+`[[pdf:../papers/Survey.pdf::5][Survey, p. 5]]`. Relative paths start at the
+note's directory. Both commands check that the file exists and that any page
+number is positive. When `pdfinfo` can read the file, they also check that
+the page exists. Each command reads PDF metadata once per file.
+
 `check --remote-file-links` is explicit network access for SSH `file:` links
 and requires a binary built with `--features ssh`. It implies file-link output
 but does not imply attachment checks. Supported targets use TRAMP-style SSH

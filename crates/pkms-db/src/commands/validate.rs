@@ -1,5 +1,6 @@
 use anyhow::Result;
 use pkms_org::graph::validation::{DuplicateUuidIssueKind, NoteValidationIssue, SelfLinkKind};
+use pkms_org::link_check::LocalFileLinkChecker;
 use pkms_org::{Graph, OrgConfig};
 use serde::Serialize;
 use std::fmt::Write;
@@ -121,9 +122,14 @@ fn validation_issue_message(issue: &NoteValidationIssue) -> String {
     }
 }
 
-fn validate_one(graph: &Graph, target: &str, db_root: &Path) -> Result<ValidateOutput> {
+fn validate_one(
+    graph: &Graph,
+    target: &str,
+    db_root: &Path,
+    file_checker: &LocalFileLinkChecker,
+) -> Result<ValidateOutput> {
     let node = graph.resolve_target(target)?.clone();
-    Ok(validate_node(graph, &node, target, db_root))
+    Ok(validate_node(graph, &node, target, db_root, file_checker))
 }
 
 fn validate_node(
@@ -131,8 +137,10 @@ fn validate_node(
     node: &pkms_org::graph::Node,
     target: &str,
     db_root: &Path,
+    file_checker: &LocalFileLinkChecker,
 ) -> ValidateOutput {
-    let validation = graph.collect_node_validation_issues(node, target, db_root);
+    let validation =
+        graph.collect_node_validation_issues_with_file_checker(node, target, db_root, file_checker);
     let mut issues: Vec<String> = validation
         .issues
         .iter()
@@ -179,10 +187,11 @@ pub struct ValidateOptions {
 pub fn execute(config: &OrgConfig, opts: &ValidateOptions) -> Result<Vec<ValidateOutput>> {
     let graph = crate::load_graph(config)?;
     let db_root = config.db_root.as_path();
+    let file_checker = LocalFileLinkChecker::default();
 
     opts.targets
         .iter()
-        .map(|target| validate_one(&graph, target, db_root))
+        .map(|target| validate_one(&graph, target, db_root, &file_checker))
         .collect()
 }
 

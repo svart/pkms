@@ -660,3 +660,88 @@ fn test_validate_self_link_file_with_heading_suggestion() {
         issues
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn test_pdf_links_check_paths_and_pages() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let db = TestDb::clean();
+    fs::create_dir(db.root().join("papers")).unwrap();
+    fs::write(db.root().join("papers/Paper with spaces.pdf"), "%PDF-1.4\n").unwrap();
+    db.write_roam(
+        "notes/source.org",
+        r#":PROPERTIES:
+:ID:       aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa
+:END:
+#+title: PDF Links
+
+[[pdf:../../papers/Paper with spaces.pdf::2][valid page]]
+[[pdf:../../papers/./Paper with spaces.pdf::2++0.5??a%20phrase][same PDF]]
+[[pdf:../../papers/Paper with spaces.pdf::3][out of range]]
+[[pdf:../../papers/Paper with spaces.pdf::0][invalid page]]
+[[pdf:../../papers/missing.pdf::1][missing file]]
+[[pdf:../../papers/Paper with spaces.pdf][no page]]
+"#,
+    );
+
+    let tool_dir = tempfile::tempdir().unwrap();
+    let pdfinfo = tool_dir.path().join("pdfinfo");
+    let calls = tool_dir.path().join("calls");
+    fs::write(
+        &pdfinfo,
+        "#!/bin/sh\nprintf 'called\n' >> \"$PDFINFO_TEST_CALLS\"\nprintf 'Pages:       2\n'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&pdfinfo, fs::Permissions::from_mode(0o755)).unwrap();
+    let config_home = setup_test_config_home();
+    let run = |args: &[&str], tools: &Path| {
+        let mut command = Command::new(pkms_binary());
+        configure_test_command(&mut command, config_home.path());
+        let output = command
+            .arg("--db")
+            .arg(db.root())
+            .args(["--output-format", "json"])
+            .args(args)
+            .env("PATH", tools)
+            .env("PDFINFO_TEST_CALLS", &calls)
+            .output()
+            .unwrap();
+        (
+            assert_json_output(args, &String::from_utf8_lossy(&output.stdout)),
+            output.status,
+        )
+    };
+
+    let invalid_page = "pdf:../../papers/Paper with spaces.pdf::0";
+    let out_of_range = "pdf:../../papers/Paper with spaces.pdf::3";
+    let missing = "pdf:../../papers/missing.pdf::1";
+    let (validation, status) = run(&["validate", "PDF Links"], tool_dir.path());
+    assert!(status.success());
+    assert_eq!(validation["outgoing"], 6);
+    assert_eq!(validation["healthy"], false);
+    assert_eq!(
+        validation["broken_files"],
+        serde_json::json!([out_of_range, invalid_page, missing])
+    );
+    assert_eq!(fs::read_to_string(&calls).unwrap(), "called\n");
+
+    let (check, status) = run(&["check", "--file-links"], tool_dir.path());
+    assert_eq!(status.code(), Some(1));
+    let broken: Vec<_> = check["broken_file_links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["target_path"].as_str().unwrap())
+        .collect();
+    assert_eq!(broken, [invalid_page, out_of_range, missing]);
+    assert_eq!(fs::read_to_string(&calls).unwrap(), "called\ncalled\n");
+
+    let no_tools = tempfile::tempdir().unwrap();
+    let (validation, status) = run(&["validate", "PDF Links"], no_tools.path());
+    assert!(status.success());
+    assert_eq!(
+        validation["broken_files"],
+        serde_json::json!([invalid_page, missing])
+    );
+}
