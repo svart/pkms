@@ -893,15 +893,13 @@ fn test_serve_workspace_search_graph_and_refresh() {
         .unwrap();
 
     let result = std::panic::catch_unwind(|| {
-        let host = startup
-            .trim()
-            .strip_prefix("Serving http://")
-            .unwrap()
-            .trim_end_matches('/');
+        let address = startup.trim().strip_prefix("Serving http://").unwrap();
+        let (host, path) = address.split_once('/').unwrap();
+        assert_eq!(path, "workspace/graph");
         let home = http_get(host, "/");
         assert!(home.contains("class=\"workspace-home\""));
         assert!(!home.contains("/workspace/d3-force.js"));
-        let graph_page = http_get(host, "/workspace/graph");
+        let graph_page = http_get(host, &format!("/{path}"));
         assert!(graph_page.contains("class=\"graph-canvas\""));
         assert!(!graph_page.contains("Find a node"));
         let engine = http_get(host, "/workspace/d3-force.js");
@@ -957,10 +955,7 @@ fn test_serve_workspace_search_graph_and_refresh() {
         assert!(context.contains("<strong>read</strong>"));
         assert!(!context.contains("Split paragraphs"));
 
-        let graph = http_get(
-            host,
-            "/workspace/graph-data?focus=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-        );
+        let graph = http_get(host, "/workspace/graph-data");
         assert!(graph.contains("Note A"));
         assert!(graph.contains("Note B"));
         assert!(graph.contains("\"edges\":["));

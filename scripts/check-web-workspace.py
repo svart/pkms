@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -33,8 +34,10 @@ def wait_for(check, description):
 
 
 def exercise(app, browser, root, screenshots):
-    url = app.stdout.readline().removeprefix("Serving ").strip().rstrip("/")
-    assert url.startswith("http://127.0.0.1:"), url
+    startup_url = app.stdout.readline().removeprefix("Serving ").strip()
+    startup = urllib.parse.urlsplit(startup_url)
+    assert startup.hostname == "127.0.0.1", startup_url
+    url = f"{startup.scheme}://{startup.netloc}"
     driver, session = browser
 
     def command(method, path, payload=None):
@@ -74,6 +77,13 @@ def exercise(app, browser, root, screenshots):
 
     down, up = {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}
 
+    command("POST", "/url", {"url": startup_url})
+    check("""(
+      document.body.classList.contains('pkms-graph-visible')
+        && document.querySelector('.graph-canvas').width > 0
+        && document.querySelector('[data-graph-mode]').getAttribute('aria-label') === 'Neighbors'
+        && !document.querySelector('[data-graph-selection]').textContent
+    )""", "Startup did not open the global graph")
     command("POST", "/url", {"url": url + "/?id=" + note_id(0)})
     assert inspect("""
       const id = document.querySelector('.note-body h2 + .heading-uuid');

@@ -44,7 +44,10 @@ pkms serve <uuid-or-title> --open
 If no browser opener is available, the server prints a warning to stderr and
 keeps serving.
 
-The process stays in the foreground until interrupted.
+The process stays in the foreground until interrupted. With no target, the
+startup URL opens the global graph with no note selected. Use a loopback bind
+for this mode. From the graph, open a note by double-clicking a node or using
+**Search**.
 
 ## Search and explore
 

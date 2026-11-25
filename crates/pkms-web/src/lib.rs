@@ -192,13 +192,13 @@ pub fn serve(
         local_workspace || initial_target.is_some(),
         "Starting the workspace without a target requires a loopback bind"
     );
-    let query = match &initial_target {
-        Some(InitialTarget::Org(uuid)) => format!("?id={}", serve::inline::percent_encode(uuid)),
+    let startup_path = match &initial_target {
+        Some(InitialTarget::Org(uuid)) => format!("/?id={}", serve::inline::percent_encode(uuid)),
         Some(InitialTarget::File(target)) => format!(
-            "?file={}",
+            "/?file={}",
             serve::inline::percent_encode(&target.request_path)
         ),
-        None => String::new(),
+        None => "/workspace/graph".to_owned(),
     };
 
     let initial = Arc::new(Generation::new(graph, config, epoch_millis()));
@@ -212,7 +212,7 @@ pub fn serve(
         default_editor,
     };
     let started_event = ServeStarted {
-        url: format!("http://{addr}/{query}"),
+        url: format!("http://{addr}{startup_path}"),
         host: addr.ip().to_string(),
         port: addr.port(),
         uuid: match &state.initial_target {

@@ -664,7 +664,9 @@ pub struct QueryArgs {
 #[cfg(feature = "web")]
 #[derive(Debug, Args)]
 pub struct ServeArgs {
-    #[arg(help = "Optional Org UUID/title/path or Markdown file to render first")]
+    #[arg(
+        help = "Org UUID/title/path or Markdown file to render first. Omit for the global graph"
+    )]
     pub target: Option<String>,
     #[arg(long, default_value = "127.0.0.1", help = "Address to bind")]
     pub host: String,

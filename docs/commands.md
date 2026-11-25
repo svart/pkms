@@ -118,8 +118,9 @@ pkms serve docs/guide.md
 See [Web Viewer](web.md) for build/run instructions and local file-serving
 rules.
 
-`serve` starts a foreground local HTTP server and renders the selected note as
-HTML:
+`serve` starts a foreground local HTTP server. With no target, its startup URL
+opens the global graph on a loopback bind. With a target, it opens the selected
+note or Markdown file.
 
 - Internal `id:` links navigate to `/?id=<uuid>`, so the browser address bar
   tracks the rendered note.
