@@ -102,7 +102,8 @@ restores the original force settings.
 Under **Node names**, set the minimum zoom for labels or choose **Always**.
 Set how many characters to keep before longer labels gain a trailing `...`.
 Hovering over a draggable node outlines it and highlights its label at any
-zoom. The browser saves both settings.
+zoom. The highlighted label appears above the node when there is room and
+below the cursor near the top edge. The browser saves both settings.
 
 ## What It Renders
 

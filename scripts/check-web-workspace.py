@@ -272,6 +272,7 @@ def exercise(app, browser, root, screenshots):
           window.fixtureLabels = [];
           window.fixtureHoverRing = null;
           window.fixtureBoldLabels = [];
+          window.fixtureHoverLabelBounds = null;
           window.fixtureViewFrames++;
         }
         return clear.apply(this, args);
@@ -288,7 +289,14 @@ def exercise(app, browser, root, screenshots):
       prototype.fillText = function(...args) {
         if (this.canvas.matches('.graph-canvas')) {
           window.fixtureLabels.push(args[0]);
-          if (this.font.startsWith('bold ')) window.fixtureBoldLabels.push(args[0]);
+          if (this.font.startsWith('bold ')) {
+            window.fixtureBoldLabels.push(args[0]);
+            const metrics = this.measureText(args[0]);
+            window.fixtureHoverLabelBounds = [
+              args[1] - metrics.actualBoundingBoxLeft, args[2] - metrics.actualBoundingBoxAscent,
+              args[1] + metrics.actualBoundingBoxRight, args[2] + metrics.actualBoundingBoxDescent,
+            ];
+          }
         }
         return fillText.apply(this, args);
       };
@@ -483,15 +491,20 @@ def exercise(app, browser, root, screenshots):
     check(f"window.fixtureHoverRing?.every((value, axis) => Math.abs(value - {point}[axis]) < 2)"
           " && window.fixtureBoldLabels.includes('Rout...')",
           "Hover did not outline the draggable node and highlight its title below the label threshold")
+    check(f"window.fixtureHoverLabelBounds?.[3] <= {point[1]} - 23",
+          "The hovered title did not clear the cursor above the node")
+    screenshot("graph-hover.png")
     pointer(move_to(24, 24))
     check("window.fixtureHoverRing === null && window.fixtureLabels.length === 0",
           "The hover ring and title did not clear when the pointer left the canvas")
     live_before = inspect("return window.fixtureLayoutFrames;")
-    drag_target = [point[0] + 75, point[1] - 20]
+    drag_target = [point[0] + 75, 10]
     pointer(move_to(*point), down, move_to(*drag_target, duration=90))
     check(f"window.fixtureLayoutFrames > {live_before}", "The physics worker did not move during the drag")
     dragged = inspect(selected_pixel)
     assert dragged and all(abs(a - b) < 5 for a, b in zip(dragged, drag_target)), dragged
+    check(f"window.fixtureHoverLabelBounds?.[1] >= {drag_target[1]} + 30",
+          "The hovered title did not clear the cursor below the node near the top edge")
     settled_before = inspect("return window.fixtureLayouts;")
     pointer(up)
     check(f"window.fixtureLayouts > {settled_before}", "The drag did not settle after release")

@@ -494,8 +494,19 @@ export function mountGraph(root) {
       ctx.fillStyle = hovered ? highlight : labelColor;
       const title = nodes[i].title;
       const text = truncateLabel(title, labelSettings.length);
-      const half = ctx.measureText(text).width / 2 + 3;
-      const x = screenX(i), y = screenY(i) + radius(i) + (hovered ? 6 : 3);
+      const metrics = ctx.measureText(text);
+      const half = metrics.width / 2 + 3;
+      const nodeY = screenY(i), r = radius(i);
+      let x = screenX(i), y = nodeY + r + 3;
+      if (hovered) {
+        const inset = Math.min(half, width / 2);
+        x = Math.max(inset, Math.min(width - inset, x));
+        // Leave room for the grab cursor even at the edge of the node's hit area.
+        const above = Math.min(nodeY - r - 6, hoverPoint.y - 24) - metrics.actualBoundingBoxDescent;
+        y = above - metrics.actualBoundingBoxAscent >= 4
+          ? above
+          : Math.max(nodeY + r + 6, hoverPoint.y + 32) + metrics.actualBoundingBoxAscent;
+      }
       if (occupied.some(([a, b, c]) => Math.abs(y - b) < 15 && Math.abs(x - a) < half + c)) continue;
       occupied.push([x, y, half]);
       ctx.fillText(text, x, y);
