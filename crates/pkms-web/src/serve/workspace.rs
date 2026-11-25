@@ -165,6 +165,11 @@ pub(super) fn graph_page() -> String {
               <label><input type="radio" name="graph-nodes" value="notes"> Notes only</label>
             </fieldset>
             <label><input type="checkbox" name="graph-dailies"> Show daily notes</label>
+            <fieldset>
+              <legend>Node coloring</legend>
+              <label><input type="radio" name="graph-coloring" value="degree" checked> Degree</label>
+              <label><input type="radio" name="graph-coloring" value="groups"> Groups</label>
+            </fieldset>
             <fieldset class="graph-physics graph-sliders" data-settings-group="physics">
               <legend>Physics</legend>
               <div class="graph-slider">

@@ -87,7 +87,14 @@ canvas. Use the left arrow to return to the most recently viewed note.
 **Graph settings** defaults to notes and subnotes, with daily notes hidden.
 Toggle **Show daily notes** to include notes in `daily/` or `dailies/` directory
 components. The browser remembers these choices and the theme. The graph uses
-org-roam-ui-style 2D forces, degree-based node colors, and plain links.
+org-roam-ui-style 2D forces and plain links.
+
+Under **Node coloring**, choose **Degree** to color by the number of
+connections or **Groups** to give densely connected sets of nodes a shared
+color. Nodes with no connections to other nodes appear gray in Groups mode.
+Groups use the links included by the current graph settings, so changing
+which nodes are shown can change the groups. The browser remembers your
+choice and defaults to Degree.
 
 Settings apply immediately. Select **Graph settings** again or press Escape to
 close the panel. Under **Navigation**, adjust **Scroll zoom sensitivity** to

@@ -80,6 +80,67 @@ function project(data, preferences, previous) {
   return { nodes, byId, degree, coordinates, endpoints: Int32Array.from(pairs) };
 }
 
+function detectGroups(nodeCount, endpoints) {
+  const neighbors = Array.from({ length: nodeCount }, () => []);
+  let totalDegree = 0;
+  for (let i = 0; i < endpoints.length; i += 2) {
+    const a = endpoints[i], b = endpoints[i + 1];
+    if (a === b) continue;
+    neighbors[a].push(b);
+    neighbors[b].push(a);
+    totalDegree += 2;
+  }
+
+  const membership = Int32Array.from(neighbors, (_, index) => index);
+  const groupDegrees = Int32Array.from(neighbors, (links) => links.length);
+  // Visit hubs first so their neighbors can join the same group early.
+  const order = membership.filter((node) => groupDegrees[node] > 0)
+    .sort((a, b) => groupDegrees[b] - groupDegrees[a]);
+  const linksByGroup = new Map();
+  // Use the local-moving phase of modularity optimization with a fixed sweep limit.
+  for (let pass = 0; pass < 12; pass++) {
+    let moved = false;
+    for (const node of order) {
+      const links = neighbors[node];
+      const current = membership[node];
+      groupDegrees[current] -= links.length;
+      linksByGroup.clear();
+      for (const neighbor of links) {
+        const group = membership[neighbor];
+        linksByGroup.set(group, (linksByGroup.get(group) ?? 0) + 1);
+      }
+
+      // Score each group by its observed links to this node minus the expected count.
+      const weight = links.length / totalDegree;
+      let best = current;
+      let bestScore = (linksByGroup.get(current) ?? 0) - weight * groupDegrees[current];
+      for (const [group, count] of linksByGroup) {
+        const score = count - weight * groupDegrees[group];
+        if (score <= bestScore + 1e-10) continue;
+        best = group;
+        bestScore = score;
+      }
+      membership[node] = best;
+      groupDegrees[best] += links.length;
+      moved ||= best !== current;
+    }
+    if (!moved) break;
+  }
+
+  const buckets = new Map();
+  return membership.map((group, node) => {
+    if (!neighbors[node].length) return 0;
+    if (!buckets.has(group)) buckets.set(group, buckets.size + 1);
+    return buckets.get(group);
+  });
+}
+
+function groupColor(group, dark) {
+  if (group === 0) return (dark ? DARK_DEGREES : LIGHT_DEGREES)[1];
+  const hue = (25 + (group - 1) * 137.508) % 360;
+  return `hsl(${hue} 56% ${dark ? 65 : 40}%)`;
+}
+
 export function mountGraph(root) {
   const canvas = root.querySelector("canvas");
   const ctx = canvas.getContext("2d");
@@ -94,6 +155,7 @@ export function mountGraph(root) {
     (input) => [input, input.closest("fieldset").dataset.settingsGroup]));
   const notesOnly = panel.querySelector('[value="notes"]');
   const dailies = panel.querySelector('[name="graph-dailies"]');
+  const groupColoring = panel.querySelector('[name="graph-coloring"][value="groups"]');
   const physics = {};
   const labelSettings = {};
   const viewSettings = {};
@@ -117,6 +179,8 @@ export function mountGraph(root) {
   panel.querySelector('[value="all"]').checked = !preferences.notesOnly;
   notesOnly.checked = Boolean(preferences.notesOnly);
   dailies.checked = Boolean(preferences.dailies);
+  panel.querySelector('[name="graph-coloring"][value="degree"]').checked = preferences.coloring !== "groups";
+  groupColoring.checked = preferences.coloring === "groups";
   panel.addEventListener("input", ({ target }) => {
     const group = sliders.get(target);
     if (!group) return;
@@ -127,6 +191,12 @@ export function mountGraph(root) {
   panel.addEventListener("change", ({ target }) => {
     if (sliders.has(target)) {
       savePreferences();
+      return;
+    }
+    if (target.name === "graph-coloring") {
+      preferences.coloring = groupColoring.checked ? "groups" : "degree";
+      savePreferences();
+      schedule();
       return;
     }
     preferences.notesOnly = notesOnly.checked;
@@ -421,6 +491,8 @@ export function mountGraph(root) {
     const colors = dark ? DARK_DEGREES : LIGHT_DEGREES;
     const highlight = dark ? "#b48ead" : "#7e5489";
     const { endpoints, nodes, degree } = scene;
+    const grouped = preferences.coloring === "groups";
+    if (grouped) scene.groups ??= detectGroups(nodes.length, endpoints);
     const hoverIndex = hoverPoint ? hit(hoverPoint.x, hoverPoint.y) : -1;
 
     function drawLinks(emphasized) {
@@ -446,15 +518,16 @@ export function mountGraph(root) {
       drawLinks(true);
     }
 
-    const batches = Array.from({ length: colors.length }, () => []);
-    const localNodes = [];
+    const batches = [];
+    const localBatches = [];
     const labels = [];
     for (let i = 0; i < nodes.length; i++) {
       const local = Boolean(neighborhood?.has(i));
       const x = screenX(i), y = screenY(i), r = radius(i);
       if (x + r < 0 || x - r > width || y + r < 0 || y - r > height) continue;
-      if (local) localNodes.push(i);
-      else batches[Math.min(degree[i], colors.length - 1)].push(i);
+      const bucket = grouped ? scene.groups[i] : Math.min(degree[i], colors.length - 1);
+      const target = local ? localBatches : batches;
+      (target[local && !grouped ? 0 : bucket] ??= []).push(i);
       if (i === hoverIndex || camera.k >= labelSettings.zoom) labels.push(i);
     }
     function drawNodes(indices, color) {
@@ -468,11 +541,23 @@ export function mountGraph(root) {
       ctx.fill();
     }
     ctx.globalAlpha = neighborhood ? .32 : 1;
-    batches.forEach((indices, i) => drawNodes(indices, colors[i]));
+    batches.forEach((indices, i) => drawNodes(indices, grouped ? groupColor(i, dark) : colors[i]));
     ctx.globalAlpha = 1;
-    drawNodes(localNodes, highlight);
+    localBatches.forEach((indices, i) => drawNodes(indices, grouped ? groupColor(i, dark) : highlight));
     const selected = scene.byId.get(highlightId);
-    if (selected !== undefined) drawNodes([selected], dark ? "#dfdfdf" : "#323444");
+    if (selected !== undefined) {
+      const selectionColor = dark ? "#dfdfdf" : "#323444";
+      if (grouped) {
+        const r = radius(selected) + 1;
+        ctx.beginPath();
+        ctx.ellipse(screenX(selected), screenY(selected), r, r, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = selectionColor;
+        ctx.stroke();
+      } else {
+        drawNodes([selected], selectionColor);
+      }
+    }
     if (hoverIndex >= 0) {
       const r = radius(hoverIndex) + 3;
       ctx.beginPath();

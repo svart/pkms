@@ -256,6 +256,7 @@ def exercise(app, browser, root, screenshots):
         }
       };
       const prototype = CanvasRenderingContext2D.prototype;
+      const begin = prototype.beginPath;
       const clear = prototype.clearRect;
       const arc = prototype.arc;
       const ellipse = prototype.ellipse;
@@ -264,10 +265,16 @@ def exercise(app, browser, root, screenshots):
       const fillText = prototype.fillText;
       window.fixtureLabels = [];
       let lastArc = null;
+      let pathNodes = 0;
       window.fixtureTargetDuringFit = [];
+      prototype.beginPath = function(...args) {
+        if (this.canvas.matches('.graph-canvas')) pathNodes = 0;
+        return begin.apply(this, args);
+      };
       prototype.clearRect = function(...args) {
         if (this.canvas.matches('.graph-canvas')) {
           window.fixtureNodeDraws = 0;
+          window.fixtureColorBatches = {};
           window.fixtureLargestRadius = 0;
           window.fixtureLabels = [];
           window.fixtureHoverRing = null;
@@ -280,6 +287,7 @@ def exercise(app, browser, root, screenshots):
       prototype.arc = function(...args) {
         if (this.canvas.matches('.graph-canvas')) {
           ++window.fixtureNodeDraws;
+          ++pathNodes;
           window.fixtureLargestRadius = Math.max(window.fixtureLargestRadius, args[2]);
           if (Math.abs(this.globalAlpha - .32) < .01) window.fixtureDimDraws++;
           lastArc = args;
@@ -305,6 +313,10 @@ def exercise(app, browser, root, screenshots):
         return ellipse.apply(this, args);
       };
       prototype.fill = function(...args) {
+        if (pathNodes && this.canvas.matches('.graph-canvas')) {
+          window.fixtureColorBatches[this.fillStyle] =
+            (window.fixtureColorBatches[this.fillStyle] ?? 0) + pathNodes;
+        }
         if (lastArc && this.canvas.matches('.graph-canvas') && this.fillStyle === '#323444') {
           const [x, y] = lastArc;
           window.fixtureTargetDuringFit.push(x >= 0 && y >= 0
@@ -396,6 +408,18 @@ def exercise(app, browser, root, screenshots):
         && document.querySelector('[name=graph-nodes][value=all]').checked
         && !document.querySelector('[name=graph-dailies]').checked;
     """)
+    degree = "[name=graph-coloring][value=degree]"
+    groups = "[name=graph-coloring][value=groups]"
+    assert inspect(f"return document.querySelector('{degree}').checked;")
+    degree_batches = inspect("return window.fixtureColorBatches;")
+    layouts = inspect("return window.fixtureLayoutsRequested.length;")
+    click(groups)
+    check("""Object.values(window.fixtureColorBatches).filter(count => count >= 35).length >= 8""",
+          "Densely connected sets did not get distinct group colors")
+    assert inspect("return window.fixtureLayoutsRequested.length;") == layouts
+    click(degree)
+    check(f"Object.entries({json.dumps(degree_batches)}).every(([color, count]) => "
+          "window.fixtureColorBatches[color] === count)", "Degree colors did not return")
     assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 25
     check_wheel_zoom(.0015)
     send_keys("#graph-scroll-sensitivity", "\ue010")  # End
@@ -528,9 +552,12 @@ def exercise(app, browser, root, screenshots):
           "Edits, additions and deletions did not each gently reheat the layout")
     assert inspect("return document.querySelector('canvas') === window.fixtureCanvas;")
 
+    click("[data-graph-settings]")
+    click(groups)
     command("POST", "/refresh", {})
     check("document.body.classList.contains('pkms-graph-visible')", "Reload did not restore the graph")
     click("[data-graph-settings]")
+    check(f"document.querySelector('{groups}').checked", "Reload did not restore group coloring")
     assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 100
 
 
