@@ -1006,7 +1006,7 @@ fn test_serve_project_documents_and_citations() {
     write("build/output.md", "# Generated output");
     write(
         "README.md",
-        "# Guide\n\n[Org section](docs/section.org#find-me)\n\n[History](docs/history.md#2024)\n\n[PDF](docs/paper.pdf#page=5)\n\n[Missing](docs/missing.org)\n\n[Ignored](excluded.md)\n\n[Escape](docs/escape.pdf)\n",
+        "# Guide\n\n[Org section](docs/section.org#find-me)\n\n[History](docs/history.md#2024)\n\n[Release][release]\n\n[PDF](docs/paper.pdf#page=5)\n\n[Missing](docs/missing.org)\n\n[Ignored](excluded.md)\n\n[Escape](docs/escape.pdf)\n\n[release]: docs/history.md#stable-release\n",
     );
     write(
         "docs/section.org",
@@ -1016,7 +1016,10 @@ fn test_serve_project_documents_and_citations() {
         "docs/second.org",
         "#+title: Other publication\n\n[[id:section-id][Cross-ID]]\n",
     );
-    write("docs/history.md", "# History\n\n## 2024\n\nStart here");
+    write(
+        "docs/history.md",
+        "# History\n\n## 2024\n\nStart here\n\n## Stable `release` {#stable-release}\n",
+    );
     write("docs/paper.pdf", "%PDF-1.0\n");
     write("docs/paper.tex", "start\n\\cite{section}\n<unsafe>\n");
     write("docs/explainer.html", "<script>unsafe()</script>\n");
@@ -1068,6 +1071,9 @@ fn test_serve_project_documents_and_citations() {
         let index = http_get(host, "/?file=README.md");
         assert!(index.contains("href=\"/?file=docs%2Fsection.org#h-5\""));
         assert!(index.contains("href=\"/?file=docs%2Fhistory.md#h-3\""));
+        assert!(index.contains("href=\"/?file=docs%2Fhistory.md#h-7\""));
+        let history = http_get(host, "/?file=docs%2Fhistory.md");
+        assert!(history.contains("<h2 id=\"h-7\">Stable <code>release</code></h2>"));
         assert!(index.contains("target=docs%2Fpaper.pdf%23page%3D5#page=5"));
         assert!(index.contains("data-current-graph"));
         let section = http_get(host, "/?file=docs%2Fsection.org");

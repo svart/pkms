@@ -1,10 +1,9 @@
 use super::assets::{self, ContentType};
 use super::inline::{escape_html, percent_decode_url_path, percent_encode};
-use super::markdown_html::{heading_level, project_markdown_options};
+use super::markdown;
 use anyhow::{Context, Result, ensure};
 use ignore::WalkBuilder;
 use pkms_org::parser::{LINK_RE, parse_note, strip_org_links};
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -654,44 +653,19 @@ impl Document {
                 }
             }
             Format::Markdown => {
-                let options = project_markdown_options();
-                let mut current: Option<Section> = None;
-                let mut position = 0;
-                let mut line = 1;
-                for (event, range) in Parser::new_ext(&content, options).into_offset_iter() {
-                    match event {
-                        Event::Start(Tag::Heading { level, id, .. }) => {
-                            line += content.as_bytes()[position..range.start]
-                                .iter()
-                                .filter(|c| **c == b'\n')
-                                .count();
-                            position = range.start;
-                            current = Some(Section {
-                                title: String::new(),
-                                level: heading_level(level),
-                                line,
-                                anchor: id.map(|id| id.into_string()),
-                            });
-                        }
-                        Event::End(TagEnd::Heading(_)) => {
-                            if let Some(section) = current.take() {
-                                if section.level == 1 && title.is_none() {
-                                    title = Some(section.title.clone());
-                                }
-                                sections.push(section);
-                            }
-                        }
-                        Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
-                            declarations.insert(dest_url.trim().into());
-                        }
-                        Event::Text(text) | Event::Code(text) => {
-                            if let Some(section) = current.as_mut() {
-                                section.title.push_str(&text);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
+                let metadata = markdown::project_metadata(&content);
+                title = metadata
+                    .headings
+                    .iter()
+                    .find(|heading| heading.level == 1)
+                    .map(|heading| heading.title.clone());
+                declarations = metadata.declarations;
+                sections.extend(metadata.headings.into_iter().map(|heading| Section {
+                    title: heading.title,
+                    level: heading.level,
+                    line: heading.line_number,
+                    anchor: heading.explicit_id,
+                }));
             }
             Format::Text => {}
         }

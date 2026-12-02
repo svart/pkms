@@ -1,15 +1,7 @@
 use super::highlight::highlight_code;
 use super::inline::percent_encode;
-use pulldown_cmark::{
-    CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html,
-};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct MarkdownHeading {
-    pub(super) level: usize,
-    pub(super) line_number: usize,
-    pub(super) title: String,
-}
+use super::markdown::{self, MarkdownHeading, Mode};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, Tag, TagEnd, html};
 
 pub(super) struct RenderedMarkdown {
     pub(super) body: String,
@@ -17,7 +9,7 @@ pub(super) struct RenderedMarkdown {
 }
 
 pub(super) fn render_markdown(content: &str, request_path: &str) -> RenderedMarkdown {
-    render_markdown_with_options(content, markdown_options(), &|destination| {
+    render(content, Mode::Standalone, &|destination| {
         safe_destination(CowStr::from(destination), request_path).into_string()
     })
 }
@@ -26,42 +18,21 @@ pub(super) fn render_markdown_with_links(
     content: &str,
     destination: &impl Fn(&str) -> String,
 ) -> RenderedMarkdown {
-    render_markdown_with_options(content, project_markdown_options(), destination)
+    render(content, Mode::Project, destination)
 }
 
-fn render_markdown_with_options(
-    content: &str,
-    options: Options,
-    destination: &impl Fn(&str) -> String,
-) -> RenderedMarkdown {
-    let mut headings = Vec::new();
-    let mut current_heading: Option<MarkdownHeading> = None;
+fn render(content: &str, mode: Mode, destination: &impl Fn(&str) -> String) -> RenderedMarkdown {
     let mut events = Vec::new();
-    let mut last_heading_offset = 0;
-    let mut heading_line_number = 1;
     let mut fenced_language = None;
 
-    for (event, range) in Parser::new_ext(content, options).into_offset_iter() {
+    let headings = markdown::scan(content, mode, |event, heading_line| {
         let event = match event {
-            Event::Start(Tag::Heading { level, .. }) => {
-                heading_line_number += content.as_bytes()
-                    [last_heading_offset..range.start.min(content.len())]
-                    .iter()
-                    .filter(|byte| **byte == b'\n')
-                    .count();
-                last_heading_offset = range.start;
-                current_heading = Some(MarkdownHeading {
-                    level: heading_level(level),
-                    line_number: heading_line_number,
-                    title: String::new(),
-                });
-                Event::Start(Tag::Heading {
-                    level,
-                    id: Some(CowStr::from(format!("h-{heading_line_number}"))),
-                    classes: Vec::new(),
-                    attrs: Vec::new(),
-                })
-            }
+            Event::Start(Tag::Heading { level, .. }) => Event::Start(Tag::Heading {
+                level,
+                id: Some(CowStr::from(format!("h-{heading_line}"))),
+                classes: Vec::new(),
+                attrs: Vec::new(),
+            }),
             Event::Start(Tag::CodeBlock(kind)) => {
                 fenced_language = match &kind {
                     CodeBlockKind::Fenced(info) => info
@@ -95,12 +66,6 @@ fn render_markdown_with_options(
                 title,
                 id,
             }),
-            Event::End(TagEnd::Heading(level)) => {
-                if let Some(heading) = current_heading.take() {
-                    headings.push(heading);
-                }
-                Event::End(TagEnd::Heading(level))
-            }
             Event::End(TagEnd::CodeBlock) => {
                 fenced_language = None;
                 Event::End(TagEnd::CodeBlock)
@@ -109,23 +74,14 @@ fn render_markdown_with_options(
                 if let Some(language) = fenced_language.as_deref() {
                     Event::Html(CowStr::from(highlight_code(language, &text)))
                 } else {
-                    if let Some(heading) = current_heading.as_mut() {
-                        heading.title.push_str(&text);
-                    }
                     Event::Text(text)
                 }
-            }
-            Event::Code(code) => {
-                if let Some(heading) = current_heading.as_mut() {
-                    heading.title.push_str(&code);
-                }
-                Event::Code(code)
             }
             Event::Html(raw) | Event::InlineHtml(raw) => Event::Text(raw),
             event => event,
         };
         events.push(event);
-    }
+    });
 
     let mut body = String::new();
     html::push_html(&mut body, events.into_iter());
@@ -152,25 +108,7 @@ fn safe_destination<'a>(destination: CowStr<'a>, request_path: &str) -> CowStr<'
 }
 
 pub(super) fn declares_local_asset(content: &str, target: &str) -> bool {
-    Parser::new_ext(content, markdown_options()).any(|event| match event {
-        Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
-            dest_url.trim() == target && is_local_asset_destination(dest_url.trim())
-        }
-        _ => false,
-    })
-}
-
-pub(super) fn project_markdown_options() -> Options {
-    markdown_options() | Options::ENABLE_HEADING_ATTRIBUTES
-}
-
-fn markdown_options() -> Options {
-    let mut options = Options::empty();
-    options.insert(Options::ENABLE_FOOTNOTES);
-    options.insert(Options::ENABLE_STRIKETHROUGH);
-    options.insert(Options::ENABLE_TABLES);
-    options.insert(Options::ENABLE_TASKLISTS);
-    options
+    is_local_asset_destination(target) && markdown::declares_standalone_target(content, target)
 }
 
 fn is_local_asset_destination(destination: &str) -> bool {
@@ -179,17 +117,6 @@ fn is_local_asset_destination(destination: &str) -> bool {
 
 fn is_document_destination(destination: &str) -> bool {
     destination.starts_with('#') || destination.starts_with('?') || destination.starts_with("//")
-}
-
-pub(super) fn heading_level(level: HeadingLevel) -> usize {
-    match level {
-        HeadingLevel::H1 => 1,
-        HeadingLevel::H2 => 2,
-        HeadingLevel::H3 => 3,
-        HeadingLevel::H4 => 4,
-        HeadingLevel::H5 => 5,
-        HeadingLevel::H6 => 6,
-    }
 }
 
 #[cfg(test)]
@@ -215,11 +142,13 @@ mod tests {
                     level: 1,
                     line_number: 1,
                     title: "Title".to_string(),
+                    explicit_id: None,
                 },
                 MarkdownHeading {
                     level: 2,
                     line_number: 3,
                     title: "Details".to_string(),
+                    explicit_id: None,
                 },
             ]
         );

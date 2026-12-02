@@ -1,5 +1,6 @@
 use super::inline::{escape_html, percent_encode, render_formatted_text};
-use super::markdown_html::{MarkdownHeading, render_markdown, render_markdown_with_links};
+use super::markdown::MarkdownHeading;
+use super::markdown_html::{render_markdown, render_markdown_with_links};
 use super::org_html::{
     heading_title_with_visible_prefixes, is_configured_todo_state, render_org_body,
     render_project_org_body,

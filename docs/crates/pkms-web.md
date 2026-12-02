@@ -42,7 +42,8 @@ existing rendering facade.
 | `serve/palette.js`, `serve/graph.js` | Launcher and lazy graph interactions, including tab-local layout restoration. |
 | `serve/vendor/d3-force.js` | Offline 2D force simulation. Its version and dependency notices are in `serve/vendor/D3-LICENSES.txt`. |
 | `serve/page.rs` | Page shell, panels, backlinks, preview hooks, and note layout. |
-| `serve/markdown_html.rs` | Markdown parsing, safe HTML events, and heading anchors. |
+| `serve/markdown.rs` | Shared Markdown parser options, heading metadata, and declared link and image targets. |
+| `serve/markdown_html.rs` | Markdown HTML rendering, link rewriting, and reader anchors. |
 | `serve/org_html.rs` | Org-to-HTML rendering entry point. |
 | `serve/org_html/blocks.rs` | Block-level org rendering. |
 | `serve/org_html/lists.rs` | List rendering. |
