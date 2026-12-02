@@ -19,7 +19,8 @@ lives here under `docs/`.
   repair, and pipelines.
 - [TODO and Agenda](todo-agenda.md): local task list, agenda, filters, columns,
   IDs, and mutations.
-- [Web Viewer](web.md): how to build and run `pkms serve`.
+- [Web Viewer](web.md): how to build and run `pkms serve` for notes or
+  [project documentation](web.md#browse-a-project).
 - [RAG Retrieval](rag.md): how to build, index, retrieve, and serve local
   retrieval over notes.
 - [Maintenance Workflows](workflows.md): repeatable note maintenance and task
@@ -60,6 +61,7 @@ lives here under `docs/`.
 | Work with tasks | [TODO and Agenda](todo-agenda.md) | [Task System Design](task-system.md) for implementation |
 | Run local retrieval | [RAG Retrieval](rag.md) | [pkms-rag crate](crates/pkms-rag.md) |
 | Run the web viewer | [Web Viewer](web.md) | [pkms-web crate](crates/pkms-web.md) |
+| Browse project documentation | [Browse a project](web.md#browse-a-project) | [Add a project relation index](web.md#add-a-project-relation-index) |
 | Change command behavior | [Development](development.md) | [pkms crate](crates/pkms.md) and the domain crate |
 | Change parsing or graph logic | [pkms-org crate](crates/pkms-org.md) | [Notes Database Format](database-format.md) |
 | Change database checks | [pkms-db crate](crates/pkms-db.md) | [Note Database Commands](note-database-commands.md) |

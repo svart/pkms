@@ -24,7 +24,7 @@ impl FileScanResult {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Corpus {
     results: Vec<FileScanResult>,
 }

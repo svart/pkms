@@ -1,5 +1,6 @@
 use super::assets;
 use super::page::heading_anchor;
+use super::project::Document;
 use crate::WebConfig;
 use pkms_org::graph::{Graph, Node, resolve_file_link_path_with_home};
 use pkms_org::parser::LINK_RE;
@@ -56,6 +57,7 @@ pub(super) fn render_inline(
     node: &Node,
     attachment_owner_uuid: &str,
     text: &str,
+    document: Option<&Document>,
 ) -> String {
     let mut html = String::new();
     let mut last = 0;
@@ -68,18 +70,41 @@ pub(super) fn render_inline(
         ));
         let target = cap.get(1).map_or("", |m| m.as_str());
         let desc = cap.get(2).map(|m| m.as_str()).filter(|s| !s.is_empty());
-        html.push_str(&render_link(
-            graph,
-            config,
-            node,
-            attachment_owner_uuid,
-            target,
-            desc,
-        ));
+        let link = document.map_or_else(
+            || render_link(graph, config, node, attachment_owner_uuid, target, desc),
+            |doc| render_project_link(doc, target, desc),
+        );
+        html.push_str(&link);
         last = m.end();
     }
     html.push_str(&render_formatted_text_with_plain_links(&text[last..]));
     html
+}
+
+fn render_project_link(document: &Document, target: &str, desc: Option<&str>) -> String {
+    let label = desc.unwrap_or(target);
+    if let Some((href, image)) = document.link_href(target) {
+        return if image {
+            render_image_figure(&escape_html(&href), label)
+        } else {
+            format!(
+                "<a href=\"{}\">{}</a>",
+                escape_html(&href),
+                render_formatted_text(label)
+            )
+        };
+    }
+    if target.starts_with("http://")
+        || target.starts_with("https://")
+        || target.starts_with("mailto:")
+    {
+        return format!(
+            "<a href=\"{}\" rel=\"noreferrer\">{}</a>",
+            escape_html(target),
+            render_formatted_text(label)
+        );
+    }
+    render_formatted_text(label)
 }
 
 fn render_link(
@@ -552,6 +577,26 @@ pub(crate) fn percent_decode(text: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&decoded).to_string()
+}
+
+pub(super) fn percent_decode_url_path(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[index + 1..index + 3])
+            && let Ok(byte) = u8::from_str_radix(hex, 16)
+        {
+            decoded.push(byte);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 #[cfg(test)]

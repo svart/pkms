@@ -17,8 +17,23 @@ pub(super) struct RenderedMarkdown {
 }
 
 pub(super) fn render_markdown(content: &str, request_path: &str) -> RenderedMarkdown {
-    let options = markdown_options();
+    render_markdown_with_options(content, markdown_options(), &|destination| {
+        safe_destination(CowStr::from(destination), request_path).into_string()
+    })
+}
 
+pub(super) fn render_markdown_with_links(
+    content: &str,
+    destination: &impl Fn(&str) -> String,
+) -> RenderedMarkdown {
+    render_markdown_with_options(content, project_markdown_options(), destination)
+}
+
+fn render_markdown_with_options(
+    content: &str,
+    options: Options,
+    destination: &impl Fn(&str) -> String,
+) -> RenderedMarkdown {
     let mut headings = Vec::new();
     let mut current_heading: Option<MarkdownHeading> = None;
     let mut events = Vec::new();
@@ -28,12 +43,7 @@ pub(super) fn render_markdown(content: &str, request_path: &str) -> RenderedMark
 
     for (event, range) in Parser::new_ext(content, options).into_offset_iter() {
         let event = match event {
-            Event::Start(Tag::Heading {
-                level,
-                classes,
-                attrs,
-                ..
-            }) => {
+            Event::Start(Tag::Heading { level, .. }) => {
                 heading_line_number += content.as_bytes()
                     [last_heading_offset..range.start.min(content.len())]
                     .iter()
@@ -48,8 +58,8 @@ pub(super) fn render_markdown(content: &str, request_path: &str) -> RenderedMark
                 Event::Start(Tag::Heading {
                     level,
                     id: Some(CowStr::from(format!("h-{heading_line_number}"))),
-                    classes,
-                    attrs,
+                    classes: Vec::new(),
+                    attrs: Vec::new(),
                 })
             }
             Event::Start(Tag::CodeBlock(kind)) => {
@@ -70,7 +80,7 @@ pub(super) fn render_markdown(content: &str, request_path: &str) -> RenderedMark
                 id,
             }) => Event::Start(Tag::Link {
                 link_type,
-                dest_url: safe_destination(dest_url, request_path),
+                dest_url: CowStr::from(destination(&dest_url)),
                 title,
                 id,
             }),
@@ -81,7 +91,7 @@ pub(super) fn render_markdown(content: &str, request_path: &str) -> RenderedMark
                 id,
             }) => Event::Start(Tag::Image {
                 link_type,
-                dest_url: safe_destination(dest_url, request_path),
+                dest_url: CowStr::from(destination(&dest_url)),
                 title,
                 id,
             }),
@@ -150,6 +160,10 @@ pub(super) fn declares_local_asset(content: &str, target: &str) -> bool {
     })
 }
 
+pub(super) fn project_markdown_options() -> Options {
+    markdown_options() | Options::ENABLE_HEADING_ATTRIBUTES
+}
+
 fn markdown_options() -> Options {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_FOOTNOTES);
@@ -167,7 +181,7 @@ fn is_document_destination(destination: &str) -> bool {
     destination.starts_with('#') || destination.starts_with('?') || destination.starts_with("//")
 }
 
-fn heading_level(level: HeadingLevel) -> usize {
+pub(super) fn heading_level(level: HeadingLevel) -> usize {
     match level {
         HeadingLevel::H1 => 1,
         HeadingLevel::H2 => 2,

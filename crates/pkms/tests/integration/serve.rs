@@ -989,3 +989,194 @@ fn test_serve_workspace_search_graph_and_refresh() {
         std::panic::resume_unwind(error);
     }
 }
+
+#[test]
+fn test_serve_project_documents_and_citations() {
+    let _server_guard = lock_server_test();
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = |path, text| std::fs::write(root.join(path), text).unwrap();
+    for dir in ["docs", ".hidden", "build"] {
+        std::fs::create_dir(root.join(dir)).unwrap();
+    }
+    write(".gitignore", "excluded.md\n");
+    write("excluded.md", "# Excluded");
+    write(".hidden/hidden.md", "# Hidden");
+    write("build/output.md", "# Generated output");
+    write(
+        "README.md",
+        "# Guide\n\n[Org section](docs/section.org#find-me)\n\n[History](docs/history.md#2024)\n\n[PDF](docs/paper.pdf#page=5)\n\n[Missing](docs/missing.org)\n\n[Ignored](excluded.md)\n\n[Escape](docs/escape.pdf)\n",
+    );
+    write(
+        "docs/section.org",
+        "#+title: Nested project section\n\n:KEY: lookup\n\n* Find me\n:PROPERTIES:\n:CUSTOM_ID: find-me\n:ID: section-id\n:END:\n\n[[file:../README.md#guide][Back]]\n[[file:paper.pdf::7][Page seven]]\n[[file:second.org::/\\^No matches/][Missing regex]]\n[[file:section.org::3][Preamble line]]\n[[file:section.org::/^:KEY: lookup$/][Exact property]]\n",
+    );
+    write(
+        "docs/second.org",
+        "#+title: Other publication\n\n[[id:section-id][Cross-ID]]\n",
+    );
+    write("docs/history.md", "# History\n\n## 2024\n\nStart here");
+    write("docs/paper.pdf", "%PDF-1.0\n");
+    write("docs/paper.tex", "start\n\\cite{section}\n<unsafe>\n");
+    write("docs/explainer.html", "<script>unsafe()</script>\n");
+    std::fs::write(outside.path().join("escape.pdf"), "%PDF outside").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            outside.path().join("escape.pdf"),
+            root.join("docs/escape.pdf"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("docs/section.org", root.join("ALIAS.org")).unwrap();
+        std::os::unix::fs::symlink("docs", root.join("alias-dir")).unwrap();
+    }
+    write(
+        ".pkms-graph.json",
+        r#"{
+            "version": 1,
+            "documents": [
+                {"path":"docs/paper.tex","title":"Manuscript"},
+                {"path":"docs/explainer.html","title":"Explainer source"},
+                {"path":"docs/second.org","bibliography_only":true}
+            ],
+            "edges": [
+                {"kind":"citation","source":"docs/paper.tex","target":"docs/section.org",
+                 "evidence":{"path":"docs/paper.tex","line":2,"text":"<citation occurrence>"}},
+                {"kind":"bibliography","source":"README.md","target":"docs/section.org"},
+                {"kind":"bibliography","source":"docs/section.org","target":"docs/second.org",
+                 "evidence":{"path":"docs/section.org","line":3,"text":"Bibliography item"}}
+            ]
+        }"#,
+    );
+    let mut child = Command::new(pkms_binary())
+        .current_dir(root)
+        .args(["serve", "--path", ".", "./README.md", "--port", "0"])
+        .env_remove("PKMS_DB_ROOT")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut startup = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut startup)
+        .unwrap();
+
+    let result = std::panic::catch_unwind(|| {
+        let address = startup.trim().strip_prefix("Serving http://").unwrap();
+        let (host, path) = address.split_once('/').unwrap();
+        assert_eq!(path, "?file=README.md");
+        let index = http_get(host, "/?file=README.md");
+        assert!(index.contains("href=\"/?file=docs%2Fsection.org#h-5\""));
+        assert!(index.contains("href=\"/?file=docs%2Fhistory.md#h-3\""));
+        assert!(index.contains("target=docs%2Fpaper.pdf%23page%3D5#page=5"));
+        assert!(index.contains("data-current-graph"));
+        let section = http_get(host, "/?file=docs%2Fsection.org");
+        assert!(section.contains("<summary>Backlinks</summary>"));
+        assert!(section.contains("href=\"/?file=README.md#h-1\""));
+        assert!(section.contains("href=\"/?file=docs%2Fpaper.tex#h-2\""));
+        assert!(section.contains("target=file%3Apaper.pdf%3A%3A7#page=7"));
+        assert!(section.contains("href=\"/?file=docs%2Fsection.org#h-3\""));
+        assert!(section.contains("id=\"h-3\" class=\"project-line-anchor\""));
+        assert!(section.contains("&lt;citation occurrence&gt;"));
+        assert!(section.contains("Bibliography item"));
+        let publication = http_get(host, "/?file=docs%2Fsecond.org");
+        assert!(publication.contains("href=\"/?file=docs%2Fsection.org#h-5\""));
+        let manuscript = http_get(host, "/?file=docs%2Fpaper.tex");
+        assert!(manuscript.contains("<span id=\"h-2\">\\cite{section}</span>"));
+        assert!(manuscript.contains("&lt;unsafe&gt;"));
+        let explainer = http_get(host, "/?file=docs%2Fexplainer.html");
+        assert!(explainer.contains("&lt;script&gt;unsafe()&lt;/script&gt;"));
+        #[cfg(unix)]
+        {
+            assert!(http_get(host, "/?file=ALIAS.org").contains("Nested project section"));
+            assert!(
+                http_get(host, "/?file=alias-dir%2Fsection.org").contains("Nested project section")
+            );
+        }
+
+        let pdf = http_get(
+            host,
+            "/project-asset?file=docs%2Fsection.org&target=file%3Apaper.pdf%3A%3A7",
+        );
+        assert!(pdf.contains("Content-Type: application/pdf"));
+        for path in [
+            "/?file=excluded.md",
+            "/?file=.hidden%2Fhidden.md",
+            "/?file=..%2Foutside.md",
+            "/project-asset?file=README.md&target=docs%2Fescape.pdf",
+            "/project-asset?file=README.md&target=.pkms-graph.json",
+            "/markdown-asset?file=README.md&target=docs%2Fpaper.pdf%23page%3D5",
+        ] {
+            assert!(http_get(host, path).contains("404 Not Found"), "{path}");
+        }
+        let diagnostics = http_get(host, "/workspace/project-diagnostics");
+        assert!(diagnostics.contains("docs/missing.org"));
+        assert!(diagnostics.contains("target is hidden or ignored"));
+        assert!(!diagnostics.contains("lookup"));
+        let graph = http_get(host, "/workspace/graph-data");
+        assert!(graph.contains("\"id\":\"docs/section.org\""));
+        assert!(graph.contains("\"bibliography_only\":true"));
+        assert!(graph.contains("\"kind\":\"citation\""));
+        assert!(graph.contains("\"kind\":\"bibliography\""));
+        let graph: serde_json::Value =
+            serde_json::from_str(graph.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let nodes = graph["nodes"].as_array().unwrap();
+        let index = |id| nodes.iter().position(|node| node["id"] == id).unwrap();
+        let kinds = graph["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|edge| {
+                edge["source"] == index("README.md") && edge["target"] == index("docs/section.org")
+            })
+            .map(|edge| edge["kind"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(kinds, ["link", "bibliography"]);
+        let graph = graph.to_string();
+        assert!(!graph.contains("excluded.md"));
+        assert!(!graph.contains("build/output.md"));
+        let search = http_get(host, "/workspace/search?q=find%20me&scope=Heading");
+        assert!(search.contains("file=docs%2Fsection.org&line=5&generation="));
+        let context = http_get(host, "/workspace/context?file=docs%2Fsection.org&line=5");
+        assert!(context.contains("Page seven"));
+
+        write(
+            "new.md",
+            "# Added in this generation\n\n[Section](docs/section.org#find-me)\n",
+        );
+        let emitted = (0..30).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            http_get(host, "/workspace/graph-data").contains("Added in this generation")
+        });
+        assert!(emitted, "Project watcher did not publish the new document");
+        let updated = http_get(host, "/?file=docs%2Fsection.org");
+        assert!(updated.contains("href=\"/?file=new.md\""));
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    result.unwrap();
+}
+
+#[test]
+fn test_serve_project_rejects_db_and_non_loopback_bind() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    for (args, message) in [
+        (
+            vec!["--db", root, "serve", "--path", root],
+            "--path cannot be used with --db",
+        ),
+        (
+            vec!["serve", "--path", root, "--db", root],
+            "--path cannot be used with --db",
+        ),
+        (
+            vec!["serve", "--path", root, "--host", "0.0.0.0", "--port", "0"],
+            "Project viewing requires a loopback bind",
+        ),
+    ] {
+        let result = Command::new(pkms_binary()).args(args).output().unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(message));
+    }
+}

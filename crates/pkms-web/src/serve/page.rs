@@ -1,8 +1,10 @@
 use super::inline::{escape_html, percent_encode, render_formatted_text};
-use super::markdown_html::{MarkdownHeading, render_markdown};
+use super::markdown_html::{MarkdownHeading, render_markdown, render_markdown_with_links};
 use super::org_html::{
     heading_title_with_visible_prefixes, is_configured_todo_state, render_org_body,
+    render_project_org_body,
 };
+use super::project::{Document, Format, Project};
 use super::{page_css, page_js};
 use crate::WebConfig;
 use pkms_org::domain::NoteId;
@@ -45,6 +47,7 @@ pub(crate) fn render_markdown_html(path: &Path, request_path: &str, content: &st
         eyebrow: "pkms markdown",
         request_path,
         contents: &contents,
+        additional_panels: "",
         heading: &fallback_heading,
         body_class: "markdown-body",
         body: &rendered.body,
@@ -68,10 +71,136 @@ pub(crate) fn render_standalone_org_html(
         eyebrow: "pkms org file",
         request_path,
         contents: &contents,
+        additional_panels: "",
         heading: &heading,
         body_class: "org-file-body",
         body: &body,
     })
+}
+
+pub(super) fn render_project_html(
+    graph: &Graph,
+    config: &WebConfig,
+    project: &Project,
+    document: &Document,
+) -> String {
+    let (body, contents, has_heading, body_class) = match document.format {
+        Format::Org => (
+            project_org_body(graph, config, document, &document.content),
+            render_contents_panel(config, &document.content),
+            false,
+            "org-file-body",
+        ),
+        Format::Markdown => {
+            let rendered = render_markdown_with_links(&document.content, &|target| {
+                project_markdown_destination(document, target)
+            });
+            let contents = render_markdown_contents_panel(&rendered.headings);
+            let has_heading = rendered
+                .headings
+                .iter()
+                .find(|heading| heading.level == 1)
+                .is_some_and(|heading| heading.title == document.title);
+            (rendered.body, contents, has_heading, "markdown-body")
+        }
+        Format::Text => {
+            let mut body = String::from("<pre class=\"project-source\"><code>");
+            for (index, line) in document.content.lines().enumerate() {
+                let number = index + 1;
+                let _ = writeln!(body, "<span id=\"h-{number}\">{}</span>", escape_html(line));
+            }
+            body.push_str("</code></pre>");
+            (body, String::new(), false, "project-text-body")
+        }
+    };
+    let heading = if has_heading {
+        String::new()
+    } else {
+        format!("<h1>{}</h1>", escape_html(&document.title))
+    };
+    render_standalone_html(StandalonePage {
+        title: &document.title,
+        eyebrow: &document.id,
+        request_path: &document.id,
+        contents: &contents,
+        additional_panels: &project.context_panel(document),
+        heading: &heading,
+        body_class,
+        body: &body,
+    })
+}
+
+pub(super) fn render_project_context(
+    graph: &Graph,
+    config: &WebConfig,
+    document: &Document,
+    line: Option<usize>,
+) -> Option<String> {
+    let content = if let Some(line) = line {
+        let start = line.checked_sub(1)?;
+        let end = if document.format == Format::Text {
+            line.saturating_add(3)
+        } else {
+            let section = document
+                .sections
+                .iter()
+                .find(|section| section.line == line)?;
+            document
+                .sections
+                .iter()
+                .find(|next| next.line > line && next.level <= section.level)
+                .map_or(usize::MAX, |next| next.line - 1)
+        };
+        std::borrow::Cow::Owned(
+            document
+                .content
+                .lines()
+                .skip(start)
+                .take(end - start)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    } else {
+        std::borrow::Cow::Borrowed(document.content.as_str())
+    };
+    Some(match document.format {
+        Format::Org => project_org_body(graph, config, document, &content),
+        Format::Markdown => {
+            render_markdown_with_links(&content, &|target| {
+                project_markdown_destination(document, target)
+            })
+            .body
+        }
+        Format::Text => format!("<pre><code>{}</code></pre>", escape_html(&content)),
+    })
+}
+
+fn project_org_body(
+    graph: &Graph,
+    config: &WebConfig,
+    document: &Document,
+    content: &str,
+) -> String {
+    let node = standalone_org_node(&document.path, &document.content);
+    render_project_org_body(graph, config, &node, document, content)
+}
+
+fn project_markdown_destination(document: &Document, target: &str) -> String {
+    let target = target.trim();
+    if let Some((href, _)) = document.link_href(target) {
+        return href;
+    }
+    if target.starts_with("//")
+        || target.split_once(':').is_some_and(|(scheme, _)| {
+            matches!(
+                scheme.to_ascii_lowercase().as_str(),
+                "http" | "https" | "mailto"
+            )
+        })
+    {
+        return target.to_owned();
+    }
+    "#".into()
 }
 
 pub(super) fn standalone_org_node(path: &Path, content: &str) -> Node {
@@ -104,6 +233,7 @@ struct StandalonePage<'a> {
     eyebrow: &'a str,
     request_path: &'a str,
     contents: &'a str,
+    additional_panels: &'a str,
     heading: &'a str,
     body_class: &'a str,
     body: &'a str,
@@ -115,6 +245,7 @@ fn render_standalone_html(page: StandalonePage<'_>) -> String {
         eyebrow,
         request_path,
         contents,
+        additional_panels,
         heading,
         body_class,
         body,
@@ -133,6 +264,7 @@ fn render_standalone_html(page: StandalonePage<'_>) -> String {
 <body>
 <div class="note-panels">
 {contents}
+{additional_panels}
 </div>
 <main>
 <header class="note-header">

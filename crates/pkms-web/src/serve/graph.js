@@ -1,6 +1,21 @@
 const SETTINGS_KEY = "pkms-graph-settings";
 const DARK_DEGREES = ["#bf616a", "#65737e", "#ecbe7b", "#a3be8c", "#46d9ff", "#8fa1b3", "#c678dd", "#b48ead", "#d08770"];
 const LIGHT_DEGREES = ["#9b4552", "#66737f", "#946509", "#567541", "#16718b", "#476a84", "#9f4db6", "#7e5489", "#a95338"];
+const LEGACY_LINK_COLORS = new Map([
+  ["gray", ["#687583", "#a4aebb"]],
+  ["blue", ["#285ea8", "#82b5ff"]],
+  ["teal", ["#087a76", "#60cfbf"]],
+  ["green", ["#4d752f", "#a7ca83"]],
+  ["orange", ["#a8561b", "#efac74"]],
+  ["pink", ["#a33f69", "#f19dc1"]],
+  ["violet", ["#7944a6", "#bfa0eb"]],
+]);
+const LINK_DEFAULTS = {
+  ordinary: ["#8a95a3", "#4f5b66"],
+  citation: ["#146b85", "#72c7dd"],
+  bibliography: ["#966224", "#dfad72"],
+};
+const LINK_COLOR_KEYS = { ordinary: "ordinaryColor", citation: "indexColor", bibliography: "bibliographyColor" };
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const labelSegments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
 
@@ -24,15 +39,30 @@ function settings() {
   } catch { return {}; }
 }
 
+function parseRgb(value) {
+  const text = value.trim();
+  if (/^#?[\da-f]{6}$/i.test(text)) return "#" + text.replace(/^#/, "").toLowerCase();
+  const rgb = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/.exec(text.replace(/^rgb\(\s*(.*?)\s*\)$/i, "$1"));
+  if (!rgb) return null;
+  const channels = rgb.slice(1).map(Number);
+  return channels.every((value) => value <= 255)
+    ? "#" + channels.map((value) => value.toString(16).padStart(2, "0")).join("") : null;
+}
+
 function project(data, preferences, previous) {
+  const useIndex = preferences.indexLinks !== false;
+  const showBibliography = useIndex && preferences.bibliography;
   const nodes = [];
   const byId = new Map();
   const original = new Int32Array(data.nodes.length).fill(-1);
   for (const [index, node] of data.nodes.entries()) {
-    if ((node.daily && !preferences.dailies) || (node.parent && preferences.notesOnly)) continue;
+    if ((node.daily && !preferences.dailies) || (node.parent && preferences.notesOnly)
+        || (!useIndex && node.index_only)
+        || (useIndex && node.bibliography_only && !showBibliography)) continue;
     original[index] = nodes.length;
     byId.set(node.id, nodes.length);
-    nodes.push(node);
+    nodes.push(!useIndex && node.unindexed_title !== undefined
+      ? { ...node, title: node.unindexed_title } : node);
   }
   if (preferences.notesOnly) {
     for (const [index, node] of data.nodes.entries()) {
@@ -41,12 +71,30 @@ function project(data, preferences, previous) {
   }
 
   const pairs = [];
+  const links = { ordinary: [], containment: [], citation: [], bibliography: [] };
   const seen = new Set();
+  const visibleEdges = data.edges.filter((edge) => edge.kind === "citation" ? useIndex
+    : edge.kind !== "bibliography" || showBibliography);
+  const typedPairs = new Set(visibleEdges
+    .filter((edge) => edge.kind === "citation" || edge.kind === "bibliography")
+    .map((edge) => edge.source * data.nodes.length + edge.target));
   const degree = new Uint32Array(nodes.length);
-  for (const edge of data.edges) {
+  const ordinaryPairs = new Set();
+  for (const edge of visibleEdges) {
     const a = original[edge.source], b = original[edge.target];
     if (a < 0 || b < 0 || (a === b && (edge.containment || edge.source !== edge.target))) continue;
     const pair = Math.min(a, b) * nodes.length + Math.max(a, b);
+    if (edge.kind === "citation" || edge.kind === "bibliography") {
+      links[edge.kind].push(a, b);
+    } else if (edge.containment) {
+      links.containment.push(a, b);
+    } else if (!typedPairs.has(edge.source * data.nodes.length + edge.target)) {
+      const direction = a * nodes.length + b;
+      if (!ordinaryPairs.has(direction)) {
+        ordinaryPairs.add(direction);
+        links.ordinary.push(a, b);
+      }
+    }
     if (seen.has(pair)) continue;
     seen.add(pair);
     pairs.push(a, b);
@@ -77,7 +125,7 @@ function project(data, preferences, previous) {
     coordinates[node * 2 + 1] = coordinates[neighbor * 2 + 1] + 45 * Math.sin(angle);
     added.delete(node);
   }
-  return { nodes, byId, degree, coordinates, endpoints: Int32Array.from(pairs) };
+  return { nodes, byId, degree, coordinates, endpoints: Int32Array.from(pairs), links };
 }
 
 function detectGroups(nodeCount, endpoints) {
@@ -155,6 +203,14 @@ export function mountGraph(root) {
     (input) => [input, input.closest("fieldset").dataset.settingsGroup]));
   const notesOnly = panel.querySelector('[value="notes"]');
   const dailies = panel.querySelector('[name="graph-dailies"]');
+  const bibliography = panel.querySelector('[name="graph-bibliography"]');
+  const indexLinks = panel.querySelector('[name="graph-index"]');
+  const arrows = panel.querySelector('[name="graph-arrows"]');
+  const swatches = Array.from(panel.querySelectorAll("[data-link-color]"));
+  const colorDialog = panel.querySelector(".graph-color-dialog");
+  const colorPicker = colorDialog.querySelector("#graph-color-picker");
+  const colorCode = colorDialog.querySelector("#graph-color-code");
+  let editedKind, draftDefault;
   const groupColoring = panel.querySelector('[name="graph-coloring"][value="groups"]');
   const physics = {};
   const labelSettings = {};
@@ -174,11 +230,48 @@ export function mountGraph(root) {
   let layoutRevision = 0;
 
   const sizeObserver = new ResizeObserver(resize);
-  const themeObserver = new MutationObserver(schedule);
+  const themeObserver = new MutationObserver(() => {
+    updateLinkControls();
+    schedule();
+  });
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   panel.querySelector('[value="all"]').checked = !preferences.notesOnly;
   notesOnly.checked = Boolean(preferences.notesOnly);
   dailies.checked = Boolean(preferences.dailies);
+  // Start each workspace with the citation layer focused on direct links.
+  preferences.bibliography = false;
+  indexLinks.checked = preferences.indexLinks !== false;
+  arrows.checked = preferences.arrows !== false;
+  preferences.bibliographyColor ??= LEGACY_LINK_COLORS.has(preferences.indexColor) ? preferences.indexColor : "auto";
+  updateLinkControls();
+  for (const swatch of swatches) {
+    swatch.addEventListener("click", () => {
+      editedKind = swatch.dataset.linkColor;
+      colorDialog.querySelector("h2").textContent = swatch.getAttribute("aria-label");
+      setColorDraft(linkColor(editedKind, darkTheme()), !customLinkColor(editedKind, darkTheme()));
+      colorDialog.showModal();
+      colorCode.select();
+    });
+  }
+  colorPicker.addEventListener("input", () => setColorDraft(colorPicker.value, false));
+  colorCode.addEventListener("input", () => {
+    draftDefault = false;
+    const color = parseRgb(colorCode.value);
+    colorCode.setCustomValidity(color ? "" : "Enter #RRGGBB or three RGB values from 0 to 255.");
+    if (color) colorPicker.value = color;
+  });
+  colorDialog.querySelector("[data-color-default]").addEventListener("click", () => {
+    setColorDraft(LINK_DEFAULTS[editedKind][Number(darkTheme())], true);
+  });
+  colorDialog.querySelector("[data-color-cancel]").addEventListener("click", () => colorDialog.close());
+  colorDialog.querySelector("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    preferences[LINK_COLOR_KEYS[editedKind]] = draftDefault ? "auto" : colorPicker.value;
+    savePreferences();
+    updateLinkControls();
+    schedule();
+    colorDialog.close();
+  });
   panel.querySelector('[name="graph-coloring"][value="degree"]').checked = preferences.coloring !== "groups";
   groupColoring.checked = preferences.coloring === "groups";
   panel.addEventListener("input", ({ target }) => {
@@ -199,8 +292,18 @@ export function mountGraph(root) {
       schedule();
       return;
     }
+    if (target === arrows) {
+      preferences.arrows = arrows.checked;
+      savePreferences();
+      schedule();
+      return;
+    }
+    if (![notesOnly, dailies, bibliography, indexLinks].includes(target) && target.name !== "graph-nodes") return;
     preferences.notesOnly = notesOnly.checked;
     preferences.dailies = dailies.checked;
+    preferences.bibliography = bibliography.checked;
+    preferences.indexLinks = indexLinks.checked;
+    updateLinkControls();
     savePreferences();
     if (data) rebuild();
   });
@@ -220,6 +323,33 @@ export function mountGraph(root) {
     select(neighborMode ? focus : null, true, true);
   });
   updateMode();
+
+  function darkTheme() {
+    return document.documentElement.dataset.theme === "dark";
+  }
+
+  function customLinkColor(kind, dark) {
+    const value = preferences[LINK_COLOR_KEYS[kind]];
+    return LEGACY_LINK_COLORS.get(value)?.[Number(dark)] ?? (typeof value === "string" && parseRgb(value));
+  }
+
+  function linkColor(kind, dark) {
+    return customLinkColor(kind, dark) || LINK_DEFAULTS[kind][Number(dark)];
+  }
+
+  function setColorDraft(color, useDefault) {
+    draftDefault = useDefault;
+    colorCode.value = colorPicker.value = color;
+    colorCode.setCustomValidity("");
+  }
+
+  function updateLinkControls() {
+    bibliography.disabled = !indexLinks.checked;
+    const dark = darkTheme();
+    for (const swatch of swatches) {
+      swatch.style.backgroundColor = linkColor(swatch.dataset.linkColor, dark);
+    }
+  }
 
   function readSlider(input) {
     const group = sliders.get(input);
@@ -330,6 +460,13 @@ export function mountGraph(root) {
       const next = await response.json();
       if (signal.aborted) return;
       data = next;
+      const biblioRow = bibliography.closest(".graph-link-row");
+      biblioRow.hidden = !data.nodes.some((node) => node.bibliography_only)
+        && !data.edges.some((edge) => edge.kind === "bibliography");
+      const hasIndex = !biblioRow.hidden
+        || data.nodes.some((node) => node.index_only || node.unindexed_title !== undefined)
+        || data.edges.some((edge) => edge.kind === "citation");
+      indexLinks.closest(".graph-link-row").hidden = !hasIndex;
       error.hidden = true;
       rebuild(true);
     } catch (failure) {
@@ -358,6 +495,7 @@ export function mountGraph(root) {
 
   function hide() {
     visible = false;
+    if (colorDialog.open) colorDialog.close();
     panel.hidePopover();
     hoverPoint = null;
     clearInterval(poll);
@@ -495,28 +633,46 @@ export function mountGraph(root) {
     if (grouped) scene.groups ??= detectGroups(nodes.length, endpoints);
     const hoverIndex = hoverPoint ? hit(hoverPoint.x, hoverPoint.y) : -1;
 
-    function drawLinks(emphasized) {
+    function drawLinks(pairs, emphasized, directed) {
       ctx.beginPath();
-      for (let i = 0; i < endpoints.length; i += 2) {
-        const a = endpoints[i], b = endpoints[i + 1];
+      for (let i = 0; i < pairs.length; i += 2) {
+        const a = pairs[i], b = pairs[i + 1];
         const local = Boolean(neighborhood?.has(a) && neighborhood.has(b));
         if (emphasized !== local) continue;
         const x = screenX(a), y = screenY(a), u = screenX(b), v = screenY(b);
         if ((x < 0 && u < 0) || (x > width && u > width) || (y < 0 && v < 0) || (y > height && v > height)) continue;
         ctx.moveTo(x, y);
         ctx.lineTo(u, v);
+        if (directed) {
+          const distance = Math.hypot(u - x, v - y);
+          const tipGap = radius(b) + 2;
+          if (distance <= tipGap + radius(a) + 8) continue;
+          const dx = (u - x) / distance, dy = (v - y) / distance;
+          const tipX = u - tipGap * dx, tipY = v - tipGap * dy;
+          const baseX = tipX - 7 * dx, baseY = tipY - 7 * dy;
+          ctx.moveTo(baseX + 4 * dy, baseY - 4 * dx);
+          ctx.lineTo(tipX, tipY);
+          ctx.lineTo(baseX - 4 * dy, baseY + 4 * dx);
+        }
       }
       ctx.stroke();
     }
     ctx.lineWidth = 1;
-    ctx.strokeStyle = dark ? "#4f5b66" : "#8a95a3";
-    ctx.globalAlpha = neighborhood ? .24 : .65;
-    drawLinks(false);
-    if (neighborhood) {
-      ctx.globalAlpha = .86;
-      ctx.strokeStyle = highlight;
-      drawLinks(true);
+    for (const [kind, pairs] of Object.entries(scene.links)) {
+      if (!pairs.length) continue;
+      const ordinary = kind === "ordinary" || kind === "containment";
+      const directed = arrows.checked && kind !== "containment";
+      ctx.strokeStyle = linkColor(ordinary ? "ordinary" : kind, dark);
+      ctx.globalAlpha = neighborhood ? .24 : .75;
+      ctx.setLineDash(kind === "bibliography" ? [5, 3] : []);
+      drawLinks(pairs, false, directed);
+      if (neighborhood) {
+        ctx.globalAlpha = .9;
+        if (ordinary && !customLinkColor("ordinary", dark)) ctx.strokeStyle = highlight;
+        drawLinks(pairs, true, directed);
+      }
     }
+    ctx.setLineDash([]);
 
     const batches = [];
     const localBatches = [];

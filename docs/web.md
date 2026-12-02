@@ -49,6 +49,75 @@ startup URL opens the global graph with no note selected. Use a loopback bind
 for this mode. From the graph, open a note by double-clicking a node or using
 **Search**.
 
+## Browse a project
+
+```bash
+pkms serve --path . --open
+pkms serve --path /path/to/project docs/guide.md --open
+```
+
+Project mode opens on loopback and uses the selected directory without a PKMS
+database configuration. With no starting file it opens the graph. The optional
+starting file is relative to the project root. `--path` and `--db` are mutually
+exclusive.
+
+The workspace discovers Org and Markdown recursively, including in directories
+without Git. It skips hidden entries, common build directories, and files
+excluded by local `.gitignore` or `.ignore` rules. An in-project symlink to a
+discovered document resolves as an alias of that document. Each visible file
+has one graph node and a stable root-relative address. Search matches paths,
+titles, headings, and text.
+
+Relative Markdown and Org links open in the reader with backlinks. Markdown
+heading slugs and explicit heading IDs, Org headline searches (`::*Heading`),
+custom IDs (`::#custom-id`), line targets (`::12`), and regular-expression searches
+(`::/^:KEY: example$/`) navigate to their matching section or line. Org `id:`
+links resolve declared file and heading IDs. Local files are available to the
+browser when the source document declares the link and the canonical target
+is inside the project. Local PDFs support `#page=5` and Org's `::5` syntax.
+
+The project diagnostics are available as JSON from
+`/workspace/project-diagnostics` on the printed server address. The response
+lists the source, target, and reason for each unresolved project link or
+unavailable index entry. The workspace updates as discovered files change.
+
+### Add a project relation index
+
+An optional `.pkms-graph.json` in the project root adds directed citations and
+bibliography relationships. A minimal index looks like this:
+
+```json
+{
+  "version": 1,
+  "documents": [
+    {"path": "article/manuscript.tex", "title": "Manuscript"},
+    {"path": "references/source.org", "bibliography_only": true}
+  ],
+  "edges": [
+    {
+      "source": "references/primary.org",
+      "target": "references/source.org",
+      "kind": "bibliography",
+      "evidence": {"path": "references/primary.org", "line": 12, "text": "Bibliography item 4"}
+    }
+  ]
+}
+```
+
+Paths are relative to the project root. Use `documents` to override a title,
+register an additional UTF-8 `.tex`, `.bib`, `.txt`, or `.html` source, or
+mark a bibliography-only node. Additional source formats appear as escaped
+text. Use `edges` for `citation` and `bibliography` relationships. Multiple
+records for the same pair and kind retain each occurrence in the reader and
+appear as one relationship in the graph. Evidence is optional and links
+to its source location when available.
+
+In **Graph settings → Links**, **Project index** includes the
+index in the graph. Turn it off to browse the ordinary document graph.
+**Biblio links** reveals dashed bibliography edges and
+bibliography-only nodes while the index is enabled. Indexed documents and
+recorded evidence remain available through the reader and search.
+
 ## Search and explore
 
 Press **Ctrl+Shift+Space** or select **Search** to open the launcher. Type
@@ -87,7 +156,15 @@ canvas. Use the left arrow to return to the most recently viewed note.
 **Graph settings** defaults to notes and subnotes, with daily notes hidden.
 Toggle **Show daily notes** to include notes in `daily/` or `dailies/` directory
 components. The browser remembers these choices and the theme. The graph uses
-org-roam-ui-style 2D forces and plain links.
+org-roam-ui-style 2D forces.
+
+Under **Links**, the swatches open a color dialog for ordinary links, project
+index links, or bibliography links. Use the picker or enter `#RRGGBB` or
+three RGB values separated by commas. **Default** selects the theme color.
+**Apply** saves the choice and **Cancel** discards the draft.
+**Arrows** controls direction markers on the graph. The browser remembers the
+colors, arrows, and project index switch. The bibliography layer starts hidden
+in each workspace.
 
 Under **Node coloring**, choose **Degree** to color by the number of
 connections or **Groups** to give densely connected sets of nodes a shared

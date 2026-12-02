@@ -16,6 +16,14 @@ impl App {
             format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
         };
         let runtime = RuntimeInputs::capture();
+        #[cfg(feature = "web")]
+        if let crate::cli::Command::Serve(args) = &cli.command
+            && let Some(path) = &args.path
+        {
+            anyhow::ensure!(cli.db.is_none(), "--path cannot be used with --db");
+            let config = Config::default().resolve(Some(path.clone()), runtime)?;
+            return Ok(App { config, output });
+        }
         let config_path = runtime
             .config_dir
             .as_ref()

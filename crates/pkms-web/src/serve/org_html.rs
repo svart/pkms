@@ -1,5 +1,6 @@
 use super::inline::{escape_html, render_display_math, render_inline, render_standalone_image};
 use super::page::{heading_anchor, render_heading_dates, render_heading_tags};
+use super::project::Document;
 use crate::WebConfig;
 use pkms_org::graph::{Graph, Node};
 use pkms_org::parser::{DEADLINE_RE, HEADING_RE, Heading, SCHEDULED_RE, parse_note};
@@ -29,6 +30,21 @@ pub(super) fn render_org_body(
     OrgBodyRenderer::new(graph, config, node, content).render()
 }
 
+pub(super) fn render_project_org_body(
+    graph: &Graph,
+    config: &WebConfig,
+    node: &Node,
+    document: &Document,
+    content: &str,
+) -> String {
+    let mut renderer = OrgBodyRenderer::new(graph, config, node, content);
+    renderer.context.document = Some(document);
+    if content == document.content {
+        renderer.source_anchors = Some(&document.source_anchors);
+    }
+    renderer.render()
+}
+
 struct OrgBodyRenderer<'a> {
     context: OrgRenderContext<'a>,
     lines: Vec<&'a str>,
@@ -37,6 +53,7 @@ struct OrgBodyRenderer<'a> {
     paragraph: Vec<&'a str>,
     list_stack: Vec<ListFrame>,
     pending_caption: Option<String>,
+    source_anchors: Option<&'a std::collections::BTreeSet<usize>>,
 }
 
 impl<'a> OrgBodyRenderer<'a> {
@@ -53,6 +70,7 @@ impl<'a> OrgBodyRenderer<'a> {
                 config,
                 node,
                 attachment_owner_uuid: node.uuid.to_string(),
+                document: None,
             },
             lines: content.lines().collect(),
             headings_by_line,
@@ -60,13 +78,26 @@ impl<'a> OrgBodyRenderer<'a> {
             paragraph: Vec::new(),
             list_stack: Vec::new(),
             pending_caption: None,
+            source_anchors: None,
         }
     }
 
     fn render(mut self) -> String {
         let mut i = 0;
         while i < self.lines.len() {
-            i = self.render_line(i);
+            let start = self.html.len();
+            let next = self.render_line(i);
+            if let Some(anchors) = self.source_anchors {
+                let mut markers = String::new();
+                for line in anchors.range(i + 1..=next) {
+                    let _ = write!(
+                        markers,
+                        "<span id=\"h-{line}\" class=\"project-line-anchor\"></span>"
+                    );
+                }
+                self.html.insert_str(start, &markers);
+            }
+            i = next;
         }
         self.end_flow();
         self.html
@@ -185,6 +216,9 @@ impl<'a> OrgBodyRenderer<'a> {
     }
 
     fn render_standalone_image(&mut self, trimmed: &str) -> bool {
+        if self.context.document.is_some() {
+            return false;
+        }
         let Some(caption) = self.pending_caption.take() else {
             return false;
         };
@@ -267,6 +301,7 @@ pub(super) struct OrgRenderContext<'a> {
     config: &'a WebConfig,
     node: &'a Node,
     attachment_owner_uuid: String,
+    document: Option<&'a Document>,
 }
 
 impl OrgRenderContext<'_> {
@@ -277,6 +312,7 @@ impl OrgRenderContext<'_> {
             self.node,
             &self.attachment_owner_uuid,
             text,
+            self.document,
         )
     }
 }

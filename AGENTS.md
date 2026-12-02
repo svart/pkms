@@ -78,7 +78,8 @@ or behavior has changed.
 - Keep normal commands free of implicit persistent caches, databases, daemons,
   and watch mode.
 - `pkms serve` is the foreground local HTTP viewer. It monitors Org files only
-  while it runs and keeps no persistent derived state.
+  while it runs and keeps no persistent derived state. With `--path`, it monitors
+  the discovered project documents and optional relation index.
 - `pkms rag` is the explicit derived-state exception: it owns a local SQLite
   retrieval index, and `pkms rag serve` is a foreground server rather than a
   daemon or watcher. Org files remain authoritative.

@@ -855,3 +855,42 @@ figcaption {
 .katex .mspace.negativethinspace {
   margin-left: -0.16666667em;
 }
+
+
+.project-panels {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: end;
+  min-width: 0;
+}
+
+.project-panels .side-panel {
+  overflow-wrap: anywhere;
+}
+
+.project-source span:target {
+  background: var(--panel-bg);
+}
+
+@media (min-width: 1361px) {
+  .project-panels {
+    grid-area: 1 / 3;
+    position: sticky;
+    align-self: start;
+    top: 1.5rem;
+    margin: 1.5rem;
+    max-height: calc(100vh - 3rem);
+    overflow: auto;
+  }
+
+  .project-panels .side-panel {
+    position: static;
+    margin: 0;
+    width: min(17rem, 100%);
+    max-height: 55vh;
+  }
+
+  .project-panels .side-panel:not([open]) {
+    width: auto;
+  }
+}

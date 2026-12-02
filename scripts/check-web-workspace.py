@@ -404,7 +404,7 @@ def exercise(app, browser, root, screenshots):
     click("[data-graph-settings]")
     assert inspect("""
       return document.querySelector('.graph-settings').matches(':popover-open')
-        && !document.querySelector('.graph-settings button[type=submit]')
+        && !document.querySelector('.graph-settings-controls button[type=submit]')
         && document.querySelector('[name=graph-nodes][value=all]').checked
         && !document.querySelector('[name=graph-dailies]').checked;
     """)
@@ -561,6 +561,118 @@ def exercise(app, browser, root, screenshots):
     assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 100
 
 
+def exercise_project_links(binary, browser, root):
+    root.mkdir()
+    (root / "README.md").write_text("# Start\n\n[Guide](guide.md)\n")
+    (root / "guide.md").write_text("# Guide\n")
+    (root / "reference.org").write_text("#+title: Reference\n")
+    (root / "source.txt").write_text("Indexed source\n")
+    (root / ".pkms-graph.json").write_text(json.dumps({
+        "version": 1,
+        "documents": [{"path": "source.txt"}, {"path": "reference.org", "bibliography_only": True}],
+        "edges": [
+            {"source": "README.md", "target": "source.txt", "kind": "citation"},
+            {"source": "source.txt", "target": "reference.org", "kind": "bibliography"},
+        ],
+    }))
+    app = subprocess.Popen([binary, "serve", "--path", root, "--port", "0"],
+                           stdout=subprocess.PIPE, text=True)
+    driver, session = browser
+
+    def command(method, path, payload=None):
+        return driver(method, "/session/" + session + path, payload)
+
+    def inspect(script):
+        return command("POST", "/execute/sync", {"script": script, "args": []})
+
+    def click(selector):
+        target = command("POST", "/element", {"using": "css selector", "value": selector})
+        command("POST", "/element/" + next(iter(target.values())) + "/click", {})
+
+    def check(expression, message):
+        wait_for(lambda: inspect("return " + expression + ";"), message)
+
+    start = app.stdout.readline().removeprefix("Serving ").strip()
+    try:
+        command("POST", "/goog/cdp/execute", {"cmd": "Page.addScriptToEvaluateOnNewDocument", "params": {
+            "source": """
+              const context = CanvasRenderingContext2D.prototype;
+              let segments = 0;
+              for (const [name, before] of Object.entries({
+                clearRect: () => { window.linkStrokes = []; window.nodeArcs = 0; },
+                beginPath: () => { segments = 0; },
+                lineTo: () => { segments++; },
+                arc: () => { window.nodeArcs++; },
+                stroke: (ctx) => { if (segments) window.linkStrokes.push([ctx.strokeStyle, segments]); },
+              })) {
+                const original = context[name];
+                context[name] = function(...args) {
+                  if (this.canvas.classList.contains('graph-canvas')) before(this);
+                  return original.apply(this, args);
+                };
+              }
+            """,
+        }})
+        command("POST", "/url", {"url": start})
+        check("window.nodeArcs === 3", "Project graph did not draw the initial nodes")
+        click("[data-graph-settings]")
+        check("document.querySelector('[name=graph-index]')?.checked", "Project index switch is missing or disabled")
+        click("[name=graph-bibliography]")
+        check("window.nodeArcs === 4", "Bibliography did not show its nodes")
+        dialog = ".graph-color-dialog"
+        code = "#graph-color-code"
+        apply = dialog + " [type=submit]"
+
+        def edit_color(kind, value):
+            click(f"[data-link-color={kind}]")
+            assert inspect(f"return document.querySelector('{dialog}').matches(':modal');")
+            target = command("POST", "/element", {"using": "css selector", "value": code})
+            path = "/element/" + next(iter(target.values()))
+            command("POST", path + "/clear", {})
+            command("POST", path + "/value", {"text": value})
+
+        edit_color("ordinary", "#235ba1")
+        click(apply)
+        edit_color("citation", "rgb(158, 85, 23)")
+        assert inspect("return document.querySelector('#graph-color-picker').value;") == "#9e5517"
+        click(apply)
+        edit_color("bibliography", "42, 128, 97")
+        click(apply)
+        check("window.linkStrokes?.length === 3 && ['#235ba1', '#9e5517', '#2a8061'].every(color => "
+              "window.linkStrokes.some(([stroke, segments]) => stroke === color && segments === 3))",
+              "Selected colors or link arrowheads were not drawn")
+        edit_color("ordinary", "255, 0, 0")
+        click("[data-color-cancel]")
+        assert inspect("return document.querySelector('[data-link-color=ordinary]').style.backgroundColor;") == "rgb(35, 91, 161)"
+        edit_color("ordinary", "256, 0, 0")
+        assert not inspect(f"return document.querySelector('{code}').validity.valid;")
+        click("[data-color-default]")
+        assert inspect(f"return document.querySelector('{code}').validity.valid;")
+        click(apply)
+        assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).ordinaryColor;") == "auto"
+        click("[name=graph-arrows]")
+        check("window.linkStrokes?.length === 3 && window.linkStrokes.every(([, segments]) => segments === 1)",
+              "Turning off arrowheads removed links or left arrows")
+        click("[name=graph-index]")
+        check("window.nodeArcs === 3 && window.linkStrokes?.length === 1"
+              " && document.querySelector('[name=graph-bibliography]').disabled",
+              "Turning off the index did not restore the ordinary graph")
+        command("POST", "/refresh", {})
+        check("window.nodeArcs === 3 && window.linkStrokes?.length === 1"
+              " && !document.querySelector('[name=graph-index]').checked"
+              " && !document.querySelector('[name=graph-arrows]').checked"
+              " && document.querySelector('[data-link-color=citation]').style.backgroundColor === 'rgb(158, 85, 23)'"
+              " && document.querySelector('[data-link-color=bibliography]').style.backgroundColor === 'rgb(42, 128, 97)'",
+              "Link preferences did not survive reload")
+        click("[data-graph-settings]")
+        click("[name=graph-index]")
+        check("window.linkStrokes?.length === 2 && !document.querySelector('[name=graph-bibliography]').disabled",
+              "Turning the index back on did not restore direct citation links")
+    finally:
+        app.terminate()
+        app.wait(timeout=10)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/debug/pkms"))
@@ -626,6 +738,7 @@ def main():
                 ]}
             }}})["sessionId"]
             exercise(app, (driver, session), root, args.screenshots)
+            exercise_project_links(args.binary.resolve(), (driver, session), root / "project")
             print("Workspace browser checks passed.")
         finally:
             try:

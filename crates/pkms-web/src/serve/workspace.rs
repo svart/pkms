@@ -165,6 +165,21 @@ pub(super) fn graph_page() -> String {
               <label><input type="radio" name="graph-nodes" value="notes"> Notes only</label>
             </fieldset>
             <label><input type="checkbox" name="graph-dailies"> Show daily notes</label>
+            <fieldset class="graph-link-settings">
+              <legend>Links</legend>
+              <div class="graph-link-row"><span>Ordinary links</span>
+                <button class="graph-link-swatch" type="button" data-link-color="ordinary" aria-label="Ordinary link color" aria-haspopup="dialog"></button>
+              </div>
+              <div class="graph-link-row"><label><input type="checkbox" name="graph-arrows" checked> Arrows</label></div>
+              <div class="graph-link-row" data-graph-index hidden>
+                <label><input type="checkbox" name="graph-index" checked> Project index</label>
+                <button class="graph-link-swatch" type="button" data-link-color="citation" aria-label="Project index link color" aria-haspopup="dialog"></button>
+              </div>
+              <div class="graph-link-row" data-graph-bibliography hidden>
+                <label><input type="checkbox" name="graph-bibliography"> Biblio links</label>
+                <button class="graph-link-swatch" type="button" data-link-color="bibliography" aria-label="Bibliography link color" aria-haspopup="dialog"></button>
+              </div>
+            </fieldset>
             <fieldset>
               <legend>Node coloring</legend>
               <label><input type="radio" name="graph-coloring" value="degree" checked> Degree</label>
@@ -209,6 +224,22 @@ pub(super) fn graph_page() -> String {
               </div>
             </fieldset>
           </div>
+          <dialog class="graph-color-dialog" aria-labelledby="graph-color-title">
+            <form method="dialog">
+              <header>
+                <h2 id="graph-color-title">Link color</h2>
+                <button class="workspace-button" type="button" data-color-default>Default</button>
+              </header>
+              <label for="graph-color-picker">Color picker</label>
+              <input type="color" id="graph-color-picker">
+              <label for="graph-color-code">RGB color code</label>
+              <input id="graph-color-code" type="text" placeholder="&#35;RRGGBB or R, G, B" spellcheck="false" autocomplete="off" required autofocus>
+              <footer>
+                <button class="workspace-button" type="submit">Apply</button>
+                <button class="workspace-button" type="button" data-color-cancel>Cancel</button>
+              </footer>
+            </form>
+          </dialog>
         </div>
       </main>"#
     );

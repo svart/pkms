@@ -73,7 +73,11 @@ The local web viewer is available in builds made with `--features web`:
 
 ```bash
 pkms serve <target>
+pkms serve --path . --open
 ```
+
+Use [project mode](docs/web.md#browse-a-project) to browse a directory of linked
+Markdown and Org documentation.
 
 Local retrieval is available in builds made with `--features rag`:
 

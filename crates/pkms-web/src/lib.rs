@@ -16,12 +16,14 @@ use serve::http::{is_client_disconnect, open_response, resolve_file_target};
 #[cfg(test)]
 use serve::inline::{percent_decode, percent_encode, render_display_math, render_formatted_text};
 use serve::navigation::Navigation;
+use serve::project::{self, Project};
 use serve::{HttpResponse, http};
 #[cfg(test)]
 use serve::{assets, page_css, render_note_html, render_preview_html};
 
 pub struct ServeOptions {
     pub target: Option<String>,
+    pub project: bool,
     pub host: String,
     pub port: u16,
 }
@@ -73,6 +75,7 @@ pub type OpenTargetFn = fn(&Graph, &str, &str, Option<usize>) -> Result<()>;
 pub(crate) enum InitialTarget {
     Org(pkms_org::domain::NoteId),
     File(FileTarget),
+    Project(String),
 }
 
 #[derive(Debug, Clone)]
@@ -166,13 +169,34 @@ pub fn serve(
     default_editor: &str,
     started: impl FnOnce(&ServeStarted) -> Result<()>,
 ) -> Result<()> {
-    let inventory = note_inventory(config).ok();
-    let graph = config.load_graph()?;
+    let mut scoped_config = config.clone();
+    if opts.project {
+        let root = config
+            .resolved_db_root()
+            .canonicalize()
+            .context("Could not resolve project directory")?;
+        anyhow::ensure!(root.is_dir(), "Project path must be a directory");
+        scoped_config.org.db_root = root;
+    }
+    let config = &scoped_config;
+    let inventory = note_inventory(config, opts.project);
+    let initial = Arc::new(Generation::load(
+        config,
+        opts.project,
+        inventory.as_ref().ok(),
+        epoch_millis(),
+    )?);
+    let graph = &initial.graph;
     let initial_target = opts
         .target
         .as_deref()
         .map(|target| {
-            if http::is_supported_file_path(Path::new(target)) {
+            if let Some(project) = &initial.project {
+                let document = project
+                    .document(target)
+                    .with_context(|| format!("Project document not found: {target}"))?;
+                Ok(InitialTarget::Project(document.id.clone()))
+            } else if http::is_supported_file_path(Path::new(target)) {
                 match graph.find_node(target) {
                     Some(node) => Ok(InitialTarget::Org(node.uuid.clone())),
                     None => http::resolve_file_target(config, target).map(InitialTarget::File),
@@ -189,6 +213,10 @@ pub fn serve(
     let addr = listener.local_addr()?;
     let local_workspace = addr.ip().is_loopback();
     anyhow::ensure!(
+        !opts.project || local_workspace,
+        "Project viewing requires a loopback bind"
+    );
+    anyhow::ensure!(
         local_workspace || initial_target.is_some(),
         "Starting the workspace without a target requires a loopback bind"
     );
@@ -198,13 +226,14 @@ pub fn serve(
             "/?file={}",
             serve::inline::percent_encode(&target.request_path)
         ),
+        Some(InitialTarget::Project(id)) => project::href(id),
         None => "/workspace/graph".to_owned(),
     };
 
-    let initial = Arc::new(Generation::new(graph, config, epoch_millis()));
     let state = ServerState {
         generation: RwLock::new(Arc::clone(&initial)),
         local_workspace,
+        project: opts.project,
         refresh: Mutex::new(()),
         config,
         initial_target,
@@ -221,6 +250,7 @@ pub fn serve(
         },
         path: match &state.initial_target {
             Some(InitialTarget::File(target)) => Some(target.request_path.clone()),
+            Some(InitialTarget::Project(id)) => Some(id.clone()),
             _ => None,
         },
     };
@@ -229,7 +259,7 @@ pub fn serve(
     std::thread::scope(|scope| {
         let (_watch_lifetime, shutdown) = mpsc::channel::<()>();
         let live = &state;
-        scope.spawn(move || live.watch_notes(inventory, &shutdown));
+        scope.spawn(move || live.watch_notes(inventory.ok(), &shutdown));
         if local_workspace {
             scope.spawn(move || {
                 initial.navigation();
@@ -264,33 +294,61 @@ pub fn serve(
 
 pub(crate) struct Generation {
     graph: Graph,
+    project: Option<Project>,
     index: OnceLock<Navigation>,
     root: PathBuf,
     id: u64,
 }
 
 impl Generation {
-    fn new(graph: Graph, config: &WebConfig, id: u64) -> Self {
-        Self {
+    fn load(
+        config: &WebConfig,
+        project_mode: bool,
+        inventory: Option<&NoteInventory>,
+        id: u64,
+    ) -> Result<Self> {
+        let (graph, project) = if project_mode {
+            let root = config.resolved_db_root();
+            let discovered;
+            let inventory = if let Some(inventory) = inventory {
+                inventory
+            } else {
+                discovered = project::inventory(root)?;
+                &discovered
+            };
+            (
+                Graph::from_corpus(&pkms_org::Corpus::default()),
+                Some(Project::load(root, inventory)?),
+            )
+        } else {
+            (config.load_graph()?, None)
+        };
+        Ok(Self {
             graph,
+            project,
             index: OnceLock::new(),
             root: config
                 .resolved_db_root()
                 .canonicalize()
                 .unwrap_or_else(|_| config.resolved_db_root().to_owned()),
             id,
-        }
+        })
     }
 
     fn navigation(&self) -> &Navigation {
-        self.index
-            .get_or_init(|| Navigation::new(&self.graph, &self.root, self.id))
+        self.index.get_or_init(|| {
+            self.project.as_ref().map_or_else(
+                || Navigation::new(&self.graph, &self.root, self.id),
+                |project| Navigation::for_project(project, self.id),
+            )
+        })
     }
 }
 
 pub(crate) struct ServerState<'a> {
     generation: RwLock<Arc<Generation>>,
     local_workspace: bool,
+    project: bool,
     refresh: Mutex<()>,
     config: &'a WebConfig,
     initial_target: Option<InitialTarget>,
@@ -300,12 +358,20 @@ pub(crate) struct ServerState<'a> {
 
 impl ServerState<'_> {
     fn refresh(&self) -> Result<bool> {
+        self.refresh_from(None)
+    }
+
+    fn refresh_from(&self, inventory: Option<&NoteInventory>) -> Result<bool> {
         let Ok(_refresh) = self.refresh.try_lock() else {
             return Ok(false);
         };
         let current = self.generation.read().expect("viewer generation lock").id;
-        let graph = self.config.load_graph()?;
-        let next = Generation::new(graph, self.config, epoch_millis().max(current + 1));
+        let next = Generation::load(
+            self.config,
+            self.project,
+            inventory,
+            epoch_millis().max(current + 1),
+        )?;
         if self.local_workspace {
             next.navigation();
         }
@@ -317,11 +383,11 @@ impl ServerState<'_> {
         while let Err(mpsc::RecvTimeoutError::Timeout) =
             shutdown.recv_timeout(Duration::from_secs(1))
         {
-            let Ok(current) = note_inventory(self.config) else {
+            let Ok(current) = note_inventory(self.config, self.project) else {
                 continue;
             };
             if previous.as_ref() != Some(&current) {
-                match self.refresh() {
+                match self.refresh_from(Some(&current)) {
                     Ok(true) => previous = Some(current),
                     Ok(false) => {}
                     Err(error) => tracing::debug!(%error, "Note refresh will retry"),
@@ -333,7 +399,10 @@ impl ServerState<'_> {
 
 type NoteInventory = Vec<(PathBuf, SystemTime, u64)>;
 
-fn note_inventory(config: &WebConfig) -> Result<NoteInventory> {
+fn note_inventory(config: &WebConfig, project_mode: bool) -> Result<NoteInventory> {
+    if project_mode {
+        return project::inventory(config.resolved_db_root());
+    }
     pkms_org::discovery::discover_files(config.resolved_db_root(), &config.org.ignore_patterns)?
         .into_iter()
         .map(|path| {

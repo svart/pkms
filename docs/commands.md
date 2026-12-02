@@ -113,6 +113,7 @@ pkms serve --open
 pkms serve <target> --port 0
 pkms serve <target> --open
 pkms serve docs/guide.md
+pkms serve --path . [project-relative-target]
 ```
 
 See [Web Viewer](web.md) for build/run instructions and local file-serving

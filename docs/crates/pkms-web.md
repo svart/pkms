@@ -9,7 +9,9 @@ existing rendering facade.
 
 - Load the current graph and source at startup through `pkms-org`. Replace
   the standalone workspace generation when discovered Org files change or
-  the reader requests a refresh.
+  the reader requests a refresh. In project mode the equivalent generation
+  owns the discovered documents, their root-relative links, diagnostics, and
+  optional relation index.
 - Resolve the initial Org target from UUID, path, or title, or a standalone Org
   or Markdown target from any readable file path.
 - Render org content to HTML, including headings, lists, tables, planning
@@ -34,6 +36,7 @@ existing rendering facade.
 | `lib.rs` | Narrow public viewer config, request, startup, and serving facade. |
 | `serve/mod.rs` | Private viewer module wiring and shared page assets. |
 | `serve/http.rs` | HTTP request routing and response handling. |
+| `serve/project.rs` | Project discovery, link resolution, and relation index. |
 | `serve/navigation.rs` | Search ranking, destinations, and graph projection. |
 | `serve/workspace.rs`, `serve/workspace-nav.js` | Workspace HTML and same-document reader/graph navigation. |
 | `serve/palette.js`, `serve/graph.js` | Launcher and lazy graph interactions, including tab-local layout restoration. |

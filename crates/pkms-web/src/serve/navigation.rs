@@ -1,4 +1,5 @@
 use super::inline::{percent_encode, strip_org_emphasis};
+use super::project::{self, Format, Project, RelationKind};
 use pkms_org::graph::Graph;
 use pkms_org::parser::{Link, inherited_heading_tags, strip_org_links};
 use serde::Serialize;
@@ -66,6 +67,12 @@ struct GraphNode {
     parent: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     daily: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    bibliography_only: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    index_only: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unindexed_title: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -73,6 +80,8 @@ struct Edge {
     source: usize,
     target: usize,
     containment: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<RelationKind>,
 }
 
 #[derive(Serialize)]
@@ -82,6 +91,7 @@ pub(super) struct GraphView<'a> {
     edges: &'a BTreeSet<Edge>,
 }
 
+#[derive(Default)]
 pub(crate) struct Navigation {
     pub(super) generation: u64,
     files: HashMap<String, usize>,
@@ -105,13 +115,7 @@ impl Navigation {
     pub(crate) fn new(graph: &Graph, root: &Path, generation: u64) -> Self {
         let mut navigation = Self {
             generation,
-            files: HashMap::new(),
-            by_path: HashMap::new(),
-            entries: Vec::new(),
-            tags: BTreeMap::new(),
-            nodes: Vec::new(),
-            indices: HashMap::new(),
-            edges: BTreeSet::new(),
+            ..Self::default()
         };
         let mut nodes: Vec<_> = graph.nodes().collect();
         nodes.sort_unstable_by(|a, b| a.uuid.cmp(&b.uuid));
@@ -135,6 +139,9 @@ impl Navigation {
                     }),
                 id,
                 title: node.title.clone(),
+                bibliography_only: false,
+                index_only: false,
+                unindexed_title: None,
             });
         }
         for (index, file) in graph.files().iter().enumerate() {
@@ -254,6 +261,72 @@ impl Navigation {
         navigation
     }
 
+    pub(crate) fn for_project(project: &Project, generation: u64) -> Self {
+        let mut navigation = Self {
+            generation,
+            ..Self::default()
+        };
+        for document in project.documents.values() {
+            navigation
+                .indices
+                .insert(document.id.clone(), navigation.nodes.len());
+            let base: Arc<str> = project::href(&document.id).into();
+            navigation.nodes.push(GraphNode {
+                id: document.id.clone(),
+                href: base.to_string(),
+                title: document.title.clone(),
+                parent: None,
+                daily: false,
+                bibliography_only: document.bibliography_only,
+                index_only: document.index_only,
+                unindexed_title: document.unindexed_title.clone(),
+            });
+            let mut location = SearchLocation {
+                title: Arc::from(document.title.as_str()),
+                href: Arc::clone(&base),
+                context: Arc::from(document.id.as_str()),
+                tags: Arc::from([]),
+                note: Arc::clone(&base),
+                level: None,
+            };
+            let searchable = format!("{}\n{}", document.title, document.id);
+            navigation.add_entry(&location, "Note", &searchable);
+            let mut start = 1;
+            let mut lines = document.content.lines();
+            for section in &document.sections {
+                let chunk = lines.by_ref().take(section.line.saturating_sub(start));
+                navigation.add_passages(chunk, &location);
+                lines.next();
+                start = section.line + 1;
+                location.title = Arc::from(section.title.as_str());
+                location.href = section_href(&base, section.line, generation).into();
+                location.context = Arc::from(document.title.as_str());
+                location.level = Some(section.level);
+                navigation.add_entry(&location, "Heading", &section.title);
+            }
+            if document.format == Format::Text {
+                for (index, line) in lines
+                    .enumerate()
+                    .filter(|(_, line)| !line.trim().is_empty())
+                {
+                    location.href = section_href(&base, index + 1, generation).into();
+                    navigation.add_entry(&location, "Text", line);
+                }
+            } else {
+                navigation.add_passages(lines, &location);
+            }
+        }
+        for relation in &project.relations {
+            navigation.edges.insert(Edge {
+                source: navigation.indices[&relation.source],
+                target: navigation.indices[&relation.target],
+                containment: false,
+                kind: Some(relation.kind),
+            });
+        }
+        navigation
+    }
+
     pub(super) fn file_index(&self, handle: &str) -> Option<usize> {
         self.files.get(handle).copied()
     }
@@ -277,6 +350,7 @@ impl Navigation {
                 source,
                 target,
                 containment,
+                kind: None,
             });
         }
     }

@@ -1,11 +1,15 @@
 use super::{
-    assets, inline::percent_decode, markdown_html::declares_local_asset, render_markdown_html,
-    render_note_html, render_preview_html, render_standalone_org_html,
+    assets,
+    inline::{percent_decode, percent_decode_url_path},
+    markdown_html::declares_local_asset,
+    render_markdown_html, render_note_html, render_preview_html, render_standalone_org_html,
 };
 use super::{
     navigation::note_href,
-    page::{render_search_context, standalone_org_node},
-    workspace,
+    page::{
+        render_project_context, render_project_html, render_search_context, standalone_org_node,
+    },
+    project, workspace,
 };
 use crate::{
     FileFormat, FileTarget, Generation, InitialTarget, OpenTargetFn, ServerState, ViewerMethod,
@@ -34,6 +38,7 @@ enum Route<'a> {
     Preview,
     Asset,
     MarkdownAsset,
+    ProjectAsset,
     Favicon,
     Open,
     Workspace(&'a str),
@@ -227,6 +232,13 @@ pub(crate) fn response_for_viewer_request(
 
 fn response_for_request(state: &ServeState<'_>, request: &HttpRequest<'_>) -> Result<HttpResponse> {
     let route = route_for_path(request.path);
+    if state
+        .workspace
+        .is_some_and(|generation| generation.project.is_some())
+        && matches!(route, Route::Asset | Route::MarkdownAsset | Route::Preview)
+    {
+        return Ok(HttpResponse::not_found("Route unavailable in project mode"));
+    }
     match request.method {
         HttpMethod::Post => match route {
             Route::Open => open_response(state, request.query),
@@ -238,6 +250,7 @@ fn response_for_request(state: &ServeState<'_>, request: &HttpRequest<'_>) -> Re
             Route::Preview => preview_response(state, request.query),
             Route::Asset => asset_response(state, request.query),
             Route::MarkdownAsset => markdown_asset_response(state, request.query),
+            Route::ProjectAsset => project_asset_response(state, request.query),
             Route::Favicon => Ok(assets::favicon_response()),
             Route::Open => Ok(HttpResponse::method_not_allowed("Method not allowed")),
             Route::Font(font_name) => Ok(assets::font_response(font_name)),
@@ -424,6 +437,10 @@ fn workspace_response(
         "context" => search_context_response(state, generation, query),
         "generation" => HttpResponse::json(&generation.id),
         "graph-data" => HttpResponse::json(&generation.navigation().graph()),
+        "project-diagnostics" => match &generation.project {
+            Some(project) => HttpResponse::json(&project.diagnostics),
+            None => Ok(HttpResponse::not_found("Project unavailable")),
+        },
         _ => Ok(workspace::asset(path).unwrap_or_else(|| HttpResponse::not_found("Not found"))),
     }
 }
@@ -438,7 +455,12 @@ fn search_context_response(
         return Ok(unavailable());
     }
     let line = section_line(generation, query);
-    let rendered = if let Some(requested) = query_param(query, "id") {
+    let rendered = if let Some(project) = &generation.project {
+        let Some(document) = query_param(query, "file").and_then(|id| project.document(&id)) else {
+            return Ok(unavailable());
+        };
+        render_project_context(state.graph, state.config, document, line)
+    } else if let Some(requested) = query_param(query, "id") {
         let Some(node) = state.graph.node(&requested) else {
             return Ok(unavailable());
         };
@@ -472,6 +494,11 @@ fn query_limit(query: Option<&str>, default: usize, maximum: usize) -> usize {
 }
 
 fn render_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpResponse> {
+    if let Some(generation) = state.workspace
+        && let Some(project) = &generation.project
+    {
+        return Ok(render_project_response(state, generation, project, query));
+    }
     if let Some(requested) = query_param(query, "id") {
         return render_org_response(state, &requested, query);
     }
@@ -519,9 +546,60 @@ fn render_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpRe
     match state.initial_target {
         Some(InitialTarget::Org(uuid)) => render_org_response(state, uuid.as_str(), query),
         Some(InitialTarget::File(target)) => render_file_response(state, target),
+        Some(InitialTarget::Project(_)) => Ok(HttpResponse::not_found("Project unavailable")),
         None if state.workspace.is_some() => Ok(HttpResponse::html(workspace::home())),
         None => Ok(HttpResponse::not_found("Missing target")),
     }
+}
+
+fn render_project_response(
+    state: &ServeState<'_>,
+    generation: &Generation,
+    project: &project::Project,
+    query: Option<&str>,
+) -> HttpResponse {
+    let requested = query_param(query, "file").or_else(|| match state.initial_target {
+        Some(InitialTarget::Project(id)) => Some(id.clone()),
+        _ => None,
+    });
+    let Some(requested) = requested else {
+        return HttpResponse::html(workspace::home());
+    };
+    let Some(document) = project.document(&requested) else {
+        return HttpResponse::not_found("Project document unavailable");
+    };
+    let base = project::href(&document.id);
+    let line = section_line(generation, query);
+    let editor = editor_url(
+        format!("/open?{}", base.trim_start_matches("/?")),
+        generation,
+        line,
+    );
+    let page = render_project_html(state.graph, state.config, project, document);
+    HttpResponse::html(workspace::reader(
+        &page,
+        Some(&base),
+        Some(&document.id),
+        line,
+        stale_location(generation, query),
+        Some(&editor),
+    ))
+}
+
+fn project_asset_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpResponse> {
+    let asset = (|| {
+        let project = state.workspace?.project.as_ref()?;
+        let document = project.document(&query_param(query, "file")?)?;
+        project.asset(document, &query_param(query, "target")?)
+    })();
+    Ok(match asset {
+        Some((content_type, body)) => HttpResponse {
+            status: 200,
+            content_type,
+            body,
+        },
+        None => HttpResponse::not_found("Project asset unavailable"),
+    })
 }
 
 fn section_line(navigation: &Generation, query: Option<&str>) -> Option<usize> {
@@ -724,6 +802,25 @@ fn note_declares_asset_link(content: &str, kind: assets::AssetKind, target: &str
 }
 
 pub(crate) fn open_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpResponse> {
+    if let Some(generation) = state.workspace
+        && let Some(project) = &generation.project
+    {
+        let document = query_param(query, "file").and_then(|id| project.document(&id));
+        let Some((document, path)) =
+            document.and_then(|doc| Some((doc, project.editor_path(doc)?)))
+        else {
+            return Ok(HttpResponse::not_found("Project document unavailable"));
+        };
+        let line = section_line(generation, query)
+            .filter(|&line| line > 0 && document.content.lines().nth(line - 1).is_some());
+        (state.open_target)(
+            state.graph,
+            &path.to_string_lossy(),
+            state.default_editor,
+            line,
+        )?;
+        return Ok(HttpResponse::text(format!("Opened {}", document.title)));
+    }
     if let Some(note_uuid) = query_param(query, "id") {
         let Some(node) = state.graph.node(&note_uuid) else {
             return Ok(HttpResponse::not_found("Note not found"));
@@ -899,6 +996,7 @@ fn route_for_path(path: &str) -> Route<'_> {
         "/preview" => Route::Preview,
         "/asset" => Route::Asset,
         "/markdown-asset" => Route::MarkdownAsset,
+        "/project-asset" => Route::ProjectAsset,
         "/favicon.svg" => Route::Favicon,
         "/open" => Route::Open,
         _ => Route::NotFound,
@@ -910,26 +1008,6 @@ fn query_param(query: Option<&str>, key: &str) -> Option<String> {
         let (k, v) = part.split_once('=')?;
         (k == key).then(|| percent_decode(v))
     })
-}
-
-fn percent_decode_url_path(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let Ok(hex) = std::str::from_utf8(&bytes[index + 1..index + 3])
-            && let Ok(byte) = u8::from_str_radix(hex, 16)
-        {
-            decoded.push(byte);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 fn write_response(

@@ -10,6 +10,7 @@ pub fn run(ctx: &CommandContext<'_>, args: &ServeArgs) -> Result<()> {
     let output = ctx.output();
     let opts = pkms_web::ServeOptions {
         target: args.target.clone(),
+        project: args.path.is_some(),
         host: args.host.clone(),
         port: args.port,
     };
