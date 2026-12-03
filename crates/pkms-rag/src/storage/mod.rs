@@ -39,9 +39,16 @@ impl RagIndex {
         root: impl AsRef<Path>,
         ignore_patterns: &[String],
     ) -> Result<StatusResponse> {
+        let source = crate::org_export::inspect_org_source_with_ignore(root, ignore_patterns)?;
+        self.status_with_inventory(source)
+    }
+
+    pub(crate) fn status_with_inventory(
+        &self,
+        source: crate::org_export::OrgSourceInventory,
+    ) -> Result<StatusResponse> {
         let connection = sqlite::connect(&self.db_path)?;
         let mut status = sqlite::status(&connection, &self.db_path)?;
-        let source = crate::org_export::inspect_org_source_with_ignore(root, ignore_patterns)?;
         let indexed_hashes = sqlite::indexed_note_hashes(&connection)?;
         let indexed_notes = source
             .note_ids

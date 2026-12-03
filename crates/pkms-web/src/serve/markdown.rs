@@ -1,5 +1,5 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
@@ -30,14 +30,21 @@ pub(super) struct MarkdownHeading {
 
 pub(super) struct ProjectMetadata {
     pub(super) headings: Vec<MarkdownHeading>,
-    pub(super) declarations: BTreeSet<String>,
+    pub(super) declarations: BTreeMap<String, usize>,
 }
 
 pub(super) fn project_metadata(content: &str) -> ProjectMetadata {
-    let mut declarations = BTreeSet::new();
-    let headings = scan(content, Mode::Project, |event, _| {
+    let mut declarations = BTreeMap::new();
+    let mut offset = 0;
+    let mut line = 1;
+    let headings = scan(content, Mode::Project, |event, _, start| {
         if let Some(target) = declared_target(&event) {
-            declarations.insert(target.to_owned());
+            line += content.as_bytes()[offset..start]
+                .iter()
+                .filter(|byte| **byte == b'\n')
+                .count();
+            offset = start;
+            declarations.entry(target.to_owned()).or_insert(line);
         }
     });
     ProjectMetadata {
@@ -51,7 +58,7 @@ pub(super) fn project_metadata(content: &str) -> ProjectMetadata {
 pub(super) fn scan<'a>(
     content: &'a str,
     mode: Mode,
-    mut visit: impl FnMut(Event<'a>, usize),
+    mut visit: impl FnMut(Event<'a>, usize, usize),
 ) -> Vec<MarkdownHeading> {
     let mut headings = Vec::new();
     let mut current: Option<MarkdownHeading> = None;
@@ -84,7 +91,7 @@ pub(super) fn scan<'a>(
             }
             _ => {}
         }
-        visit(event, heading_line);
+        visit(event, heading_line, range.start);
     }
     headings
 }

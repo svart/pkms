@@ -25,7 +25,7 @@ fn render(content: &str, mode: Mode, destination: &impl Fn(&str) -> String) -> R
     let mut events = Vec::new();
     let mut fenced_language = None;
 
-    let headings = markdown::scan(content, mode, |event, heading_line| {
+    let headings = markdown::scan(content, mode, |event, heading_line, _| {
         let event = match event {
             Event::Start(Tag::Heading { level, .. }) => Event::Start(Tag::Heading {
                 level,

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 mod columns;
 mod defaults;
 mod paths;
+#[cfg(feature = "web")]
+pub(crate) mod project;
 
 use columns::default_columns_for;
 pub use columns::{ColumnSource, ColumnView, ColumnsConfig};

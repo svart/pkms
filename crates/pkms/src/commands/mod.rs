@@ -15,6 +15,8 @@ pub mod mentions;
 pub mod new;
 pub mod orphans;
 pub mod path;
+#[cfg(feature = "web")]
+pub mod project;
 pub mod query;
 #[cfg(feature = "rag")]
 pub mod rag;

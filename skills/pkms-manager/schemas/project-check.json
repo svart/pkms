@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pkms project check JSON output",
+  "type": "object",
+  "properties": {
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "reason"
+        ]
+      }
+    },
+    "pdf_pages_checked": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pdfs_unchecked": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "diagnostics",
+    "pdf_pages_checked",
+    "pdfs_unchecked"
+  ]
+}

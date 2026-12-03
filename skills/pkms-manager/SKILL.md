@@ -9,6 +9,15 @@ Use this skill to operate the `pkms` CLI against an org-roam notes database.
 Keep work grounded in live command behavior: run `pkms <command> --help` when
 exact flags matter.
 
+## Project directories
+
+For repository documentation, run `pkms project --help` and choose the
+project root with `--path` (defaults to the current directory). Use
+`project check`, `search`, `links` and `backlinks` for direct navigation.
+Use `project status`, `index` and `retrieve` for the project's own RAG
+index. See [Project documentation](../../docs/project.md) for commands and
+output details.
+
 ## Start Here
 
 Before any database workflow, verify the active configuration:

@@ -17,12 +17,23 @@ impl App {
         };
         let runtime = RuntimeInputs::capture();
         #[cfg(feature = "web")]
-        if let crate::cli::Command::Serve(args) = &cli.command
-            && let Some(path) = &args.path
         {
-            anyhow::ensure!(cli.db.is_none(), "--path cannot be used with --db");
-            let config = Config::default().resolve(Some(path.clone()), runtime)?;
-            return Ok(App { config, output });
+            let path = match &cli.command {
+                crate::cli::Command::Serve(args) => args.path.clone(),
+                crate::cli::Command::Project(args) => {
+                    let path = crate::config::project::resolve_root(
+                        args.path.as_deref(),
+                        runtime.current_dir.as_deref(),
+                    )?;
+                    Some(path)
+                }
+                _ => None,
+            };
+            if let Some(path) = path {
+                anyhow::ensure!(cli.db.is_none(), "--path cannot be used with --db");
+                let config = Config::default().resolve(Some(path), runtime)?;
+                return Ok(App { config, output });
+            }
         }
         let config_path = runtime
             .config_dir

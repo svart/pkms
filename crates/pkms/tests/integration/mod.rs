@@ -14,6 +14,8 @@ mod new;
 mod orphans;
 mod path;
 mod pipe;
+#[cfg(feature = "web")]
+mod project;
 mod query;
 #[cfg(feature = "rag")]
 mod rag;

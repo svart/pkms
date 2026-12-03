@@ -88,7 +88,7 @@ pub struct ScopeArgs {
 #[command(
     name = "pkms",
     version,
-    about = "org-roam PKMS navigation and validation tool"
+    about = "Navigate and validate Org notes and project documents"
 )]
 pub struct Cli {
     #[arg(
@@ -156,6 +156,9 @@ pub enum Command {
     #[cfg(feature = "web")]
     #[command(about = "Navigate and read the notes database in a local browser")]
     Serve(ServeArgs),
+    #[cfg(feature = "web")]
+    #[command(about = "Check, search, and navigate project documentation")]
+    Project(ProjectArgs),
 }
 
 impl Command {
@@ -182,8 +185,85 @@ impl Command {
             Command::Path(_) => "path",
             #[cfg(feature = "web")]
             Command::Serve(_) => "serve",
+            #[cfg(feature = "web")]
+            Command::Project(_) => "project",
         }
     }
+}
+
+#[cfg(feature = "web")]
+#[derive(Debug, Args)]
+pub struct ProjectArgs {
+    #[arg(
+        long,
+        global = true,
+        value_name = "DIRECTORY",
+        help = "Project root (defaults to the nearest .pkms.toml or current directory)"
+    )]
+    pub path: Option<PathBuf>,
+    #[command(subcommand)]
+    pub command: ProjectCommand,
+}
+
+#[cfg(feature = "web")]
+#[derive(Debug, Subcommand)]
+pub enum ProjectCommand {
+    #[command(about = "Check local document anchors, linked files, PDF pages and graph entries")]
+    Check {
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "Check links originating in a project-relative directory or file"
+        )]
+        path_prefix: Option<PathBuf>,
+    },
+    #[command(about = "Search project paths, titles, headings and individual lines")]
+    Search {
+        #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        query: String,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "Restrict results to a project-relative directory or file"
+        )]
+        path_prefix: Option<PathBuf>,
+        #[arg(long, default_value_t = 10, value_parser = parse_positive_usize)]
+        limit: usize,
+    },
+    #[command(about = "Show links from a project document, including citation evidence")]
+    Links {
+        #[arg(help = "Project-relative document path or unique exact title")]
+        document: String,
+    },
+    #[command(about = "Find documents and citations that link to a project document")]
+    Backlinks {
+        #[arg(help = "Project-relative document path or unique exact title")]
+        document: String,
+    },
+    #[cfg(feature = "rag")]
+    #[command(about = "Build or refresh this project's retrieval index")]
+    Index,
+    #[cfg(feature = "rag")]
+    #[command(about = "Report project index coverage and changed or deleted documents")]
+    Status,
+    #[cfg(feature = "rag")]
+    #[command(about = "Retrieve ranked passages from this project's index")]
+    Retrieve {
+        #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        query: String,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "Restrict results to a project-relative directory or file"
+        )]
+        path_prefix: Option<PathBuf>,
+        #[arg(long, value_parser = parse_positive_usize)]
+        limit: Option<usize>,
+        #[arg(long, value_enum)]
+        mode: Option<RagRetrieveMode>,
+        #[arg(long, value_parser = parse_positive_usize)]
+        max_token_budget: Option<usize>,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -315,7 +395,8 @@ pub struct RagSearchArgs {
 }
 
 #[cfg(feature = "rag")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RagRetrieveMode {
     Hybrid,
     Bm25,

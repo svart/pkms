@@ -168,6 +168,13 @@ entries in `tags`, while NDJSON emits one `{tag,count}` entry per line.
 only full note UUIDs and canonical local task IDs so target interpretation is
 unambiguous.
 
+## Project documentation
+
+Use `pkms project check`, `search`, `links`, and `backlinks` to navigate a
+repository without starting a server. Use `pkms project index`, `status`, and
+`retrieve` for its separate retrieval index. See the [project command guide](project.md)
+for configuration, options, and examples.
+
 ## RAG Retrieval
 
 See [RAG Retrieval](rag.md) for architecture, index storage, embedding provider

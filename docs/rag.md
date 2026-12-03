@@ -8,6 +8,9 @@ where supported, and a foreground local HTTP server.
 
 For implementation boundaries, see the [pkms-rag crate docs](crates/pkms-rag.md).
 
+
+For a directory of project documents, use [project retrieval](project.md#build-and-search-the-retrieval-index).
+
 ## Quick Start
 
 Install or run with the feature enabled:

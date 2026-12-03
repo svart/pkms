@@ -10,6 +10,12 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+mod cli;
+pub use cli::{
+    ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,
+    ProjectSearchHit,
+};
+
 const INDEX: &str = ".pkms-graph.json";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,7 +55,7 @@ pub(crate) struct Document {
     pub(super) sections: Vec<Section>,
     pub(super) source_anchors: BTreeSet<usize>,
     ids: Vec<(String, Option<usize>)>,
-    declarations: BTreeSet<String>,
+    declarations: BTreeMap<String, usize>,
     links: HashMap<String, Link>,
 }
 
@@ -64,7 +70,7 @@ enum Link {
     },
 }
 
-pub(crate) struct Project {
+pub struct Project {
     pub(super) documents: BTreeMap<String, Document>,
     pub(super) relations: Vec<Relation>,
     pub(super) diagnostics: Vec<Diagnostic>,
@@ -121,8 +127,10 @@ pub(super) struct Evidence {
     text: String,
 }
 
-#[derive(Serialize)]
-pub(super) struct Diagnostic {
+#[derive(Clone, Serialize)]
+pub struct Diagnostic {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
     pub source: String,
     pub target: String,
     pub reason: &'static str,
@@ -323,6 +331,7 @@ impl Project {
 
     fn diagnose(&mut self, source: &str, target: &str, reason: &'static str) {
         self.diagnostics.push(Diagnostic {
+            line: None,
             source: source.into(),
             target: target.into(),
             reason,
@@ -340,15 +349,16 @@ impl Project {
         }
         let mut found = Vec::new();
         for document in self.documents.values() {
-            for target in &document.declarations {
+            for (target, line) in &document.declarations {
                 found.push((
                     document.id.clone(),
                     target.clone(),
+                    *line,
                     self.resolve_link(document, target, available, &ids),
                 ));
             }
         }
-        for (source, target, result) in found {
+        for (source, target, line, result) in found {
             match result {
                 Ok(Some(link)) => {
                     if let Link::Document { id, .. } = &link
@@ -366,7 +376,12 @@ impl Project {
                     }
                 }
                 Ok(None) => {}
-                Err(reason) => self.diagnose(&source, &target, reason),
+                Err(reason) => self.diagnostics.push(Diagnostic {
+                    source,
+                    target,
+                    line: Some(line),
+                    reason,
+                }),
             }
         }
     }
@@ -389,7 +404,10 @@ impl Project {
                 line,
             }));
         }
-        let target = target.strip_prefix("file:").unwrap_or(target);
+        let target = target
+            .strip_prefix("file:")
+            .or_else(|| target.strip_prefix("pdf:"))
+            .unwrap_or(target);
         if target.starts_with("//") || target.contains("://") || target.starts_with("mailto:") {
             return Ok(None);
         }
@@ -424,8 +442,15 @@ impl Project {
             .find(|path| path.is_file())
             .ok_or("directory has no documentation entry")?;
         }
-        let canonical =
-            safe_file(&self.root, &candidate).ok_or("target missing or outside project")?;
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|_| "target missing or inaccessible")?;
+        if !canonical.starts_with(&self.root) {
+            return Err("target outside project");
+        }
+        if !canonical.is_file() {
+            return Err("target is not a file");
+        }
         if !available.contains(canonical.as_path()) || canonical == self.root.join(INDEX) {
             return Err("target is hidden or ignored");
         }
@@ -445,11 +470,7 @@ impl Project {
         let fragment = if mime == ContentType::Pdf {
             fragment.and_then(|s| {
                 let value = s.strip_prefix("page=").unwrap_or(s);
-                value
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|page| *page > 0)
-                    .map(|page| format!("page={page}"))
+                pkms_org::link_check::pdf_page_number(value).map(|page| format!("page={page}"))
             })
         } else {
             None
@@ -470,7 +491,10 @@ impl Project {
                 relation.source.clone_from(source);
                 relation.target.clone_from(target);
                 if relation.evidence.as_ref().is_some_and(|evidence| {
-                    relative_path(&evidence.path).is_none() || evidence.line == 0
+                    evidence.line == 0
+                        || self
+                            .document(&evidence.path)
+                            .is_none_or(|doc| doc.content.lines().nth(evidence.line - 1).is_none())
                 }) {
                     self.diagnose(
                         INDEX,
@@ -609,7 +633,7 @@ impl Document {
     fn new(id: String, path: PathBuf, format: Format, content: String) -> Self {
         let mut title = None;
         let mut sections = Vec::new();
-        let mut declarations = BTreeSet::new();
+        let mut declarations = BTreeMap::new();
         let mut ids = Vec::new();
         match format {
             Format::Org => {
@@ -634,7 +658,7 @@ impl Document {
                     });
                 }
                 let mut literal_block = false;
-                for line in lines {
+                for (index, line) in lines.into_iter().enumerate() {
                     let trimmed = line.trim();
                     let lower = trimmed.to_ascii_lowercase();
                     if lower.starts_with("#+begin_")
@@ -647,8 +671,9 @@ impl Document {
                     } else if lower.starts_with("#+end_") {
                         literal_block = false;
                     } else if !literal_block && !trimmed.starts_with("# ") {
-                        declarations
-                            .extend(LINK_RE.captures_iter(line).map(|cap| cap[1].to_owned()));
+                        for link in LINK_RE.captures_iter(line) {
+                            declarations.entry(link[1].to_owned()).or_insert(index + 1);
+                        }
                     }
                 }
             }

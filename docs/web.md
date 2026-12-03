@@ -51,6 +51,8 @@ for this mode. From the graph, open a note by double-clicking a node or using
 
 ## Browse a project
 
+For the one-shot CLI commands and project RAG, see [Project documentation](project.md).
+
 ```bash
 pkms serve --path . --open
 pkms serve --path /path/to/project docs/guide.md --open

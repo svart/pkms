@@ -16,7 +16,11 @@ use serve::http::{is_client_disconnect, open_response, resolve_file_target};
 #[cfg(test)]
 use serve::inline::{percent_decode, percent_encode, render_display_math, render_formatted_text};
 use serve::navigation::Navigation;
-use serve::project::{self, Project};
+use serve::project;
+pub use serve::project::{
+    Diagnostic as ProjectDiagnostic, Project, ProjectCheck, ProjectDocument, ProjectHeading,
+    ProjectLink, ProjectPdfLocation, ProjectSearchHit,
+};
 use serve::{HttpResponse, http};
 #[cfg(test)]
 use serve::{assets, page_css, render_note_html, render_preview_html};

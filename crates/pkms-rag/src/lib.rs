@@ -7,6 +7,7 @@ mod indexer;
 mod models;
 mod ndjson;
 mod org_export;
+mod project;
 mod retrieve;
 mod schema;
 mod storage;
@@ -30,5 +31,6 @@ pub use models::{
     TagRecommendationEvidence, TagRecommendationRequest, TagScope, TagSourceRange,
 };
 pub use ndjson::{NdjsonError, load_ndjson};
+pub use project::{ProjectDocumentInput, ProjectHeadingInput, ProjectSource};
 pub use storage::RagIndex;
 pub use tags::tag_query_text;

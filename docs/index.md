@@ -6,6 +6,7 @@ lives here under `docs/`.
 
 ## User Guides
 
+- [Project documentation](project.md): headless link checks, search, backlinks, and project RAG.
 - [Installation](installation.md): install from source and build optional
   feature sets.
 - [Configuration](configuration.md): database root resolution, note

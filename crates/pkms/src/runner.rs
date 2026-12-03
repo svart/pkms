@@ -124,6 +124,8 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
         ))?,
         #[cfg(feature = "web")]
         Command::Serve(args) => success(commands::serve::run(command_ctx, args))?,
+        #[cfg(feature = "web")]
+        Command::Project(args) => commands::project::run(command_ctx, args)?,
     })
 }
 

@@ -245,7 +245,10 @@ fn render_status(ctx: &OutputContext, status: &pkms_rag::StatusResponse) -> Resu
     Ok(())
 }
 
-fn render_ingest_summary(ctx: &OutputContext, summary: &pkms_rag::IngestSummary) -> Result<()> {
+pub(super) fn render_ingest_summary(
+    ctx: &OutputContext,
+    summary: &pkms_rag::IngestSummary,
+) -> Result<()> {
     if ctx.is_structured() {
         return ctx.print_structured(summary);
     }
@@ -405,7 +408,7 @@ fn render_search_response(ctx: &OutputContext, response: &pkms_rag::SearchRespon
     Ok(())
 }
 
-fn render_retrieve_response(
+pub(super) fn render_retrieve_response(
     ctx: &OutputContext,
     response: &pkms_rag::RetrieveResponse,
 ) -> Result<()> {
@@ -434,7 +437,7 @@ fn render_retrieve_response(
     Ok(())
 }
 
-fn retrieve_mode(mode: RagRetrieveMode) -> pkms_rag::RetrieveMode {
+pub(super) fn retrieve_mode(mode: RagRetrieveMode) -> pkms_rag::RetrieveMode {
     match mode {
         RagRetrieveMode::Hybrid => pkms_rag::RetrieveMode::Hybrid,
         RagRetrieveMode::Bm25 => pkms_rag::RetrieveMode::Bm25,
@@ -467,13 +470,26 @@ fn resolve_index_sources(
 pub(super) fn resolve_embedding_provider_config(
     config: &ResolvedConfig,
 ) -> Result<pkms_rag::EmbeddingProviderConfig> {
+    resolve_embedding_with_defaults(
+        config,
+        None,
+        config.rag_embedding_model(),
+        config.resolve_rag_fastembed_model_dir(),
+    )
+}
+
+pub(super) fn resolve_embedding_with_defaults(
+    config: &ResolvedConfig,
+    provider: Option<&str>,
+    model: Option<&str>,
+    model_dir: Option<PathBuf>,
+) -> Result<pkms_rag::EmbeddingProviderConfig> {
     let runtime = config.runtime_inputs();
-    let provider = runtime.non_empty_var(RAG_EMBEDDING_PROVIDER_ENV);
-    let model = runtime
-        .non_empty_var(RAG_EMBEDDING_MODEL_ENV)
-        .or_else(|| config.rag_embedding_model());
-    let model_dir = runtime_path(config, RAG_FASTEMBED_MODEL_DIR_ENV)
-        .or_else(|| config.resolve_rag_fastembed_model_dir());
+    let provider = runtime
+        .non_empty_var(RAG_EMBEDDING_PROVIDER_ENV)
+        .or(provider);
+    let model = runtime.non_empty_var(RAG_EMBEDDING_MODEL_ENV).or(model);
+    let model_dir = runtime_path(config, RAG_FASTEMBED_MODEL_DIR_ENV).or(model_dir);
     pkms_rag::embedding_provider_config(provider, model, model_dir.as_deref())
         .context("failed to read RAG embedding provider configuration")
 }

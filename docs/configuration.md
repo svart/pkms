@@ -4,6 +4,9 @@
 fields are rejected, so keep only the keys documented here. Command-line flags
 and environment variables override config values only where noted.
 
+For a project directory, `pkms project` uses the repository-local
+[project settings](project.md#project-settings) in `.pkms.toml`.
+
 ## Complete Config File Example
 
 This example shows every accepted TOML key. The column defaults have two

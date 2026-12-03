@@ -161,28 +161,36 @@ impl LocalFileLinkChecker {
         let Some(page_spec) = page_spec.filter(|spec| !spec.is_empty()) else {
             return true;
         };
-        // org-pdftools may add a position, annotation, or search after the page.
-        let page_end = ["++", ";;", "??"]
-            .iter()
-            .filter_map(|separator| page_spec.find(separator))
-            .min()
-            .unwrap_or(page_spec.len());
-        let page_number = &page_spec[..page_end];
-        let Ok(page) = page_number.parse::<usize>() else {
+        let Some(page) = pdf_page_number(page_spec) else {
             return false;
         };
-        if page == 0 || !page_number.bytes().all(|byte| byte.is_ascii_digit()) {
-            return false;
-        }
+        self.pdf_page_count(&path).is_none_or(|count| page <= count)
+    }
 
-        let path = path.canonicalize().unwrap_or(path);
-        self.pdf_page_counts
+    /// Return the physical page count when Poppler can read it.
+    pub fn pdf_page_count(&self, path: &Path) -> Option<usize> {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        *self
+            .pdf_page_counts
             .lock()
             .expect("PDF page count cache poisoned")
             .entry(path)
             .or_insert_with_key(|path| pdf_page_count(path))
-            .is_none_or(|count| page <= count)
     }
+}
+
+/// Parse an Org PDF page locator, including optional position or search data.
+pub fn pdf_page_number(page_spec: &str) -> Option<usize> {
+    let page_end = ["++", ";;", "??"]
+        .iter()
+        .filter_map(|separator| page_spec.find(separator))
+        .min()
+        .unwrap_or(page_spec.len());
+    let page_number = &page_spec[..page_end];
+    if !page_number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    page_number.parse::<usize>().ok().filter(|page| *page > 0)
 }
 
 fn pdf_page_count(path: &Path) -> Option<usize> {

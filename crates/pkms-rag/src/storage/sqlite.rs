@@ -623,16 +623,31 @@ fn upsert_chunk(tx: &Transaction<'_>, record: &ChunkRecord) -> Result<bool> {
     let outgoing_ids_json =
         serde_json::to_string(&record.outgoing_ids).context("failed to encode outgoing IDs")?;
     let heading_path_text = record.heading_path.join(" / ");
-    let existing_hash = tx
+    let existing = tx
         .query_row(
-            "SELECT content_hash FROM chunks WHERE chunk_id = ?",
-            [&record.chunk_id],
-            |row| row.get::<_, String>(0),
+            r#"
+            SELECT content_hash,
+                   note_id = ? AND title = ? AND aliases_json = ? AND tags_json = ?
+                   AND heading_path_text = ? AND body = ?
+            FROM chunks WHERE chunk_id = ?
+            "#,
+            params![
+                record.note_id,
+                record.title,
+                aliases_json,
+                tags_json,
+                heading_path_text,
+                record.body,
+                record.chunk_id
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
         )
         .optional()
-        .context("failed to query existing chunk hash")?;
+        .context("failed to query existing chunk state")?;
 
-    if existing_hash.as_deref() == Some(&record.content_hash) {
+    if let Some((hash, same_fts)) = &existing
+        && hash == &record.content_hash
+    {
         tx.execute(
             r#"
             UPDATE chunks
@@ -672,7 +687,9 @@ fn upsert_chunk(tx: &Transaction<'_>, record: &ChunkRecord) -> Result<bool> {
             ],
         )
         .context("failed to refresh unchanged chunk metadata")?;
-        refresh_fts(tx, record)?;
+        if !same_fts {
+            refresh_fts(tx, record, true)?;
+        }
         sync_chunk_links(tx, record)?;
         return Ok(false);
     }
@@ -720,17 +737,22 @@ fn upsert_chunk(tx: &Transaction<'_>, record: &ChunkRecord) -> Result<bool> {
         ],
     )
     .context("failed to upsert chunk")?;
-    refresh_fts(tx, record)?;
+    if !existing.as_ref().is_some_and(|(_, same_fts)| *same_fts) {
+        refresh_fts(tx, record, existing.is_some())?;
+    }
     sync_chunk_links(tx, record)?;
     Ok(true)
 }
 
-fn refresh_fts(tx: &Transaction<'_>, record: &ChunkRecord) -> Result<()> {
-    tx.execute(
-        "DELETE FROM chunks_fts WHERE chunk_id = ?",
-        [&record.chunk_id],
-    )
-    .context("failed to delete stale FTS row")?;
+fn refresh_fts(tx: &Transaction<'_>, record: &ChunkRecord, replace: bool) -> Result<()> {
+    // The FTS key is unindexed. Skip the full scan for a new chunk.
+    if replace {
+        tx.execute(
+            "DELETE FROM chunks_fts WHERE chunk_id = ?",
+            [&record.chunk_id],
+        )
+        .context("failed to delete stale FTS row")?;
+    }
     tx.execute(
         r#"
         INSERT INTO chunks_fts (
@@ -875,10 +897,23 @@ fn delete_chunk_side_tables(tx: &Transaction<'_>, chunk_id: &str) -> Result<()> 
 }
 
 fn delete_stale_chunks(tx: &Transaction<'_>) -> Result<u64> {
-    let chunk_ids = query_strings(tx, "SELECT chunk_id FROM chunks WHERE stale = 1")?;
-    for chunk_id in &chunk_ids {
-        delete_chunk_side_tables(tx, chunk_id)?;
+    if !tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM chunks WHERE stale = 1)",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(0);
     }
+    tx.execute(
+        "DELETE FROM chunks_fts WHERE chunk_id IN (SELECT chunk_id FROM chunks WHERE stale = 1)",
+        [],
+    )
+    .context("failed to delete stale chunk FTS rows")?;
+    tx.execute(
+        "DELETE FROM links WHERE source_chunk_id IN (SELECT chunk_id FROM chunks WHERE stale = 1)",
+        [],
+    )
+    .context("failed to delete stale chunk links")?;
     let chunks_deleted = tx
         .execute("DELETE FROM chunks WHERE stale = 1", [])
         .context("failed to delete stale chunks")?;
