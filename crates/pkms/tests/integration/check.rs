@@ -1147,3 +1147,64 @@ fn test_check_self_link_human_output() {
         stdout
     );
 }
+
+pub(super) fn mixed_check_fixture() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("mixed");
+    fs::create_dir(&root).unwrap();
+    write_file(&root, ".pkms.toml", "");
+    write_file(
+        &root,
+        "note.org",
+        "#+title: Org note\n\n* API\n:PROPERTIES:\n:CUSTOM_ID: org-api\n:END:\n\n[[file:guide.md::#repeat-1][Second heading]]\n",
+    );
+    write_file(
+        &root,
+        "guide.md",
+        "# Guide\n\n## Repeat\n\n## Repeat\n\n[Org API][api]\n\n![Image](image.svg)\n\n[api]: note.org#org-api\n",
+    );
+    write_file(&root, "image.svg", "<svg/>");
+    dir
+}
+
+pub(super) fn run_mixed_check(root: &Path, args: &[&str]) -> (serde_json::Value, ExitStatus) {
+    let config = setup_test_config_home();
+    let mut command = Command::new(pkms_binary());
+    configure_test_command(&mut command, config.path());
+    let result = command
+        .current_dir(root)
+        .args(args)
+        .args(["--output-format", "json"])
+        .output()
+        .unwrap();
+    let value = serde_json::from_slice(&result.stdout).unwrap_or_else(|_| {
+        panic!(
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        )
+    });
+    (value, result.status)
+}
+
+#[test]
+fn test_check_mixed_local_project_without_web() {
+    let dir = mixed_check_fixture();
+    let root = dir.path().join("mixed");
+    let (report, status) = run_mixed_check(&root, &["check", "--file-links"]);
+    assert!(status.success(), "{report}");
+    assert_eq!(report["healthy"], true);
+
+    write_file(
+        &root,
+        "broken.md",
+        "# Broken\n\n[Absent][target]\n\n[target]: guide.md#repeat-2\n",
+    );
+    let (report, status) = run_mixed_check(&root, &["check", "--file-links"]);
+    assert_eq!(status.code(), Some(1), "{report}");
+    let issues = report["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 1, "{report}");
+    assert_eq!(issues[0]["line"], 3);
+    assert_eq!(issues[0]["target"], "guide.md#repeat-2");
+    assert_eq!(issues[0]["message"], "section missing");
+}

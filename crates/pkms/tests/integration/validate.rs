@@ -745,3 +745,24 @@ fn test_pdf_links_check_paths_and_pages() {
         serde_json::json!([invalid_page, missing])
     );
 }
+
+#[test]
+fn test_validate_mixed_local_project_without_web() {
+    let dir = super::check::mixed_check_fixture();
+    let root = dir.path().join("mixed");
+    let (report, status) = super::check::run_mixed_check(&root, &["validate", "guide.md"]);
+    assert!(status.success(), "{report}");
+    assert_eq!(report["healthy"], true);
+    assert_eq!(report["title"], "Guide");
+    assert!(report.get("uuid").is_none());
+
+    write_file(
+        &root,
+        "invalid.md",
+        "# Invalid\n\n![Missing](missing.svg)\n",
+    );
+    let (report, status) = super::check::run_mixed_check(&root, &["validate", "invalid.md"]);
+    assert!(status.success(), "{report}");
+    assert_eq!(report["healthy"], false);
+    assert_eq!(report["issues"][0]["target"], "missing.svg");
+}

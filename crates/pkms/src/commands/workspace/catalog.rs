@@ -76,8 +76,7 @@ impl Document<'_> {
 
 pub(super) struct Catalog<'a> {
     pub documents: Vec<Document<'a>>,
-    #[cfg(feature = "web")]
-    pub projects: std::collections::BTreeMap<&'a str, pkms_web::Project>,
+    pub projects: std::collections::BTreeMap<&'a str, pkms_db::project::Project>,
 }
 
 #[derive(Serialize)]
@@ -91,9 +90,8 @@ pub(super) struct OutlineHeading<'a> {
 
 pub(super) fn headings<'a>(
     doc: &'a Document<'_>,
-    #[cfg(feature = "web")] catalog: &'a Catalog<'_>,
+    catalog: &'a Catalog<'_>,
 ) -> Vec<OutlineHeading<'a>> {
-    #[cfg(feature = "web")]
     if !doc
         .path
         .extension()
@@ -135,7 +133,6 @@ pub(super) fn load_where(
     workspace: &Workspace,
     select: impl Fn(&WorkspaceSource) -> bool,
 ) -> Result<Catalog<'_>> {
-    #[cfg(feature = "web")]
     let mut projects = std::collections::BTreeMap::new();
     let mut documents = Vec::new();
     for source in workspace.sources.iter().filter(|source| select(source)) {
@@ -174,10 +171,7 @@ pub(super) fn load_where(
                 }
             }
             SourceKind::Project => {
-                #[cfg(feature = "web")]
                 projects.insert(source.name.as_str(), read_project(source, &mut documents)?);
-                #[cfg(not(feature = "web"))]
-                bail!("Project source '{}' requires the web feature", source.name);
             }
         }
         // Keep each source's alias and Org ID namespace available even when
@@ -194,17 +188,15 @@ pub(super) fn load_where(
     }
     Ok(Catalog {
         documents,
-        #[cfg(feature = "web")]
         projects,
     })
 }
 
-#[cfg(feature = "web")]
 fn read_project<'a>(
     source: &'a WorkspaceSource,
     documents: &mut Vec<Document<'a>>,
-) -> Result<pkms_web::Project> {
-    let project = pkms_web::Project::scan_scoped(&source.root, &source.include_paths)
+) -> Result<pkms_db::project::Project> {
+    let project = pkms_db::project::Project::scan_scoped(&source.root, &source.include_paths)
         .with_context(|| format!("Cannot scan project source '{}'", source.name))?;
     for doc in project.corpus() {
         let path = source.root.join(doc.path);

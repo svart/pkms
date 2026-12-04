@@ -342,11 +342,7 @@ fn get(
                 .map_or(target.as_str(), |(_, key)| key);
             let id = doc.id_locations(key).next().map(|_| key);
             let headings = if args.heading.is_some() || args.headings {
-                catalog::headings(
-                    doc,
-                    #[cfg(feature = "web")]
-                    &catalog,
-                )
+                catalog::headings(doc, &catalog)
             } else {
                 Vec::new()
             };

@@ -180,7 +180,9 @@ directory once, including when links form a cycle or use symbolic links.
 A source name must identify a single directory in the selected workspace.
 A project with no outgoing links can omit the table. Links to the personal
 `db_root` use the settings in `pkms.toml`; projects keep their RAG settings
-in their own `.pkms.toml`. Project sources require the `web` build feature.
+in their own `.pkms.toml`. Linked CLI reads, including `check` and
+`validate`, scan Markdown and Org in project sources with the default build.
+The viewer and the separate `project` command still use the `web` feature.
 
 For [supported commands](commands.md#linked-workspaces), PKMS selects the
 nearest directory with `.pkms.toml`. It uses that root's alias from the user

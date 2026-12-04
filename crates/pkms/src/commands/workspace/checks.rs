@@ -121,7 +121,7 @@ fn collect_issues<'a>(
                     .push(doc.destination(line, None));
             }
         }
-        if selection.filetags {
+        if selection.filetags && links::is_org(doc) {
             for (tags, message) in pkms_org::parser::validate_filetags_format(&doc.text) {
                 issues.push(Issue {
                     location: doc.destination(1, None),

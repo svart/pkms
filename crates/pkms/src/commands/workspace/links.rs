@@ -104,7 +104,6 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                         edges.push(declared_edge(doc, line, declared, Err("invalid PDF page")));
                         continue;
                     }
-                    #[cfg(feature = "web")]
                     if project_asset(catalog, doc, &declared).is_some() {
                         continue;
                     }
@@ -150,7 +149,6 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
             edges.push(declared_edge(doc, line, declared_target, target));
         }
     }
-    #[cfg(feature = "web")]
     project_edges(catalog, &paths, &mut edges);
     edges
 }
@@ -236,7 +234,6 @@ fn attachment_asset(doc: &Document<'_>, raw: &str, line: usize) -> Option<Asset>
     })
 }
 
-#[cfg(feature = "web")]
 fn project_asset(catalog: &Catalog<'_>, doc: &Document<'_>, raw: &str) -> Option<Asset> {
     let project = catalog.projects.get(doc.source.name.as_str())?;
     let (path, fragment) =
@@ -247,7 +244,7 @@ fn project_asset(catalog: &Catalog<'_>, doc: &Document<'_>, raw: &str) -> Option
     })
 }
 
-fn is_org(doc: &Document<'_>) -> bool {
+pub(super) fn is_org(doc: &Document<'_>) -> bool {
     doc.path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("org"))
@@ -275,7 +272,6 @@ fn declared_edge<'a>(
     }
 }
 
-#[cfg(feature = "web")]
 fn project_edges<'a>(
     catalog: &'a Catalog<'a>,
     paths: &HashMap<&Path, &'a Document<'a>>,
@@ -305,7 +301,7 @@ fn project_edges<'a>(
                 };
                 edges.push(asset_edge(doc, line, raw.to_owned(), asset));
             } else if !is_org(doc) {
-                let target = match pkms_web::local_link_candidate(&doc.path, false, raw) {
+                let target = match pkms_db::project::local_link_candidate(&doc.path, false, raw) {
                     Ok(Some(candidate)) => paths
                         .get(candidate.path.as_path())
                         .ok_or("file is outside the visible document inventory")
@@ -362,7 +358,6 @@ fn section_line(
     section: &str,
     org_search: bool,
 ) -> Option<usize> {
-    #[cfg(feature = "web")]
     if let Some(project) = catalog.projects.get(doc.source.name.as_str()) {
         return project.section_line(
             doc.path.strip_prefix(&doc.source.root).ok()?.to_str()?,
@@ -370,7 +365,6 @@ fn section_line(
             org_search,
         );
     }
-    let _ = catalog;
     if org_search
         && let Some(pattern) = section
             .strip_prefix('/')
