@@ -1,6 +1,6 @@
 # Crate: pkms-web
 
-`crates/pkms-web` owns project document discovery and the local viewer used
+`crates/pkms-web` owns the local viewer used
 by `pkms serve`. It provides a browser reader, launcher, and interactive graph
 through a foreground HTTP server. Loopback routes share a versioned in-memory
 snapshot. The embedded RAG reader uses the rendering facade.
@@ -40,8 +40,7 @@ snapshot. The embedded RAG reader uses the rendering facade.
 | `lib.rs` | Narrow public viewer config, request, startup, and serving facade. |
 | `serve/mod.rs` | Private viewer module wiring and shared page assets. |
 | `serve/http.rs` | HTTP request routing and response handling. |
-| `serve/project.rs` | Project discovery, link resolution, and relation index. |
-| `serve/project/cli.rs`, `serve/project/linked.rs` | Headless project queries and source-aware document projection for the linked viewer. |
+| `serve/project.rs` | Project document links, relation panels, and asset responses. |
 | `serve/navigation.rs` | Search ranking, destinations, and graph projection. |
 | `serve/workspace.rs`, `serve/workspace-nav.js` | Workspace HTML and same-document reader/graph navigation. |
 | `serve/palette.js`, `serve/graph.js` | Launcher and lazy graph interactions, including tab-local layout restoration. |
@@ -81,9 +80,8 @@ snapshot. The embedded RAG reader uses the rendering facade.
 
 ## Boundaries
 
-`pkms-web` uses `pkms-org` for Org and `pkms-md` for Markdown parsing. It must not depend on `pkms`,
-`pkms-db`, `pkms-rag`, or `pkms-task`. CLI parsing and the editor-opening
-callback live in the umbrella crate.
+`pkms-web` uses `pkms-db` for the mixed inventory and resolved links,
+`pkms-org` for Org graphs, and `pkms-md` for Markdown parser events.
 
 ## Related Docs
 

@@ -4,6 +4,10 @@
 `pkms` crate adapts CLI arguments and output formatting; this crate performs
 the database-oriented work.
 
+The `project` module provides mixed Org and Markdown discovery, link and
+section resolution, relation overlays, and PDF page checks. The web viewer
+uses this inventory to render navigation and serve declared assets.
+
 ## Responsibilities
 
 - Whole-database health checks and note validation.

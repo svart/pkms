@@ -451,7 +451,7 @@ impl ServerState<'_> {
     }
 }
 
-pub type NoteInventory = Vec<(PathBuf, SystemTime, u64)>;
+pub use pkms_db::project::NoteInventory;
 
 fn scan_inventory(
     config: &WebConfig,

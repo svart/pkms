@@ -46,7 +46,8 @@ The dependency direction is intentionally one-way:
 - `pkms` may depend on all domain crates.
 - `pkms-db`, `pkms-rag`, `pkms-task`, and `pkms-web` may depend on `pkms-org`.
 - `pkms-db` and `pkms-rag` may depend on the leaf `pkms-tokens` crate.
-- `pkms-web` uses the leaf `pkms-md` crate for Markdown parsing.
+- `pkms-db` and `pkms-web` use `pkms-md` for Markdown parsing.
+- `pkms-web` uses the mixed document inventory and resolver from `pkms-db`.
 - Leaf crates have no dependencies on other PKMS crates.
 - Domain crates must not depend on `pkms` or on each other unless the boundary
   check explicitly allows it.
@@ -112,7 +113,7 @@ See [Note Database Commands](note-database-commands.md).
 ### Project Commands
 
 `pkms project check`, `search`, `links`, and `backlinks` use the document
-inventory and link resolver in `pkms-web` for one project root. With both
+inventory and link resolver in `pkms-db` for one project root. With both
 `web` and `rag`, the project adapter passes that inventory to `pkms-rag`
 for indexing and retrieval. Each project owns its settings and index.
 See [Project documentation](project.md).

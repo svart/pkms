@@ -83,7 +83,7 @@ pub(super) fn render_inline(
 
 fn render_project_link(document: &Document, target: &str, desc: Option<&str>) -> String {
     let label = desc.unwrap_or(target);
-    if let Some((href, image)) = document.link_href(target) {
+    if let Some((href, image)) = super::project::link_href(document, target) {
         return if image {
             render_image_figure(&escape_html(&href), label)
         } else {
@@ -579,25 +579,7 @@ pub(crate) fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&decoded).to_string()
 }
 
-pub(super) fn percent_decode_url_path(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let Ok(hex) = std::str::from_utf8(&bytes[index + 1..index + 3])
-            && let Ok(byte) = u8::from_str_radix(hex, 16)
-        {
-            decoded.push(byte);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8_lossy(&decoded).into_owned()
-}
+pub(super) use pkms_db::project::percent_decode_url_path;
 
 #[cfg(test)]
 mod tests {

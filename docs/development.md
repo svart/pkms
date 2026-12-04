@@ -179,8 +179,9 @@ skills/                     # agent skills for note and pkms workflows
 Dependency direction is intentionally one-way: `pkms` may depend on all domain
 crates; `pkms-db`, `pkms-rag`, `pkms-task`, and `pkms-web` may depend on
 `pkms-org`; `pkms-db` and `pkms-rag` may also depend on the leaf `pkms-tokens`
-crate. Domain crates must not depend on peer domain crates or on the umbrella
-`pkms` crate, and `pkms-tokens` must not depend on any domain crate, unless
+crate. The viewer depends on `pkms-db`, and both can use `pkms-md`.
+Domain crates must not depend on the umbrella `pkms` crate or on peer domain
+crates unless
 `scripts/check-crate-boundaries.sh` explicitly allows the edge. Run the script
 after changing manifests. It checks all-feature transitive dependency trees,
 not only direct manifest entries.

@@ -598,7 +598,7 @@ fn project_asset_response(state: &ServeState<'_>, query: Option<&str>) -> Result
     let asset = (|| {
         let project = state.workspace?.project.as_ref()?;
         let document = project.document(&query_param(query, "file")?)?;
-        project.asset(document, &query_param(query, "target")?)
+        project::asset(project, document, &query_param(query, "target")?)
     })();
     Ok(match asset {
         Some((content_type, body)) => HttpResponse {

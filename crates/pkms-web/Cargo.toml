@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
-ignore = "0.4"
+pkms-db = { path = "../pkms-db" }
 katex = "0.4.6"
 pkms-md = { path = "../pkms-md" }
 pkms-org = { path = "../pkms-org" }

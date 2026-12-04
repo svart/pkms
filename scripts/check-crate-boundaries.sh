@@ -61,6 +61,9 @@ for package in "${domain_packages[@]}"; do
   package_tree="$(tree_for "$package")"
   forbidden=(pkms)
   for candidate in "${domain_packages[@]}"; do
+    if [[ "$candidate" == pkms-db && "$package" == pkms-web ]]; then
+      continue
+    fi
     if [[ "$candidate" != "$package" && "$candidate" != pkms-org ]]; then
       forbidden+=("$candidate")
     fi

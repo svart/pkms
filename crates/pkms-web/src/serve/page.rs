@@ -124,7 +124,7 @@ pub(super) fn render_project_html(
         eyebrow: &document.id,
         request_path: &document.id,
         contents: &contents,
-        additional_panels: &project.context_panel(document),
+        additional_panels: &super::project::context_panel(project, document),
         heading: &heading,
         body_class,
         body: &body,
@@ -188,7 +188,7 @@ fn project_org_body(
 
 fn project_markdown_destination(document: &Document, target: &str) -> String {
     let target = target.trim();
-    if let Some((href, _)) = document.link_href(target) {
+    if let Some((href, _)) = super::project::link_href(document, target) {
         return href;
     }
     if target.starts_with("//")

@@ -2929,6 +2929,8 @@ version = "2.5.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "ignore",
+ "pkms-md",
  "pkms-org",
  "pkms-tokens",
  "rayon",
@@ -3014,8 +3016,8 @@ name = "pkms-web"
 version = "2.13.0"
 dependencies = [
  "anyhow",
- "ignore",
  "katex",
+ "pkms-db",
  "pkms-md",
  "pkms-org",
  "pulldown-cmark",

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 pub mod commands;
 pub mod link_check;
+pub mod project;
 
 #[derive(Debug, Clone)]
 pub struct NoteCreationConfig {
