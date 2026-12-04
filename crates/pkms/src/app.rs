@@ -1,8 +1,9 @@
 use crate::cli::{Cli, OutputFormat};
-use crate::config::{Config, ResolvedConfig};
+use crate::config::{Config, ResolvedConfig, project::ProjectConfig};
 use crate::environment::RuntimeInputs;
 use crate::output::OutputContext;
 use anyhow::Result;
+use std::path::Path;
 use std::process::ExitCode;
 
 pub struct App {
@@ -15,6 +16,7 @@ impl App {
         cli: &Cli,
         runtime: RuntimeInputs,
         user_config: Option<Config>,
+        project_root: Option<&Path>,
     ) -> Result<Self> {
         let output = OutputContext {
             format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
@@ -37,6 +39,19 @@ impl App {
                 let config = Config::default().resolve(Some(path), runtime)?;
                 return Ok(App { config, output });
             }
+        }
+        if let Some(root) = project_root {
+            ProjectConfig::load(root)?;
+            let config = Config {
+                #[cfg(feature = "rag")]
+                rag: Some(crate::config::RagConfig {
+                    rag_db: Some(pkms_rag::DEFAULT_RAG_DB.into()),
+                    ..crate::config::RagConfig::default()
+                }),
+                ..Config::default()
+            }
+            .resolve(Some(root.to_owned()), runtime)?;
+            return Ok(App { config, output });
         }
         let config = match user_config {
             Some(config) => config,

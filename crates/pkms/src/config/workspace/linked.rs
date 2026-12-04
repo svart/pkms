@@ -1,9 +1,6 @@
 use super::{SourceConfig, SourceKind, Workspace, WorkspaceSource};
 use crate::{
-    config::{
-        Config, canonicalize_or_abs,
-        project::{PROJECT_CONFIG, ProjectConfig},
-    },
+    config::{Config, canonicalize_or_abs, project::ProjectConfig},
     environment::RuntimeInputs,
 };
 use anyhow::{Context, Result, ensure};
@@ -19,6 +16,7 @@ pub(crate) fn resolve_linked(
     config_dir: &Path,
     runtime: &RuntimeInputs,
     requested: Option<&str>,
+    project_root: Option<&Path>,
 ) -> Result<Option<Workspace>> {
     let graph = LinkedConfig {
         config,
@@ -53,6 +51,13 @@ pub(crate) fn resolve_linked(
                 .find(|(alias, _)| *alias == name)
                 .map(|(_, root)| (name.to_owned(), root))
         }
+    } else if let Some(root) = project_root {
+        let name = direct
+            .iter()
+            .find_map(|(alias, path)| (path == root).then_some(*alias))
+            .or_else(|| root.file_name().and_then(|name| name.to_str()))
+            .context("Cannot name the workspace from its directory")?;
+        Some((name.to_owned(), root.to_owned()))
     } else {
         let mut local = None;
         if let Some(cwd) = &runtime.current_dir {
@@ -62,15 +67,6 @@ pub(crate) fn resolve_linked(
                 }
                 if let Some((alias, _)) = direct.iter().find(|(_, path)| path == root) {
                     local = Some(((*alias).to_owned(), root.to_owned()));
-                    break;
-                }
-                if root.join(PROJECT_CONFIG).is_file() && ProjectConfig::load(root)?.links.is_some()
-                {
-                    let name = root
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .context("Cannot name the workspace from its directory")?;
-                    local = Some((name.to_owned(), root.to_owned()));
                     break;
                 }
             }

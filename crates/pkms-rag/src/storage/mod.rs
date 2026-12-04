@@ -144,6 +144,23 @@ impl RagIndex {
         sqlite::ingest_records(&mut connection, records, embedding_provider, full_rebuild)
     }
 
+    pub(crate) fn ingest_with_embedding_max_body_chars(
+        &self,
+        records: &[RetrievalRecord],
+        embedding_provider: &dyn EmbeddingProvider,
+        embedding_max_body_chars: usize,
+    ) -> Result<IngestSummary> {
+        let mut connection = sqlite::connect(&self.db_path)?;
+        sqlite::ingest_records_with_progress(
+            &mut connection,
+            records,
+            embedding_provider,
+            true,
+            embedding_max_body_chars,
+            |_| {},
+        )
+    }
+
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchResult>> {
         let connection = sqlite::connect(&self.db_path)?;
         sqlite::search(&connection, query, limit)

@@ -25,11 +25,15 @@ const RAG_FASTEMBED_MODEL_DIR_ENV: &str = "PKMS_RAG_FASTEMBED_MODEL_DIR";
 const DEFAULT_RAG_HOST: &str = "127.0.0.1";
 const DEFAULT_RAG_PORT: u16 = 7337;
 
-pub fn run(command_ctx: &CommandContext<'_>, command: &RagCommand) -> Result<()> {
+pub fn run(
+    command_ctx: &CommandContext<'_>,
+    command: &RagCommand,
+    local_project: bool,
+) -> Result<()> {
     match command {
         RagCommand::Status(args) => run_status(command_ctx, args),
         RagCommand::Ingest(args) => run_ingest(command_ctx, args),
-        RagCommand::Index(args) => run_index(command_ctx, args),
+        RagCommand::Index(args) => run_index(command_ctx, args, local_project),
         RagCommand::Search(args) => run_search(command_ctx, args),
         RagCommand::Retrieve(args) => run_retrieve(command_ctx, args),
         RagCommand::Serve(args) => run_serve(command_ctx, args),
@@ -53,9 +57,29 @@ fn run_ingest(command_ctx: &CommandContext<'_>, args: &RagIngestArgs) -> Result<
     render_ingest_summary(command_ctx.output(), &summary)
 }
 
-fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()> {
+fn run_index(
+    command_ctx: &CommandContext<'_>,
+    args: &RagIndexArgs,
+    local_project: bool,
+) -> Result<()> {
     if args.output_format.is_some() || command_ctx.output().is_structured() {
         bail!("--output-format is not supported by pkms rag index");
+    }
+    if local_project {
+        #[cfg(not(feature = "web"))]
+        bail!("Project indexing requires the web feature. Use --db PATH for an Org database.");
+        #[cfg(feature = "web")]
+        {
+            anyhow::ensure!(
+                args.rag_db.is_none(),
+                "Set index_dir in the project's .pkms.toml or use --db PATH with --rag-db for an Org database"
+            );
+            return super::project::retrieval::run(
+                command_ctx,
+                &crate::cli::ProjectCommand::Index,
+                Some(args),
+            );
+        }
     }
     let provider_config = resolve_index_embedding_provider_config(command_ctx.config(), args)?;
     let db_path = resolve_rag_db(args.rag_db.as_ref(), command_ctx.config());
@@ -523,13 +547,19 @@ fn resolve_index_embedding_provider_config(
     args: &RagIndexArgs,
 ) -> Result<pkms_rag::EmbeddingProviderConfig> {
     let mut provider_config = resolve_embedding_provider_config(config)?;
-    if let Some(embedding_batch_size) = args.embedding_batch_size
-        && let pkms_rag::EmbeddingProviderConfig::FastEmbed { batch_size, .. } =
-            &mut provider_config
+    apply_embedding_batch_size(&mut provider_config, args.embedding_batch_size);
+    Ok(provider_config)
+}
+
+pub(super) fn apply_embedding_batch_size(
+    provider: &mut pkms_rag::EmbeddingProviderConfig,
+    requested: Option<usize>,
+) {
+    if let Some(embedding_batch_size) = requested
+        && let pkms_rag::EmbeddingProviderConfig::FastEmbed { batch_size, .. } = provider
     {
         *batch_size = embedding_batch_size;
     }
-    Ok(provider_config)
 }
 
 fn runtime_path(config: &ResolvedConfig, key: &str) -> Option<PathBuf> {

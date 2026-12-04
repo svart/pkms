@@ -1,4 +1,4 @@
-use crate::cli::{ProjectArgs, ProjectCommand, RagRetrieveMode};
+use crate::cli::{ProjectCommand, RagIndexArgs, RagRetrieveMode};
 use crate::command_context::CommandContext;
 use crate::commands::rag;
 use crate::config::project::ProjectConfig;
@@ -14,7 +14,11 @@ use std::path::{Path, PathBuf};
 
 const INDEX_NAME: &str = "pkms-project-rag.sqlite3";
 
-pub(super) fn run(context: &CommandContext<'_>, args: &ProjectArgs) -> Result<()> {
+pub(in crate::commands) fn run(
+    context: &CommandContext<'_>,
+    command: &ProjectCommand,
+    index_args: Option<&RagIndexArgs>,
+) -> Result<()> {
     let output = context.output();
     let root = context.config().resolved_db_root();
     ensure!(
@@ -47,7 +51,7 @@ pub(super) fn run(context: &CommandContext<'_>, args: &ProjectArgs) -> Result<()
         limit,
         mode,
         max_token_budget,
-    } = &args.command
+    } = command
     {
         ensure!(
             path.is_file(),
@@ -107,11 +111,25 @@ pub(super) fn run(context: &CommandContext<'_>, args: &ProjectArgs) -> Result<()
             })
             .collect(),
     };
-    match args.command {
+    match command {
         ProjectCommand::Index => {
-            let provider = provider_from_config(&embedding_config()?)?;
+            let mut provider_config = embedding_config()?;
+            if let Some(args) = index_args {
+                rag::apply_embedding_batch_size(&mut provider_config, args.embedding_batch_size);
+                eprintln!("Indexing project {} at {}", root.display(), path.display());
+            }
+            let provider = provider_from_config(&provider_config)?;
+            if index_args.is_some_and(|args| args.force_rebuild) {
+                RagIndex::remove_files(&path)?;
+            }
             let index = RagIndex::open(path)?;
-            let summary = source.index(&index, provider.as_ref())?;
+            let summary = source.index_with_embedding_max_body_chars(
+                &index,
+                provider.as_ref(),
+                index_args
+                    .and_then(|args| args.embedding_max_body_chars)
+                    .unwrap_or(pkms_rag::DEFAULT_EMBEDDING_MAX_BODY_CHARS),
+            )?;
             rag::render_ingest_summary(output, &summary)
         }
         ProjectCommand::Status => {

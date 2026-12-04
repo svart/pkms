@@ -55,6 +55,19 @@ impl ProjectSource<'_> {
         index: &RagIndex,
         provider: &dyn EmbeddingProvider,
     ) -> Result<IngestSummary> {
+        self.index_with_embedding_max_body_chars(
+            index,
+            provider,
+            crate::DEFAULT_EMBEDDING_MAX_BODY_CHARS,
+        )
+    }
+
+    pub fn index_with_embedding_max_body_chars(
+        &self,
+        index: &RagIndex,
+        provider: &dyn EmbeddingProvider,
+        embedding_max_body_chars: usize,
+    ) -> Result<IngestSummary> {
         let mut records = Vec::new();
         for doc in &self.documents {
             let note = note_record(doc);
@@ -62,7 +75,7 @@ impl ProjectSource<'_> {
             records.push(RetrievalRecord::Note(note));
             records.extend(chunks.into_iter().map(RetrievalRecord::Chunk));
         }
-        index.ingest(&records, provider, true)
+        index.ingest_with_embedding_max_body_chars(&records, provider, embedding_max_body_chars)
     }
 }
 

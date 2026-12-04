@@ -14,7 +14,7 @@ pub fn run(context: &CommandContext<'_>, args: &ProjectArgs) -> Result<ExitCode>
         &args.command,
         ProjectCommand::Index | ProjectCommand::Status | ProjectCommand::Retrieve { .. }
     ) {
-        retrieval::run(context, args)?;
+        retrieval::run(context, &args.command, None)?;
         return Ok(ExitCode::SUCCESS);
     }
     let output = context.output();

@@ -4,8 +4,10 @@
 fields are rejected, so keep only the keys documented here. Command-line flags
 and environment variables override config values only where noted.
 
-For a project directory, `pkms project` uses the repository-local
-[project settings](project.md#project-settings) in `.pkms.toml`.
+Place `.pkms.toml` at a project root to select that project when running PKMS
+from the root or any subdirectory. An empty file is enough. If multiple
+ancestors have a config, the nearest one wins. Use the repository-local
+[project settings](project.md#project-settings) to configure RAG and links.
 
 ## Personal Config Example
 
@@ -49,7 +51,7 @@ notes and daily notes. Relative directory values are resolved under `db_root`.
 
 | Configuration option | Environment variable | CLI flag | Notes |
 |---|---|---|---|
-| `db_root` | `PKMS_DB_ROOT` | global `--db PATH` | Resolution order is `--db`, then `PKMS_DB_ROOT`, then `db_root`. One of them is required. |
+| `db_root` | `PKMS_DB_ROOT` | global `--db PATH` | Automatic database selection uses `--db`, then `PKMS_DB_ROOT`, then the nearest `.pkms.toml` directory, then the personal `db_root`. |
 | `new_notes_dir` | - | - | Directory for `pkms new --create`. Defaults to `roam`. |
 | `daily_notes_dir` | - | - | Directory for daily notes when `[tasks].inbox = "daily"`. Defaults to `new_notes_dir`. |
 | `ignore_patterns` | - | - | Glob-style patterns skipped during recursive `.org` discovery. |
@@ -60,6 +62,10 @@ absolute values inside the config `db_root` are re-rooted onto the selected
 database (`/notes/roam` becomes `<--db>/roam`), and absolute values outside it
 fall back to the defaults, so an explicit database never receives new notes
 in another one.
+
+Tasks, note creation, and other single-database commands use the selected
+project's Org files and default note directories. Workspace-aware commands
+also follow the project's outgoing links.
 
 ## Tasks, Agenda, And Columns
 
@@ -102,8 +108,11 @@ are resolved under `db_root`; environment path overrides are used as written.
 | - | - | `pkms rag serve --host HOST` | RAG HTTP bind host. Defaults to `127.0.0.1`. |
 | - | - | `pkms rag serve --port PORT` | RAG HTTP bind port. Defaults to `7337`. |
 
-`pkms rag index` is text-only, rejects `--output-format`, and uses the resolved
-`db_root` as its notes source. `pkms rag serve` also uses `db_root` unless
+`pkms rag index` is text-only. In a project selected by `.pkms.toml`, it
+indexes project documents with the local settings and index directory. It
+requires both `web` and `rag` for this mode. With an explicit database or
+outside a project, it indexes the resolved Org database.
+`pkms rag serve` uses the resolved Org root unless
 `--notes-root` or `--index-source` is passed for that foreground server run.
 
 ## Diagnostics And Output
@@ -173,11 +182,10 @@ A project with no outgoing links can omit the table. Links to the personal
 `db_root` use the settings in `pkms.toml`; projects keep their RAG settings
 in their own `.pkms.toml`. Project sources require the `web` build feature.
 
-For [supported commands](commands.md#linked-workspaces), PKMS looks up from
-the current directory for a project named in the user links or a project with
-a `[links]` table in its `.pkms.toml`. A project found through its own
-configuration uses its directory name if there is no alias for that root in
-the user links. When no enclosing project is selected, the user `[links]`
+For [supported commands](commands.md#linked-workspaces), PKMS selects the
+nearest directory with `.pkms.toml`. It uses that root's alias from the user
+links when available, or its directory name. If no local config is found, PKMS
+can also select an enclosing project named in the user links. Otherwise, the user `[links]`
 table enables the personal workspace. Run `pkms info` to see the effective
 sources and the chain by which PKMS reached each one.
 

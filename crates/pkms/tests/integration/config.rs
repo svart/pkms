@@ -110,3 +110,57 @@ fn test_init_config_ndjson_emits_single_json_line() {
         config_home.path().join("pkms.toml").to_string_lossy()
     );
 }
+
+#[test]
+fn local_config_selects_the_root_for_tasks_and_note_creation() {
+    let dir = tempfile::tempdir().unwrap();
+    let personal = dir.path().join("personal");
+    let project = dir.path().join("project");
+    let subdir = project.join("docs");
+    let config_home = dir.path().join("config");
+    for path in [&personal, &subdir, &config_home] {
+        fs::create_dir_all(path).unwrap();
+    }
+    write_config(&config_home, &personal);
+    fs::write(project.join(".pkms.toml"), "").unwrap();
+    for (root, title) in [(&personal, "Personal task"), (&project, "Project task")] {
+        fs::write(root.join("tasks.org"), format!("* TODO {title}\n")).unwrap();
+    }
+
+    let invoke = |cwd: &Path, args: &[&str], env_root: Option<&Path>| {
+        let mut command = Command::new(pkms_binary());
+        configure_test_command(&mut command, &config_home);
+        if let Some(root) = env_root {
+            command.env("PKMS_DB_ROOT", root);
+        }
+        let output = command
+            .current_dir(cwd)
+            .args(["--output-format", "json"])
+            .args(args)
+            .output()
+            .unwrap();
+        parse_json_stdout(&output)
+    };
+
+    let list_args = ["task", "list"];
+    let result = invoke(&subdir, &list_args, None);
+    assert_eq!(result["total"], 1);
+    assert_eq!(result["items"][0]["title"], "Project task");
+
+    let result = invoke(&subdir, &list_args, Some(&personal));
+    assert_eq!(result["items"][0]["title"], "Personal task");
+    let result = invoke(
+        &subdir,
+        &["--db", personal.to_str().unwrap(), "task", "list"],
+        Some(&project),
+    );
+    assert_eq!(result["items"][0]["title"], "Personal task");
+    let result = invoke(dir.path(), &list_args, None);
+    assert_eq!(result["items"][0]["title"], "Personal task");
+
+    let result = invoke(&subdir, &["new", "Local note", "--create"], None);
+    let path = Path::new(result["path"].as_str().unwrap());
+    assert!(path.starts_with(&project));
+    assert!(path.is_file());
+    assert!(!personal.join("roam").exists());
+}

@@ -140,7 +140,12 @@ notes remain the authority.
 
 ## Source Selection
 
-`pkms rag index` exports org notes from the resolved `pkms` database root.
+With a local `.pkms.toml`, `pkms rag index` uses the project's corpus and the
+same SQLite index as `pkms project index`. A project index takes its path from
+`[rag].index_dir` in `.pkms.toml` and defaults to
+`.data/pkms-project-rag.sqlite3`. Use `--db PATH` to select an Org database
+explicitly. Otherwise, outside a marked project, `pkms rag index` exports
+Org notes from the resolved database root.
 
 Use `pkms rag ingest` when you already have retrieval NDJSON and want to upsert
 it into the selected RAG database:

@@ -232,7 +232,7 @@ pkms rag retrieve "agenda inspect tasks" --limit 5 --mode hybrid
 pkms rag serve --host 127.0.0.1 --port 7337
 ```
 
-`pkms rag` builds and queries a local SQLite retrieval index. The RAG database
+`pkms rag` builds and queries a local SQLite retrieval index. The Org index
 path resolves from `--rag-db`, `PKMS_RAG_DB`, `[rag].rag_db`, then the default
 `.data/pkms-rag.sqlite3`.
 
@@ -240,7 +240,10 @@ path resolves from `--rag-db`, `PKMS_RAG_DB`, `[rag].rag_db`, then the default
 last successful full rebuild in UTC. JSON reports it as Unix seconds in
 `last_indexed_at`, or `null` before the first completed rebuild.
 
-`pkms rag index` rebuilds from the resolved `pkms` database root. Use
+`pkms rag index` rebuilds from the resolved database root. Inside a project
+marked by `.pkms.toml`, it uses the project's document index and settings
+when built with `web,rag`. Set `[rag].index_dir` for the project index path.
+Use
 `pkms rag ingest retrieval-export.ndjson` to upsert retrieval NDJSON instead.
 
 `pkms rag serve` uses the resolved database root by default, and accepts
@@ -253,8 +256,8 @@ files before rebuilding from scratch.
 index run. `--embedding-max-body-chars N` controls how much chunk body text is
 included in embedding input for one index run.
 
-`pkms rag index` is text-only. It writes rebuild progress to stderr, prints the
-final summary to stdout, and rejects `--output-format`.
+`pkms rag index` is text-only. It writes index diagnostics to stderr, prints
+the final summary to stdout, and rejects `--output-format`.
 
 `pkms rag retrieve` returns cited chunks with `hybrid`, `bm25`, or `dense`
 scoring. Text output separates results with blank lines; JSON returns the full

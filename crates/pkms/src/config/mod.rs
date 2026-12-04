@@ -86,7 +86,7 @@ pub struct TaskConfig {
     pub inbox: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RagConfig {
     pub rag_db: Option<PathBuf>,

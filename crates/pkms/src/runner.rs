@@ -15,13 +15,26 @@ pub fn run(cli: &Cli) -> ExitCode {
     let output = OutputContext {
         format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
     };
+    let project_root = if cli.db.is_none()
+        && cli.workspace.is_none()
+        && runtime.var_os("PKMS_DB_ROOT").is_none()
+        && !matches!(cli.command, Command::InitConfig(_))
+    {
+        runtime
+            .current_dir
+            .as_deref()
+            .and_then(config::project::find_root)
+            .map(std::path::Path::to_path_buf)
+    } else {
+        None
+    };
     let mut user_config = None;
     if cli.workspace.is_some() || commands::workspace::implicit_scope(cli, &runtime) {
         let config = match App::load_user_config(&runtime) {
             Ok(config) => config,
             Err(error) => return app::startup_error(&output, &error),
         };
-        match commands::workspace::select(cli, &config, &runtime) {
+        match commands::workspace::select(cli, &config, &runtime, project_root.as_deref()) {
             Ok(Some(workspace)) => {
                 return match commands::workspace::run(cli, &workspace, &config, &runtime, &output) {
                     Ok(code) => code,
@@ -32,13 +45,13 @@ pub fn run(cli: &Cli) -> ExitCode {
             Err(error) => return app::command_error(&output, &error),
         }
     }
-    let app = match App::from_cli(cli, runtime, user_config) {
+    let app = match App::from_cli(cli, runtime, user_config, project_root.as_deref()) {
         Ok(app) => app,
         Err(e) => return app::startup_error(&output, &e),
     };
 
     let command_ctx = CommandContext::new(&app.config, &app.output);
-    match dispatch(cli, &command_ctx) {
+    match dispatch(cli, &command_ctx, project_root.is_some()) {
         Ok(code) => {
             tracing::debug!(command = cli.command.name(), "command completed");
             code
@@ -50,7 +63,9 @@ pub fn run(cli: &Cli) -> ExitCode {
     }
 }
 
-fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
+fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) -> Result<ExitCode> {
+    #[cfg(not(feature = "rag"))]
+    let _ = local_project;
     let ctx = command_ctx.output();
     Ok(match &cli.command {
         Command::Check(args) => {
@@ -135,7 +150,11 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
         Command::Task(args) => commands::task::run(command_ctx, &args.command)?,
         Command::Tags(args) => success(commands::tags::run(command_ctx, args))?,
         #[cfg(feature = "rag")]
-        Command::Rag(args) => success(commands::rag::run(command_ctx, &args.command))?,
+        Command::Rag(args) => success(commands::rag::run(
+            command_ctx,
+            &args.command,
+            local_project,
+        ))?,
         Command::Path(args) => success(commands::path::run(
             command_ctx,
             &commands::path::options_from_args(args),

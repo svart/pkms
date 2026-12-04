@@ -1,8 +1,8 @@
 # Project documentation
 
 Run `pkms project` from the project root or a subdirectory. PKMS checks the
-current directory and its parents for `.pkms.toml`, up to and including the
-first Git root. If it finds no config, it uses the current directory. Use
+current directory and its parents for the nearest `.pkms.toml`. If it finds
+no config, it uses the current directory. Use
 `--path /path/to/project` to select a root explicitly. Build PKMS with `web`
 for project commands and `web,rag` to include indexing and retrieval.
 
@@ -80,6 +80,8 @@ status again and repeat the retrieval. Index refreshes changed
 passages and removes rows for files that are no longer in the corpus. The
 default database is `.data/pkms-project-rag.sqlite3` under the project root.
 The project commands do not use the personal Org database or its RAG path.
+With a local `.pkms.toml`, `pkms rag index --force-rebuild` also works from
+the project root or a subdirectory and recreates the same project index.
 
 Project retrieval indexes discovered text by section and returns cited line
 ranges. Standalone `pdf:` markers in Org source companions are kept with the

@@ -9,7 +9,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
-use std::process::ExitCode;
+use std::{path::Path, process::ExitCode};
 
 mod analytics;
 mod catalog;
@@ -60,13 +60,19 @@ pub(crate) fn select(
     cli: &Cli,
     config: &Config,
     runtime: &RuntimeInputs,
+    project_root: Option<&Path>,
 ) -> Result<Option<Workspace>> {
     let config_dir = runtime
         .config_dir
         .as_deref()
         .context("Could not find XDG config directory")?;
-    if let Some(workspace) = resolve_linked(config, config_dir, runtime, cli.workspace.as_deref())?
-    {
+    if let Some(workspace) = resolve_linked(
+        config,
+        config_dir,
+        runtime,
+        cli.workspace.as_deref(),
+        project_root,
+    )? {
         return Ok(Some(workspace));
     }
     cli.workspace

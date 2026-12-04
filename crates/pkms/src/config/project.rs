@@ -5,22 +5,18 @@ use std::path::PathBuf;
 
 pub(super) const PROJECT_CONFIG: &str = ".pkms.toml";
 
+pub(crate) fn find_root(cwd: &Path) -> Option<&Path> {
+    cwd.ancestors()
+        .find(|root| root.join(PROJECT_CONFIG).is_file())
+}
+
 #[cfg(feature = "web")]
 pub(crate) fn resolve_root(explicit: Option<&Path>, cwd: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit {
         return Ok(path.to_owned());
     }
     let cwd = cwd.context("Cannot determine the current project directory")?;
-    for directory in cwd.ancestors() {
-        if directory.join(PROJECT_CONFIG).is_file() {
-            return Ok(directory.to_owned());
-        }
-        // A nested repository has its own project scope.
-        if directory.join(".git").exists() {
-            break;
-        }
-    }
-    Ok(cwd.to_owned())
+    Ok(find_root(cwd).unwrap_or(cwd).to_owned())
 }
 
 #[derive(serde::Deserialize, Default)]

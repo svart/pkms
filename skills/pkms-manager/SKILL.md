@@ -12,10 +12,13 @@ exact flags matter.
 ## Project directories
 
 For repository documentation, run `pkms project --help` and choose the
-project root with `--path` (defaults to the current directory). Use
+project root with `--path` (defaults to the nearest `.pkms.toml` directory or
+the current directory). A local `.pkms.toml` also selects the project for
+ordinary PKMS commands. Use
 `project check`, `search`, `links` and `backlinks` for direct navigation.
 Use `project status`, `index` and `retrieve` for the project's own RAG
-index. See [Project documentation](../../docs/project.md) for commands and
+index. From inside a marked project, `pkms rag index --force-rebuild`
+recreates that project's index. See [Project documentation](../../docs/project.md) for commands and
 output details.
 
 ## Linked workspaces
