@@ -485,10 +485,6 @@ pub fn note_inventory(
         .collect()
 }
 
-pub fn project_inventory(root: &Path, prefixes: &[PathBuf]) -> Result<NoteInventory> {
-    project::inventory_scoped(root, prefixes)
-}
-
 fn epoch_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

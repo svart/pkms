@@ -640,13 +640,13 @@ home = "notes-alias"
     let sources = http_get(host, "/workspace/sources");
     let refresh_start = std::time::Instant::now();
     fs::write(
-        notes.join("guide.org"),
-        "#+title: Refreshed guide\n\n* Proof\n",
+        notes.join("new.md"),
+        "# Refreshed guide\n\n## New anchor\n\nMixed refresh.\n",
     )
     .unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let refreshed = loop {
-        let response = http_get(host, "/?file=notes%3Aguide.org");
+        let response = http_get(host, "/?file=notes%3Anew.md");
         if response.contains("Refreshed guide") || std::time::Instant::now() >= deadline {
             break response;
         }
@@ -679,6 +679,7 @@ home = "notes-alias"
     assert_eq!(found[0]["source"], "notes");
     assert!(sources.contains("[\"notes\",\"project\"]"));
     assert!(refreshed.contains("Refreshed guide"));
+    assert!(refreshed.contains("id=\"new-anchor\""));
 }
 
 #[test]

@@ -1,13 +1,11 @@
-use super::{Diagnostic, Document, Evidence, Format, Link, Project, Relation, RelationKind};
+use super::{Diagnostic, Document, Evidence, Link, Project, Relation, RelationKind};
 use std::path::{Path, PathBuf};
 
-pub struct LinkedDocument {
+pub struct LinkedDocument<'a> {
     pub reference: String,
-    pub source: String,
-    pub root: PathBuf,
-    pub path: PathBuf,
-    pub title: String,
-    pub content: String,
+    pub source: &'a str,
+    pub root: &'a Path,
+    pub document: &'a Document,
 }
 
 #[derive(Clone, Copy)]
@@ -24,16 +22,16 @@ pub enum LinkedTarget<'a> {
 
 impl Project {
     /// Build a viewer from documents and links already selected by the caller.
-    pub fn from_linked_documents(documents: Vec<LinkedDocument>) -> Self {
+    pub fn from_linked_documents(documents: Vec<LinkedDocument<'_>>) -> Self {
         let documents = documents
             .into_iter()
             .map(|input| {
-                let format = Format::from_path(&input.path).unwrap_or(Format::Text);
-                let mut document =
-                    Document::new(input.reference, input.path, format, input.content);
-                document.title = input.title;
-                document.linked_root = Some(input.root);
-                document.linked_source = Some(input.source);
+                let mut document = input.document.clone();
+                document.id = input.reference;
+                document.linked_root = Some(input.root.to_owned());
+                document.linked_source = Some(input.source.to_owned());
+                document.links.clear();
+                document.source_anchors.clear();
                 (document.id.clone(), document)
             })
             .collect();

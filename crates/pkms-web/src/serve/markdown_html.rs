@@ -1,7 +1,8 @@
 use super::highlight::highlight_code;
-use super::inline::percent_encode;
+use super::inline::{escape_html, percent_encode};
 use pkms_md::{self as markdown, MarkdownHeading, Mode};
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Tag, TagEnd, html};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct RenderedMarkdown {
     pub(super) body: String,
@@ -84,7 +85,35 @@ fn render(content: &str, mode: Mode, destination: &impl Fn(&str) -> String) -> R
     });
 
     let mut body = String::new();
-    html::push_html(&mut body, events.into_iter());
+    let anchors = markdown::anchors(&headings);
+    let mut counts = BTreeMap::new();
+    for anchor in &anchors {
+        *counts.entry(anchor.as_str()).or_insert(0usize) += 1;
+    }
+    let line_anchors: BTreeSet<_> = headings
+        .iter()
+        .map(|heading| format!("h-{}", heading.line_number))
+        .collect();
+    let mut anchors = anchors.iter();
+    html::push_html(
+        &mut body,
+        events.into_iter().flat_map(|event| {
+            let alias = if matches!(event, Event::Start(Tag::Heading { .. })) {
+                anchors.next().filter(|anchor| {
+                    !line_anchors.contains(*anchor) && counts[anchor.as_str()] == 1
+                })
+            } else {
+                None
+            };
+            let alias = alias.map(|anchor| {
+                Event::Html(CowStr::from(format!(
+                    "<span id=\"{}\" class=\"project-line-anchor\"></span>",
+                    escape_html(anchor)
+                )))
+            });
+            alias.into_iter().chain([event])
+        }),
+    );
     RenderedMarkdown { body, headings }
 }
 

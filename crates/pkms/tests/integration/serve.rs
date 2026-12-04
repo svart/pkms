@@ -1074,6 +1074,8 @@ fn test_serve_project_documents_and_citations() {
         assert!(index.contains("href=\"/?file=docs%2Fhistory.md#h-7\""));
         let history = http_get(host, "/?file=docs%2Fhistory.md");
         assert!(history.contains("<h2 id=\"h-7\">Stable <code>release</code></h2>"));
+        assert!(history.contains("id=\"stable-release\""));
+        assert!(history.contains("id=\"2024\""));
         assert!(index.contains("target=docs%2Fpaper.pdf%23page%3D5#page=5"));
         assert!(index.contains("data-current-graph"));
         let section = http_get(host, "/?file=docs%2Fsection.org");

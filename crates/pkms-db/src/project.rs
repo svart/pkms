@@ -35,6 +35,7 @@ impl Format {
     }
 }
 
+#[derive(Clone)]
 pub struct Section {
     pub title: String,
     pub level: usize,
@@ -42,6 +43,7 @@ pub struct Section {
     anchor: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct Document {
     pub id: String,
     pub path: PathBuf,
@@ -60,6 +62,7 @@ pub struct Document {
     pub linked_source: Option<String>,
 }
 
+#[derive(Clone)]
 pub enum Link {
     Document {
         id: String,
@@ -146,7 +149,7 @@ pub fn inventory_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<NoteInvento
     inventory_with_rules(root, prefixes, &[])
 }
 
-pub(crate) fn inventory_with_rules(
+pub fn inventory_with_rules(
     root: &Path,
     prefixes: &[PathBuf],
     ignore_patterns: &[String],

@@ -2,10 +2,7 @@ use super::{analytics, catalog, links};
 use crate::{
     cli::ServeArgs,
     commands::serve::announce_start,
-    config::{
-        Config,
-        workspace::{SourceKind, Workspace},
-    },
+    config::{Config, workspace::Workspace},
     editor,
     environment::RuntimeInputs,
     output::OutputContext,
@@ -31,16 +28,24 @@ impl LinkedView for View<'_> {
                     doc.path.as_path(),
                     (reference.clone(), doc.source.name.as_str()),
                 );
-                LinkedDocument {
+                let relative = doc
+                    .path
+                    .strip_prefix(&doc.source.root)?
+                    .to_str()
+                    .ok_or_else(|| anyhow::anyhow!("Unsupported document path"))?;
+                let document = catalog.projects[doc.source.name.as_str()]
+                    .document(relative)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("Document missing from the project inventory: {relative}")
+                    })?;
+                Ok(LinkedDocument {
                     reference,
-                    source: doc.source.name.clone(),
-                    root: doc.source.root.clone(),
-                    path: doc.path.clone(),
-                    title: doc.title.clone(),
-                    content: doc.text.clone(),
-                }
+                    source: &doc.source.name,
+                    root: &doc.source.root,
+                    document,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
         let mut project = Project::from_linked_documents(documents);
         for doc in &catalog.documents {
             let (reference, owner) = &owners[doc.path.as_path()];
@@ -110,12 +115,11 @@ impl LinkedView for View<'_> {
     fn inventory(&self) -> Result<NoteInventory> {
         let mut entries = Vec::new();
         for source in &self.workspace.sources {
-            let files = if source.kind == SourceKind::Project {
-                pkms_web::project_inventory(&source.root, &source.include_paths)?
-            } else {
-                pkms_web::note_inventory(&source.root, false, &source.ignore_patterns)?
-            };
-            entries.extend(files);
+            entries.extend(pkms_db::project::inventory_with_rules(
+                &source.root,
+                &source.include_paths,
+                &source.ignore_patterns,
+            )?);
         }
         entries.sort();
         entries.dedup();
