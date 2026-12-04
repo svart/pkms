@@ -9,20 +9,27 @@ from the root or any subdirectory. An empty file is enough. If multiple
 ancestors have a config, the nearest one wins. Use the repository-local
 [project settings](project.md#project-settings) to configure RAG and links.
 
-## Personal Config Example
+## Example Project Layout
 
-This example shows settings for a single Org database. Set column defaults
-with either a top-level `columns = [...]` list or the source-specific
-`[columns.*]` sections shown below.
+In `~/.config/pkms.toml`, select the project PKMS opens from directories without
+a local marker. This file can also supply application-wide embedding defaults.
 
 ```toml
-default_project = "/home/user/Documents/org"
+default_project = "~/Documents/org"
+
+[rag]
+embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+```
+
+Generate a starter user config with `pkms init-config --project ~/Documents/org`.
+
+In `~/Documents/org/.pkms.toml`, set note locations, Org task settings, and
+outgoing links for the personal project.
+
+```toml
 new_notes_dir = "roam"
 daily_notes_dir = "roam/daily"
 ignore_patterns = [".attach", "*.bak"]
-
-# Alternative global task table default:
-# columns = ["Id", "Date", "State", "Type", "Prio", "Tags", "Project", "Note", "Heading"]
 
 [columns.pkms]
 tasks = ["Id", "State", "Prio", "Tags", "Note", "Heading"]
@@ -35,13 +42,38 @@ inbox = "Inbox"
 open_todo_states = ["TODO", "WAITING", "IN-PROGRESS"]
 closed_todo_states = ["DONE"]
 
-[rag]
-embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-fastembed_model_dir = "models/paraphrase-multilingual-MiniLM-L12-v2"
+[links]
+phd = "~/work/phd"
+all-scenario = "~/work/all-scenario"
 ```
 
-Generate a starter file with `pkms init-config`, or write a `default_project` value at
-generation time with `pkms init-config --project PATH`.
+A marker at `~/work/all-scenario/.pkms.toml` is enough to select that project
+from anywhere under its root. With the defaults, Org and Markdown are indexed
+together in `~/work/all-scenario/.data/pkms-rag.sqlite3`. Add settings there
+when that project needs its own scan rules or index directory.
+
+In `~/work/phd/.pkms.toml`, configure PhD's index and the projects it can
+search.
+
+```toml
+[rag]
+index_dir = ".data"
+mode = "bm25"
+
+[links]
+org = "~/Documents/org"
+all-scenario = "../all-scenario"
+```
+
+Run `pkms info` from each root to confirm selection and links. To try a build
+in isolation, choose an unused SQLite filename in a temporary directory, then
+pass the same path to both commands.
+
+```bash
+index_dir=$(mktemp -d)
+PKMS_RAG_EMBEDDING_PROVIDER=hash pkms rag index --force-rebuild --rag-db "$index_dir/project.sqlite3"
+pkms rag retrieve "search phrase" --mode bm25 --rag-db "$index_dir/project.sqlite3"
+```
 
 ## Database And Note Paths
 
@@ -57,7 +89,7 @@ root's `.pkms.toml` can set `new_notes_dir`, `daily_notes_dir`, and
 | `default_project` | `PKMS_PROJECT_ROOT` | global `--project PATH` | Automatic database selection uses `--project`, then `PKMS_PROJECT_ROOT`, then the nearest `.pkms.toml` directory, then the configured `default_project`. |
 | `new_notes_dir` | - | - | Directory for `pkms new --create`. Defaults to `roam`. |
 | `daily_notes_dir` | - | - | Directory for daily notes when `[tasks].inbox = "daily"`. Defaults to `new_notes_dir`. |
-| `ignore_patterns` | - | - | Glob-style patterns skipped during recursive `.org` discovery. |
+| `ignore_patterns` | - | - | Glob-style patterns skipped during Org and Markdown discovery. |
 
 Relative `new_notes_dir` and `daily_notes_dir` values resolve against the
 effective db root. When `--project` or `PKMS_PROJECT_ROOT` overrides the configured default,
@@ -152,23 +184,8 @@ keyboard-interactive prompts are never attempted.
 
 ## Linked workspaces
 
-Declare outgoing links in each project's root `.pkms.toml`. For example,
-the personal project at `~/Documents/org/.pkms.toml` can link to two others:
-
-```toml
-[links]
-phd = "~/work/phd"
-all-scenario = "~/work/all-scenario"
-```
-
-A linked project can declare its own outgoing links. For example, at
-`~/work/phd/.pkms.toml`:
-
-```toml
-[links]
-org = "~/Documents/org"
-all-scenario = "../all-scenario"
-```
+Declare outgoing links in each project’s root `.pkms.toml`. See the
+[example project layout](#example-project-layout) for a three-project setup.
 
 Paths can be absolute, start with `~/`, or be relative to the file that
 declares them. PKMS follows links recursively and visits each canonical

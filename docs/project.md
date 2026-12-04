@@ -60,9 +60,9 @@ pkms rag retrieve "query in natural language" --limit 5 --output-format json
 pkms rag retrieve '"specific term"' --mode bm25 --path-prefix docs
 ```
 
-Status reports drift as `source.missing_notes`, `source.changed_notes` and
-`source.orphaned_index_notes`. When any is nonzero, run index, then check
-status again and repeat the retrieval. Index refreshes changed
+Status reports drift for each source under `sources`. Check `missing_notes`,
+`changed_notes`, and `outside_scope_notes`. Rebuild the affected source's
+index at its owning project, then check status and repeat the retrieval. Index refreshes changed
 passages and removes rows for files that are no longer in the corpus. The
 default database is `.data/pkms-rag.sqlite3` under the project root.
 Run `pkms rag index --force-rebuild` in the project or select its root

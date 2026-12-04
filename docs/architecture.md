@@ -139,7 +139,7 @@ See [TODO and Agenda](todo-agenda.md) and [Task System Design](task-system.md).
 ### Web Viewer
 
 `pkms serve` is compiled only with `--features web`. On loopback, its
-foreground process monitors the active Org database, project, or linked
+foreground process monitors the selected project and its linked
 sources and refreshes the in-memory reader and graph. The command adapter lives
 in `pkms`, while document rendering, route handling, static assets, KaTeX,
 Syntect, and preview behavior live in `pkms-web`. See [Web Viewer](web.md).

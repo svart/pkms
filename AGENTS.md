@@ -7,8 +7,8 @@ in `docs/`.
 
 ## Project Target
 
-`pkms` is a local-first personal knowledge management CLI for org-roam style
-notes. The project optimizes for predictable command-line behavior, parseable
+`pkms` is a local-first CLI for knowledge projects containing Org and Markdown
+documents. The project optimizes for predictable command-line behavior, parseable
 output, deterministic IDs, and safe operation on a user's notes database.
 
 The philosophy is simple:
@@ -75,11 +75,11 @@ or behavior has changed.
 
 `pkms` is primarily a stateless single-run CLI:
 
-- Parse args, resolve config, load org files, compute, print, exit.
+- Parse args, resolve the project, load the documents needed by the command, compute, print, exit.
 - Keep normal commands free of implicit persistent caches, databases, daemons,
   and watch mode.
 - `pkms serve` is the foreground local HTTP viewer. On loopback it refreshes
-  the in-memory view from the active Org database, project, or linked sources.
+  the shared project catalog for the selected root and its linked sources.
 - Ordinary read commands use the mixed project catalog. The `pkms` crate
   selects sources and follows configured links.
 - `pkms rag index` builds an explicit SQLite retrieval index per root. `pkms rag serve` runs in the foreground. Source documents remain
