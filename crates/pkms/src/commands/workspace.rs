@@ -160,11 +160,11 @@ fn path(
     output: &OutputContext,
 ) -> Result<()> {
     let catalog = catalog::load(workspace)?;
-    let (from, from_line) = catalog::resolve(workspace, &catalog.documents, &args.from)?;
-    let (to, _) = catalog::resolve(workspace, &catalog.documents, &args.to)?;
+    let from = catalog::resolve(workspace, &catalog, &args.from)?;
+    let to = catalog::resolve(workspace, &catalog, &args.to)?;
     let edges = links::collect(&catalog, home);
-    let start = from.destination(from_line, None);
-    let route = links::shortest_path(&edges, &start, &to.path);
+    let start = from.destination(from.line);
+    let route = links::shortest_path(&edges, &start, &to.document.path);
     if output.is_structured() {
         output.print_structured(&serde_json::json!({
             "from": args.from,
@@ -336,45 +336,58 @@ fn get(
     let items = targets
         .iter()
         .map(|(target, position)| {
-            let (doc, line) = catalog::resolve(workspace, &catalog.documents, target)?;
-            let key = target
-                .split_once(':')
-                .map_or(target.as_str(), |(_, key)| key);
-            let id = doc.id_locations(key).next().map(|_| key);
-            let headings = if args.heading.is_some() || args.headings {
-                catalog::headings(doc, &catalog)
+            let selection = catalog::resolve(workspace, &catalog, target)?;
+            let doc = selection.document;
+            ensure!(
+                args.heading.is_none() || selection.fragment.is_none(),
+                "Choose a section using either the target fragment or --heading"
+            );
+            let headings =
+                if args.heading.is_some() || args.headings || selection.fragment.is_some() {
+                    catalog::headings(doc, &catalog)
+                } else {
+                    Vec::new()
+                };
+            let section = if let Some(title) = &args.heading {
+                let mut matching = headings
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, heading)| heading.title == title);
+                let found = matching
+                    .next()
+                    .with_context(|| format!("Heading not found: {title}"))?;
+                ensure!(matching.next().is_none(), "Ambiguous heading: {title}");
+                Some(found)
             } else {
-                Vec::new()
-            };
-            let (line, content) = match &args.heading {
-                Some(title) => {
-                    let mut matching = headings
+                selection.fragment.as_ref().and_then(|_| {
+                    headings
                         .iter()
                         .enumerate()
-                        .filter(|(_, heading)| heading.title == title);
-                    let (index, heading) = matching
-                        .next()
-                        .with_context(|| format!("Heading not found: {title}"))?;
-                    ensure!(matching.next().is_none(), "Ambiguous heading: {title}");
-                    let lines = doc.text.lines().skip(heading.line_number - 1);
-                    let end = headings[index + 1..]
-                        .iter()
-                        .find(|entry| entry.level <= heading.level);
-                    let length =
-                        end.map_or(usize::MAX, |entry| entry.line_number - heading.line_number);
-                    (
-                        heading.line_number,
-                        std::borrow::Cow::Owned(lines.take(length).collect::<Vec<_>>().join("\n")),
-                    )
-                }
-                None => (
-                    position.unwrap_or(line),
+                        .find(|(_, heading)| heading.line_number == selection.line)
+                })
+            };
+            let (line, content) = if let Some((index, heading)) = section {
+                let end = headings[index + 1..]
+                    .iter()
+                    .find(|entry| entry.level <= heading.level);
+                let length =
+                    end.map_or(usize::MAX, |entry| entry.line_number - heading.line_number);
+                let text = doc
+                    .text
+                    .split_inclusive('\n')
+                    .skip(heading.line_number - 1)
+                    .take(length)
+                    .collect::<String>();
+                (heading.line_number, std::borrow::Cow::Owned(text))
+            } else {
+                (
+                    position.unwrap_or(selection.line),
                     std::borrow::Cow::Borrowed(doc.text.as_str()),
-                ),
+                )
             };
             let estimated_tokens = pkms_tokens::count_tokens(&content, args.encoding);
             Ok(DocumentOutput {
-                destination: doc.destination(line, id),
+                destination: selection.destination(line),
                 content: (!args.no_content).then_some(content),
                 estimated_tokens,
                 headings: args.headings.then_some(headings),
@@ -477,8 +490,8 @@ fn open(workspace: &Workspace, args: &crate::cli::OpenArgs, output: &OutputConte
     let destinations = targets
         .iter()
         .map(|(target, position)| {
-            let (doc, line) = catalog::resolve(workspace, &catalog.documents, target)?;
-            Ok(doc.destination(position.unwrap_or(line), None))
+            let selection = catalog::resolve(workspace, &catalog, target)?;
+            Ok(selection.destination(position.unwrap_or(selection.line)))
         })
         .collect::<Result<Vec<_>>>()?;
     for location in &destinations {

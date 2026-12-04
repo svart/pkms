@@ -272,7 +272,7 @@ pub(super) fn suggest(
     let graph = connectivity(&edges);
     let mut reports = Vec::new();
     for (target, _) in targets {
-        let (doc, _) = catalog::resolve(workspace, &catalog.documents, &target)?;
+        let doc = catalog::resolve(workspace, &catalog, &target)?.document;
         let location = doc.destination(1, None);
         let neighbors = graph.get(doc.path.as_path());
         let target_tags: BTreeSet<_> = doc.org.filetags.iter().collect();

@@ -148,7 +148,9 @@ pub(super) fn serve(
         .as_deref()
         .map(|target| {
             let catalog = catalog::load(workspace)?;
-            let (doc, line) = catalog::resolve(workspace, &catalog.documents, target)?;
+            let selection = catalog::resolve(workspace, &catalog, target)?;
+            let doc = selection.document;
+            let line = selection.line;
             let primary = analytics::unique_documents(&catalog)
                 .find(|entry| entry.path == doc.path)
                 .unwrap_or(doc);

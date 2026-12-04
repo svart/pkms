@@ -50,11 +50,8 @@ pub(super) fn run(
     let selected = if args.target == "-" {
         None
     } else {
-        Some(catalog::resolve(
-            workspace,
-            &catalog.documents,
-            &args.target,
-        )?)
+        let selection = catalog::resolve(workspace, &catalog, &args.target)?;
+        Some((selection.document, selection.line))
     };
 
     let mut names = BTreeMap::new();

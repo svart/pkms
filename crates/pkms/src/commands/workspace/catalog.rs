@@ -67,12 +67,6 @@ impl Document<'_> {
                 .or_else(|| self.org.uuids.first().map(|id| id.as_str())),
         }
     }
-
-    pub fn id_locations(&self, id: &str) -> impl Iterator<Item = usize> + '_ {
-        let id = id.to_owned();
-        self.id_entries()
-            .filter_map(move |(candidate, line)| (candidate == id).then_some(line))
-    }
 }
 
 pub(super) struct Catalog<'a> {
@@ -179,46 +173,105 @@ fn read_project<'a>(
     Ok(project)
 }
 
+pub(super) struct Selection<'a> {
+    pub document: &'a Document<'a>,
+    pub line: usize,
+    pub fragment: Option<String>,
+    pub id: Option<&'a str>,
+}
+
+impl<'a> Selection<'a> {
+    pub fn destination(&self, line: usize) -> Destination<'a> {
+        let mut destination = self.document.destination(line, self.id);
+        if let Some(fragment) = &self.fragment {
+            destination.reference.push('#');
+            destination.reference.push_str(fragment);
+        }
+        destination
+    }
+}
+
 pub(super) fn resolve<'a>(
     workspace: &Workspace,
-    documents: &'a [Document<'a>],
+    catalog: &'a Catalog<'a>,
     target: &str,
-) -> Result<(&'a Document<'a>, usize)> {
+) -> Result<Selection<'a>> {
     let (source, key) = target_parts(workspace, target);
     ensure!(
         workspace.sources.iter().any(|entry| entry.name == source),
         "Source '{source}' is outside workspace '{}'",
         workspace.name
     );
-    let in_source = || documents.iter().filter(|doc| doc.source.name == source);
-    if let Some(doc) = in_source().find(|doc| {
-        doc.path == Path::new(key)
-            || doc
-                .path
-                .strip_prefix(&doc.source.root)
-                .is_ok_and(|path| path == Path::new(key))
-    }) {
-        return Ok((doc, 1));
+    let in_source = || {
+        catalog
+            .documents
+            .iter()
+            .filter(|doc| doc.source.name == source)
+    };
+    let at_path = |key: &str| {
+        in_source().find(|doc| {
+            doc.path == Path::new(key)
+                || doc
+                    .path
+                    .strip_prefix(&doc.source.root)
+                    .is_ok_and(|path| path == Path::new(key))
+        })
+    };
+    if let Some(document) = at_path(key) {
+        return Ok(Selection {
+            document,
+            line: 1,
+            fragment: None,
+            id: None,
+        });
     }
-    let mut matches =
-        in_source().flat_map(|doc| doc.id_locations(key).map(move |line| (doc, line)));
-    if let Some(found) = matches.next() {
+    if let Some((path, fragment)) = key.rsplit_once('#')
+        && let Some(document) = at_path(path)
+    {
+        let relative = document.path.strip_prefix(&document.source.root)?;
+        let line = catalog
+            .projects
+            .get(source)
+            .and_then(|project| project.section_line(relative.to_str()?, fragment, false))
+            .with_context(|| format!("Section '{fragment}' not found in '{path}'"))?;
+        return Ok(Selection {
+            document,
+            line,
+            fragment: Some(fragment.to_owned()),
+            id: None,
+        });
+    }
+    let mut matches = in_source().flat_map(|doc| {
+        doc.id_entries()
+            .filter_map(move |(id, line)| (id == key).then_some((doc, id, line)))
+    });
+    if let Some((document, id, line)) = matches.next() {
         ensure!(
             matches.next().is_none(),
             "Ambiguous Org ID '{key}' in source '{source}'"
         );
-        return Ok(found);
+        return Ok(Selection {
+            document,
+            line,
+            fragment: None,
+            id: Some(id),
+        });
     }
     let mut matches = in_source()
         .filter(|doc| doc.title == key || doc.org.aliases.iter().any(|alias| alias == key));
-    let found = matches
+    let document = matches
         .next()
         .with_context(|| format!("Target '{target}' not found in source '{source}'"))?;
     ensure!(
         matches.next().is_none(),
         "Ambiguous target '{target}' in source '{source}'"
     );
-    Ok((found, 1))
+    Ok(Selection {
+        document,
+        line: 1,
+        fragment: None,
+        id: None,
+    })
 }
 
 pub(super) fn target_parts<'a>(workspace: &'a Workspace, target: &'a str) -> (&'a str, &'a str) {

@@ -129,6 +129,71 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
         "all-scenario:scenario.md"
     );
 
+    let section = run(
+        "notes",
+        &["get", "all-scenario:scenario.md#example", "--headings"],
+    );
+    assert_eq!(section["line"], 3);
+    assert_eq!(section["ref"], "all-scenario:scenario.md#example");
+    assert_eq!(
+        section["content"],
+        "## Example\n\n[Personal handbook](../notes/handbook.md)\n"
+    );
+
+    use std::{io::Write as _, process::Stdio};
+    let command = || {
+        let mut command = Command::new(pkms_binary());
+        configure_test_command(&mut command, &root.join("config"));
+        command.current_dir(root.join("notes")).env("HOME", root);
+        command.args(["--output-format", "ndjson"]);
+        command
+    };
+    let run_pipe = |record: &Value, args: &[&str]| {
+        let mut child = command()
+            .args(args)
+            .arg("--from-stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{record}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let query = command()
+        .args(["query", "--content", "Personal handbook]"])
+        .output()
+        .unwrap();
+    assert!(
+        query.status.success(),
+        "{}",
+        String::from_utf8_lossy(&query.stdout)
+    );
+    let passage: Value = serde_json::from_slice(&query.stdout).unwrap();
+    assert_eq!(passage["ref"], "all-scenario:scenario.md");
+    assert_eq!(passage["line"], 5);
+    assert!(passage.get("uuid").is_none());
+    let piped = run_pipe(&passage, &["get", "--no-content"]);
+    assert_eq!(piped["ref"], passage["ref"]);
+    assert_eq!(piped["line"], passage["line"]);
+    let editor_log = root.join("editor.log");
+    let editor = format!(
+        "sh -c 'printf \"%s\\n\" \"$@\" > \"{}\"' editor",
+        editor_log.display()
+    );
+    let opened = run_pipe(&section, &["open", "--editor", &editor]);
+    assert_eq!(opened["ref"], section["ref"]);
+    assert_eq!(opened["line"], 3);
+    assert_eq!(
+        fs::read_to_string(editor_log).unwrap(),
+        format!("+3\n{}\n", root.join("all-scenario/scenario.md").display())
+    );
+
     #[cfg(feature = "rag")]
     {
         let indexes = run("phd", &["rag", "status"]);

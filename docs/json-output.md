@@ -7,7 +7,10 @@ In an active linked workspace, each navigable record carries `ref`, `source`,
 available. Use `ref` and `line` together to identify a passage. Keep the
 same workspace on both sides of a pipeline. The workspace's `get`,
 `open`, `validate`, and `suggest` commands accept these NDJSON records.
-Legacy records with just a `uuid` resolve in the home source.
+A file reference can include a heading fragment, as in
+`scenario:docs/guide.md#quick-start`. When given this target, `get` returns the
+heading block and `open` starts the editor at the heading. Both return the
+fragment in `ref`. A record with just an Org `uuid` resolves in the home source.
 
 Links return a declaring location and a destination, or an issue when the
 destination is unavailable. Citation and bibliography links also carry

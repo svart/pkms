@@ -188,8 +188,8 @@ pub(super) fn check(
     };
     let issues = collect_issues(&catalog, &edges, &selection);
     let cross_links = if let Some(pair) = &args.cross_links {
-        let (a, _) = catalog::resolve(workspace, &catalog.documents, &pair[0])?;
-        let (b, _) = catalog::resolve(workspace, &catalog.documents, &pair[1])?;
+        let a = catalog::resolve(workspace, &catalog, &pair[0])?.document;
+        let b = catalog::resolve(workspace, &catalog, &pair[1])?.document;
         let count = |from: &Path, to: &Path| {
             edges
                 .iter()
@@ -262,13 +262,14 @@ pub(super) fn validate(
     let reports = targets
         .iter()
         .map(|(target, _)| {
-            let (doc, line) = catalog::resolve(workspace, &catalog.documents, target)?;
+            let selection = catalog::resolve(workspace, &catalog, target)?;
+            let doc = selection.document;
             let issues: Vec<_> = issues
                 .iter()
                 .filter(|issue| issue.location.path == doc.path)
                 .collect();
             Ok(Validation {
-                location: doc.destination(line, None),
+                location: selection.destination(selection.line),
                 healthy: issues.is_empty(),
                 issues,
             })
