@@ -71,23 +71,24 @@ includes `content_matches_total` so consumers can detect truncation. Use
 includes a fresh `source` completeness object plus `last_indexed_at` as Unix
 seconds or `null`.
 
-## Check Output Notes
+## Check output
 
-`pkms --output-format json check --file-links` reports missing local or remote
-files in `broken_file_links`. When SSH remote file-link checking is enabled
-with `check --remote-file-links`, non-missing remote failures are reported in
-`file_link_errors` instead:
+`check` and `validate` return source-qualified records in `issues`. A local
+link finding has a kind such as `file_link`, `id_link`, or `attachment_link`.
+Explicit SSH link checks use `remote_file_link`, with `backend` and
+`error_kind` describing the outcome. Missing targets use `not_found`.
 
 ```json
 {
-  "source_uuid": "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-  "source_title": "Example Note",
-  "target_path": "/ssh:example.org:/srv/doc.org",
+  "ref": "notes:example.org",
+  "source": "notes",
+  "path": "/home/user/notes/example.org",
+  "line": 7,
+  "title": "Example Note",
+  "kind": "remote_file_link",
+  "target": "/ssh:example.org:/srv/doc.org",
   "backend": "ssh",
   "error_kind": "hostkey",
-  "message": "host example.org:22 is not present in /home/user/.ssh/known_hosts"
+  "message": "Host key verification failed"
 }
 ```
-
-`file_link_errors` makes `healthy` false. Missing remote files still use
-`broken_file_links`.

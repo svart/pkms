@@ -4,9 +4,9 @@ use super::*;
 fn test_validate_human() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) =
-        run(&["--project", root.to_str().unwrap(), "validate", "Note A"]);
+        run(&["--project", root.to_str().unwrap(), "validate", "Note B"]);
     assert!(status.success());
-    assert!(stdout.contains("Note A"));
+    assert!(stdout.contains("Note B"));
     assert!(stdout.contains("healthy"));
 }
 
@@ -23,7 +23,8 @@ fn test_validate_json() {
     ]);
     assert!(status.success());
     assert_eq!(v["title"], "Note A");
-    assert_eq!(v["healthy"], true);
+    assert_eq!(v["healthy"], false);
+    assert_eq!(issues(&v, "duplicate_id").len(), 1);
     assert!(v.get("uuid").is_some());
     assert!(v.get("outgoing").is_some());
     assert!(v.get("incoming").is_some());
@@ -67,7 +68,7 @@ fn test_validate_broken_note() {
     ]);
     assert!(status.success());
     assert_eq!(v["healthy"], false);
-    assert!(v["broken_internal"].as_array().map_or(0, |a| a.len()) >= 1);
+    assert!(!issues(&v, "id_link").is_empty());
 }
 
 #[test]
@@ -110,20 +111,12 @@ needle
     assert!(status.success());
     assert_eq!(v["healthy"], false);
     assert_eq!(
-        v["broken_files"].as_array().unwrap(),
-        &[serde_json::json!("target.org::missing")]
+        issues(&v, "file_link")[0]["target"],
+        "file:target.org::missing"
     );
-    let issues: Vec<_> = v["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|issue| issue.as_str())
-        .collect();
-    assert!(issues.contains(&"1 broken file link(s)"));
-    assert!(
-        issues.iter().all(|issue| !issue.contains("attachment")),
-        "validate should not report attachment links: {:?}",
-        issues
+    assert_eq!(
+        issues(&v, "attachment_link")[0]["target"],
+        "attachment:missing.png"
     );
 }
 
@@ -153,7 +146,7 @@ fn test_validate_skips_ssh_file_targets() {
 
     assert!(status.success(), "validate failed: {v}");
     assert_eq!(v["healthy"], true);
-    assert_eq!(v["broken_files"].as_array().unwrap().len(), 0);
+    assert_eq!(issues(&v, "file_link").len(), 0);
 }
 
 #[test]
@@ -187,13 +180,7 @@ fn test_validate_bad_filetags() {
     ]);
     assert!(status.success());
     assert_eq!(v["healthy"], false);
-    let issues: Vec<&str> = v["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|i| i.as_str())
-        .filter(|i| i.contains("filetags"))
-        .collect();
+    let issues = issues(&v, "filetags");
     assert!(
         issues.len() >= 2,
         "expected at least 2 filetags issues, got {:?}",
@@ -216,7 +203,7 @@ fn test_validate_ignores_missing_agenda_filetag() {
     let issues = v["issues"].as_array().unwrap();
     let has_agenda_issue = issues
         .iter()
-        .any(|i| i.as_str().is_some_and(|s| s.contains("agenda")));
+        .any(|i| i["message"].as_str().is_some_and(|s| s.contains("agenda")));
     assert!(
         !has_agenda_issue,
         "validate should not report missing :agenda: filetag, issues: {:?}",
@@ -308,7 +295,7 @@ fn test_link_to_heading_resolves() {
     assert!(status.success());
     assert_eq!(v["healthy"], true);
     assert!(
-        v["broken_internal"].as_array().unwrap().is_empty(),
+        issues(&v, "id_link").is_empty(),
         "link to heading UUID should not be broken"
     );
 }
@@ -344,17 +331,7 @@ fn test_validate_heading_equals_primary() {
         v["healthy"], false,
         "scenario #2: validate should detect heading equals primary"
     );
-    let issues: Vec<&str> = v["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|i| i.as_str())
-        .collect();
-    assert!(
-        issues.iter().any(|i| i.contains("Duplicate UUID")),
-        "validate issues: {:?}",
-        issues
-    );
+    assert_eq!(issues(&v, "duplicate_id").len(), 2);
 }
 
 #[test]
@@ -390,19 +367,7 @@ fn test_validate_heading_heading_same_file() {
         v["healthy"], false,
         "scenario #3: validate should detect two headings sharing UUID"
     );
-    let issues: Vec<&str> = v["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|i| i.as_str())
-        .collect();
-    assert!(
-        issues
-            .iter()
-            .any(|i| i.contains("used by multiple headings")),
-        "validate issues: {:?}",
-        issues
-    );
+    assert_eq!(issues(&v, "duplicate_id").len(), 2);
 }
 
 #[test]
@@ -443,17 +408,7 @@ fn test_validate_primary_equals_heading_other_file() {
         v["healthy"], false,
         "scenario #4: validate should detect heading matching another note's primary"
     );
-    let issues: Vec<&str> = v["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|i| i.as_str())
-        .collect();
-    assert!(
-        issues.iter().any(|i| i.contains("belongs to another note")),
-        "validate issues: {:?}",
-        issues
-    );
+    assert_eq!(issues(&v, "duplicate_id").len(), 1);
 }
 
 #[test]
@@ -499,17 +454,7 @@ fn test_validate_heading_heading_cross_file() {
         v["healthy"], false,
         "scenario #5: validate should detect heading matching another note's heading"
     );
-    let issues: Vec<&str> = v["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|i| i.as_str())
-        .collect();
-    assert!(
-        issues.iter().any(|i| i.contains("belongs to another note")),
-        "validate issues: {:?}",
-        issues
-    );
+    assert_eq!(issues(&v, "duplicate_id").len(), 1);
 }
 
 // --- self-link validate tests ---
@@ -537,14 +482,7 @@ fn test_validate_self_link_uuid() {
         "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
     ]);
     assert!(status.success());
-    let issues = v["issues"].as_array().unwrap();
-    assert!(
-        issues
-            .iter()
-            .any(|i| i.as_str().unwrap().contains("Self-link")),
-        "expected self-link issue, got: {:?}",
-        issues
-    );
+    assert_eq!(issues(&v, "self_link").len(), 1);
     assert_eq!(v["healthy"], false);
 }
 
@@ -571,14 +509,7 @@ fn test_validate_self_link_file() {
         "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
     ]);
     assert!(status.success());
-    let issues = v["issues"].as_array().unwrap();
-    assert!(
-        issues
-            .iter()
-            .any(|i| i.as_str().unwrap().contains("Self-link")),
-        "expected self-link issue, got: {:?}",
-        issues
-    );
+    assert_eq!(issues(&v, "self_link").len(), 1);
     assert_eq!(v["healthy"], false);
 }
 
@@ -610,14 +541,7 @@ fn test_validate_self_link_heading_uuid_detected() {
         "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
     ]);
     assert!(status.success());
-    let issues = v["issues"].as_array().unwrap();
-    assert!(
-        issues
-            .iter()
-            .any(|i| i.as_str().unwrap().contains("Self-link")),
-        "heading UUID linking to itself should be detected, got: {:?}",
-        issues
-    );
+    assert_eq!(issues(&v, "self_link").len(), 1);
     assert_eq!(v["healthy"], false);
 }
 
@@ -649,16 +573,11 @@ fn test_validate_self_link_file_with_heading_suggestion() {
         "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
     ]);
     assert!(status.success());
-    let issues = v["issues"].as_array().unwrap();
-    let suggestion_issue = issues.iter().find(|i| {
-        i.as_str()
-            .unwrap()
-            .contains("consider using id:aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
-    });
     assert!(
-        suggestion_issue.is_some(),
-        "expected suggestion to use UUID, got: {:?}",
-        issues
+        issues(&v, "self_link")[0]["suggestion"]
+            .as_str()
+            .unwrap()
+            .contains("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
     );
 }
 
@@ -714,6 +633,12 @@ fn test_pdf_links_check_paths_and_pages() {
         )
     };
 
+    fn issue_targets(report: &serde_json::Value) -> Vec<&str> {
+        issues(report, "file_link")
+            .iter()
+            .map(|issue| issue["target"].as_str().unwrap())
+            .collect()
+    }
     let invalid_page = "pdf:../../papers/Paper with spaces.pdf::0";
     let out_of_range = "pdf:../../papers/Paper with spaces.pdf::3";
     let missing = "pdf:../../papers/missing.pdf::1";
@@ -722,29 +647,20 @@ fn test_pdf_links_check_paths_and_pages() {
     assert_eq!(validation["outgoing"], 6);
     assert_eq!(validation["healthy"], false);
     assert_eq!(
-        validation["broken_files"],
-        serde_json::json!([out_of_range, invalid_page, missing])
+        issue_targets(&validation),
+        [out_of_range, invalid_page, missing]
     );
     assert_eq!(fs::read_to_string(&calls).unwrap(), "called\n");
 
     let (check, status) = run(&["check", "--file-links"], tool_dir.path());
     assert_eq!(status.code(), Some(1));
-    let broken: Vec<_> = check["broken_file_links"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry["target_path"].as_str().unwrap())
-        .collect();
-    assert_eq!(broken, [invalid_page, out_of_range, missing]);
+    assert_eq!(issue_targets(&check), [out_of_range, invalid_page, missing]);
     assert_eq!(fs::read_to_string(&calls).unwrap(), "called\ncalled\n");
 
     let no_tools = tempfile::tempdir().unwrap();
     let (validation, status) = run(&["validate", "PDF Links"], no_tools.path());
     assert!(status.success());
-    assert_eq!(
-        validation["broken_files"],
-        serde_json::json!([invalid_page, missing])
-    );
+    assert_eq!(issue_targets(&validation), [invalid_page, missing]);
 }
 
 #[test]

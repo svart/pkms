@@ -1,5 +1,4 @@
 use crate::output::{ALL_COLUMNS, Column};
-use crate::util::{is_stdin_piped, read_stdin_ndjson};
 use anyhow::{Result, bail};
 #[cfg(test)]
 use chrono::{NaiveDate, NaiveDateTime};
@@ -15,19 +14,6 @@ pub fn parse_datetime(value: Option<&str>) -> Option<NaiveDateTime> {
                     .map(|dt| dt.and_hms_opt(0, 0, 0).expect("midnight is valid"))
             })
     })
-}
-
-pub fn resolve_targets(target: &Option<String>, from_stdin: bool) -> Result<Vec<String>> {
-    if from_stdin || (target.is_none() && is_stdin_piped()) {
-        read_stdin_ndjson()
-    } else if let Some(t) = target {
-        Ok(vec![t.clone()])
-    } else {
-        anyhow::bail!(
-            "No target specified and no stdin pipe detected. \
-             Provide a target or use --from-stdin."
-        )
-    }
 }
 
 pub fn resolve_columns(

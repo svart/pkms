@@ -108,7 +108,7 @@ fn structured_stream_shapes_and_check_exit_status_are_stable() {
     let (check_json, check_status) = db.run_json(&["check"]);
     assert_eq!(check_status.code(), Some(1));
     assert_eq!(check_json["healthy"], false);
-    assert_eq!(check_json["broken_links"].as_array().unwrap().len(), 1);
+    assert_eq!(check_json["issues"].as_array().unwrap().len(), 1);
 
     let check_ndjson_args = ["--output-format", "ndjson", "check"];
     let (stdout, stderr, check_ndjson_status) = db.run(&check_ndjson_args);
@@ -120,7 +120,7 @@ fn structured_stream_shapes_and_check_exit_status_are_stable() {
     let check_ndjson = assert_single_ndjson_object(&check_ndjson_args, &stdout);
     assert_eq!(check_ndjson["healthy"], false);
     assert_eq!(
-        check_ndjson["broken_links"], check_json["broken_links"],
+        check_ndjson["issues"], check_json["issues"],
         "JSON and NDJSON check payloads must match"
     );
 }

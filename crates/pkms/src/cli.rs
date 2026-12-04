@@ -370,7 +370,6 @@ pub struct CheckArgs {
     #[arg(
         long,
         value_name = "PATH",
-        conflicts_with = "remote_file_links",
         help = "Check links originating under this path"
     )]
     pub path_prefix: Option<PathBuf>,

@@ -6,7 +6,6 @@
 //! stateless: they load domain data when needed, compute results, and dispatch output via
 //! [`OutputContext`](crate::output::OutputContext).
 
-pub mod check;
 pub mod extract;
 pub mod fix;
 pub mod info;
@@ -19,5 +18,4 @@ pub mod serve;
 pub mod tags;
 pub mod task;
 pub mod task_common;
-pub mod validate;
 pub(crate) mod workspace;

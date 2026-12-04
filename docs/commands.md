@@ -102,9 +102,9 @@ file targets.
 SSH checks use strict `~/.ssh/known_hosts` verification and passwordless
 public-key authentication only. Standard identity files and the SSH agent are
 tried automatically. Password and keyboard-interactive prompts are not used.
-Missing remote files are reported in `broken_file_links`; auth, host-key,
-timeout, unsupported syntax, and other SSH/SFTP failures are reported in
-`file_link_errors`.
+The JSON report lists SSH findings in `issues` under `remote_file_link`.
+The `error_kind` distinguishes a missing target from authentication,
+host-key, network, timeout, and unsupported syntax errors.
 
 ## Lookup and Search
 

@@ -5,7 +5,7 @@ fn test_check_human() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "check"]);
     assert!(!status.success());
-    assert!(stdout.contains("Notes:"), "stdout: {}", stdout);
+    assert!(stdout.contains("documents,"), "stdout: {}", stdout);
     assert!(stdout.contains("Broken Note"), "stdout: {}", stdout);
 }
 
@@ -17,26 +17,9 @@ fn test_check_json() {
     assert!(!status.success());
     assert!(v.get("stats").is_some());
     assert_eq!(v["healthy"], false);
-    assert!(v.get("broken_links").is_some());
-    assert!(
-        v.get("filetags_issues").is_some(),
-        "expected filetags_issues field"
-    );
-    let ft_count = v["filetags_issues"]
-        .as_array()
-        .map(|a| a.len())
-        .unwrap_or(0);
-    assert!(
-        ft_count >= 1,
-        "expected at least 1 filetags issue, got {}",
-        ft_count
-    );
-    let dups = v["duplicates"]
-        .get("duplicate_uuids")
-        .and_then(|a| a.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0);
-    assert!(dups >= 1, "expected duplicate UUIDs");
+    assert!(!issues(&v, "id_link").is_empty());
+    assert!(!issues(&v, "filetags").is_empty());
+    assert!(!issues(&v, "duplicate_id").is_empty());
 
     let (orphans, status) = run_json(&["--project", db, "--output-format", "json", "orphans"]);
     assert!(status.success());
@@ -71,7 +54,7 @@ fn test_check_filetags_reports_file_once_when_heading_ids_exist() {
         "--filetags",
     ]);
     assert!(!status.success(), "check should report bad filetags: {v}");
-    assert_eq!(v["filetags_issues"].as_array().unwrap().len(), 1);
+    assert_eq!(issues(&v, "filetags").len(), 1);
 }
 
 #[test]
@@ -141,7 +124,7 @@ fn test_check_ignores_links_inside_uppercase_source_blocks() {
         status.success(),
         "check should ignore source block links: {v}"
     );
-    assert_eq!(v["broken_links"].as_array().unwrap().len(), 0);
+    assert_eq!(issues(&v, "id_link").len(), 0);
 }
 
 #[test]
@@ -150,7 +133,7 @@ fn test_check_file_links_human() {
     let (stdout, _stderr, status) =
         run(&["--project", root.to_str().unwrap(), "check", "--file-links"]);
     assert!(!status.success());
-    assert!(stdout.contains("Broken files:"));
+    assert!(stdout.contains("file:"));
     assert!(stdout.contains("File Link Note"));
 }
 
@@ -223,8 +206,7 @@ fn test_check_remote_file_links_reports_unsupported_targets() {
         "remote target should be unsupported: {v}"
     );
     assert_eq!(v["healthy"], false);
-    assert_eq!(v["broken_file_links"].as_array().unwrap().len(), 0);
-    let errors = v["file_link_errors"].as_array().unwrap();
+    let errors = issues(&v, "remote_file_link");
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0]["backend"], "ssh");
     assert_eq!(errors[0]["error_kind"], "unsupported");
@@ -286,14 +268,10 @@ fn test_check_remote_file_links_live_ssh() {
         "missing remote path should make check unhealthy\nstdout: {stdout}\nstderr: {stderr}"
     );
     assert_eq!(v["healthy"], false);
-    let errors = v["file_link_errors"].as_array().unwrap();
-    assert!(errors.is_empty(), "unexpected SSH errors: {errors:?}");
-    let broken = v["broken_file_links"].as_array().unwrap();
-    assert_eq!(broken.len(), 1, "expected only the missing path: {v}");
-    assert_eq!(
-        broken[0]["target_path"],
-        format!("/ssh:{target}:{missing_path}")
-    );
+    let broken = issues(&v, "remote_file_link");
+    assert_eq!(broken.len(), 1);
+    assert_eq!(broken[0]["error_kind"], "not_found");
+    assert_eq!(broken[0]["target"], format!("/ssh:{target}:{missing_path}"));
 }
 
 #[test]
@@ -322,7 +300,7 @@ fn test_check_file_links_skips_ssh_targets_without_remote_flag() {
 
     assert!(status.success(), "check should skip remote targets: {v}");
     assert_eq!(v["healthy"], true);
-    assert_eq!(v["broken_file_links"].as_array().unwrap().len(), 0);
+    assert_eq!(issues(&v, "file_link").len(), 0);
 }
 
 #[test]
@@ -337,20 +315,16 @@ fn test_check_file_links_json() {
         "--file-links",
     ]);
     assert!(!status.success());
-    assert!(
-        v.get("broken_file_links").is_some(),
-        "expected broken_file_links field"
-    );
-    let broken_files = v["broken_file_links"].as_array().unwrap();
+    let broken_files = issues(&v, "file_link");
     assert!(!broken_files.is_empty(), "expected broken file links");
-    assert!(broken_files[0]["source_title"].is_string());
-    assert!(broken_files[0]["target_path"].is_string());
+    assert!(broken_files[0]["title"].is_string());
+    assert!(broken_files[0]["target"].is_string());
     assert!(
-        v.get("stats").is_none(),
+        v["stats"].is_null(),
         "stats should not appear with --file-links only"
     );
     assert!(
-        v.get("broken_links").is_none(),
+        issues(&v, "id_link").is_empty(),
         "broken_links should not appear with --file-links only"
     );
 }
@@ -388,12 +362,12 @@ file://{}
     ]);
 
     assert!(!status.success());
-    let broken_files = v["broken_file_links"].as_array().unwrap();
+    let broken_files = issues(&v, "file_link");
     assert_eq!(broken_files.len(), 1);
-    assert_eq!(broken_files[0]["source_title"], "Plain File URI");
+    assert_eq!(broken_files[0]["title"], "Plain File URI");
     assert_eq!(
-        broken_files[0]["target_path"],
-        missing.display().to_string()
+        broken_files[0]["target"],
+        format!("file://{}", missing.display())
     );
 }
 
@@ -429,7 +403,23 @@ fn test_check_file_links_accepts_line_numbers_and_implicit_file_prefix() {
     ]);
 
     assert!(status.success(), "line-number file links should pass: {v}");
-    assert!(v["broken_file_links"].as_array().unwrap().is_empty());
+    assert!(issues(&v, "file_link").is_empty());
+
+    db_write(
+        &root,
+        "bad-search.org",
+        &format!("[[file:{}::absent]]\n", target.display()),
+    );
+    let (v, status) = run_json(&[
+        "--project",
+        root.to_str().unwrap(),
+        "--output-format",
+        "json",
+        "check",
+        "--file-links",
+    ]);
+    assert!(!status.success());
+    assert_eq!(issues(&v, "file_link")[0]["message"], "section missing");
 }
 
 #[test]
@@ -469,15 +459,13 @@ fn test_check_file_links_deterministic_order() {
     ]);
 
     assert!(!status.success());
-    let observed: Vec<_> = v["broken_file_links"]
-        .as_array()
-        .unwrap()
+    let observed: Vec<_> = issues(&v, "file_link")
         .iter()
         .map(|entry| {
             (
-                entry["source_uuid"].as_str().unwrap().to_string(),
-                entry["source_title"].as_str().unwrap().to_string(),
-                entry["target_path"].as_str().unwrap().to_string(),
+                entry["uuid"].as_str().unwrap().to_string(),
+                entry["title"].as_str().unwrap().to_string(),
+                entry["target"].as_str().unwrap().to_string(),
             )
         })
         .collect();
@@ -487,17 +475,17 @@ fn test_check_file_links_deterministic_order() {
             (
                 "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string(),
                 "Alpha".to_string(),
-                "alpha-missing.org".to_string(),
+                "file:zeta-missing.org".to_string(),
             ),
             (
                 "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string(),
                 "Alpha".to_string(),
-                "zeta-missing.org".to_string(),
+                "file:alpha-missing.org".to_string(),
             ),
             (
                 "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb".to_string(),
                 "Beta".to_string(),
-                "beta-missing.org".to_string(),
+                "file:beta-missing.org".to_string(),
             ),
         ]
     );
@@ -513,7 +501,7 @@ fn test_check_attachment_links_human() {
         "--attachment-links",
     ]);
     assert!(!status.success());
-    assert!(stdout.contains("Broken attach:"));
+    assert!(stdout.contains("attachment:"));
     assert!(stdout.contains("Attachment Link Note"));
 }
 
@@ -529,25 +517,21 @@ fn test_check_attachment_links_json() {
         "--attachment-links",
     ]);
     assert!(!status.success());
-    assert!(
-        v.get("broken_attachment_links").is_some(),
-        "expected broken_attachment_links field"
-    );
-    let broken_attach = v["broken_attachment_links"].as_array().unwrap();
+    let broken_attach = issues(&v, "attachment_link");
     assert!(
         !broken_attach.is_empty(),
         "expected broken attachment links"
     );
-    assert!(broken_attach[0]["source_title"].is_string());
-    assert!(broken_attach[0]["target_path"].is_string());
+    assert!(broken_attach[0]["title"].is_string());
+    assert!(broken_attach[0]["target"].is_string());
     assert!(
         !broken_attach
             .iter()
-            .any(|entry| entry["target_path"] == "image.png"),
+            .any(|entry| entry["target"] == "attachment:image.png"),
         "org-attach hashed path should be treated as existing"
     );
     assert!(
-        v.get("stats").is_none(),
+        v["stats"].is_null(),
         "stats should not appear with --attachment-links only"
     );
 }
@@ -589,15 +573,13 @@ fn test_check_attachment_links_deterministic_order() {
     ]);
 
     assert!(!status.success());
-    let observed: Vec<_> = v["broken_attachment_links"]
-        .as_array()
-        .unwrap()
+    let observed: Vec<_> = issues(&v, "attachment_link")
         .iter()
         .map(|entry| {
             (
-                entry["source_uuid"].as_str().unwrap().to_string(),
-                entry["source_title"].as_str().unwrap().to_string(),
-                entry["target_path"].as_str().unwrap().to_string(),
+                entry["uuid"].as_str().unwrap().to_string(),
+                entry["title"].as_str().unwrap().to_string(),
+                entry["target"].as_str().unwrap().to_string(),
             )
         })
         .collect();
@@ -607,17 +589,17 @@ fn test_check_attachment_links_deterministic_order() {
             (
                 "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string(),
                 "Alpha".to_string(),
-                "alpha.png".to_string(),
+                "attachment:zeta.png".to_string(),
             ),
             (
                 "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string(),
                 "Alpha".to_string(),
-                "zeta.png".to_string(),
+                "attachment:alpha.png".to_string(),
             ),
             (
                 "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb".to_string(),
                 "Beta".to_string(),
-                "beta.png".to_string(),
+                "attachment:beta.png".to_string(),
             ),
         ]
     );
@@ -636,12 +618,10 @@ fn test_check_file_and_attachment_links_json() {
         "--attachment-links",
     ]);
     assert!(!status.success());
-    assert!(v.get("broken_file_links").is_some());
-    assert!(v.get("broken_attachment_links").is_some());
-    assert!(!v["broken_file_links"].as_array().unwrap().is_empty());
-    assert!(!v["broken_attachment_links"].as_array().unwrap().is_empty());
+    assert!(!issues(&v, "file_link").is_empty());
+    assert!(!issues(&v, "attachment_link").is_empty());
     assert!(
-        v.get("stats").is_none(),
+        v["stats"].is_null(),
         "stats should not appear without --stats flag"
     );
 }
@@ -658,14 +638,14 @@ fn test_check_id_links_json() {
         "--id-links",
     ]);
     assert!(!status.success());
-    assert!(v["broken_links"].as_array().is_some_and(|a| !a.is_empty()));
-    assert!(v["broken_links"][0]["source_uuid"].is_string());
+    assert!(!issues(&v, "id_link").is_empty());
+    assert!(issues(&v, "id_link")[0]["uuid"].is_string());
     assert!(
-        v.get("broken_file_links").is_none(),
+        issues(&v, "file_link").is_empty(),
         "expected no file links with --id-links only"
     );
     assert!(
-        v.get("broken_attachment_links").is_none(),
+        issues(&v, "attachment_link").is_empty(),
         "expected no attachment links with --id-links only"
     );
 }
@@ -695,11 +675,9 @@ fn test_check_heading_equals_primary() {
         "check",
         "--id-links",
     ]);
-    let dups: Vec<&str> = v["duplicates"]["duplicate_uuids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d["value"].as_str().unwrap())
+    let dups: Vec<&str> = issues(&v, "duplicate_id")
+        .into_iter()
+        .map(|d| d["target"].as_str().unwrap())
         .collect();
     assert!(
         dups.contains(&"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"),
@@ -737,11 +715,9 @@ fn test_check_heading_heading_same_file() {
         "check",
         "--id-links",
     ]);
-    let dups: Vec<&str> = v["duplicates"]["duplicate_uuids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d["value"].as_str().unwrap())
+    let dups: Vec<&str> = issues(&v, "duplicate_id")
+        .into_iter()
+        .map(|d| d["target"].as_str().unwrap())
         .collect();
     assert!(
         dups.contains(&"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"),
@@ -784,11 +760,9 @@ fn test_check_primary_equals_heading_other_file() {
         "check",
         "--id-links",
     ]);
-    let dups: Vec<&str> = v["duplicates"]["duplicate_uuids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d["value"].as_str().unwrap())
+    let dups: Vec<&str> = issues(&v, "duplicate_id")
+        .into_iter()
+        .map(|d| d["target"].as_str().unwrap())
         .collect();
     assert!(
         dups.contains(&"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"),
@@ -836,11 +810,9 @@ fn test_check_heading_heading_cross_file() {
         "check",
         "--id-links",
     ]);
-    let dups: Vec<&str> = v["duplicates"]["duplicate_uuids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d["value"].as_str().unwrap())
+    let dups: Vec<&str> = issues(&v, "duplicate_id")
+        .into_iter()
+        .map(|d| d["target"].as_str().unwrap())
         .collect();
     assert!(
         dups.contains(&"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"),
@@ -872,13 +844,12 @@ fn test_check_self_link_uuid() {
         "--self-links",
     ]);
     assert!(!status.success(), "check should report issues");
-    let self_links = v["self_links"].as_array().unwrap();
+    let self_links = issues(&v, "self_link");
     assert_eq!(self_links.len(), 1);
-    assert_eq!(self_links[0]["source_title"], "Self-Link Note");
-    assert_eq!(self_links[0]["link_type"], "id");
+    assert_eq!(self_links[0]["title"], "Self-Link Note");
     assert_eq!(
         self_links[0]["target"],
-        "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+        "id:aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
     );
     assert!(self_links[0]["suggestion"].is_null());
 }
@@ -906,11 +877,10 @@ fn test_check_self_link_file() {
         "--self-links",
     ]);
     assert!(!status.success(), "check should report issues");
-    let self_links = v["self_links"].as_array().unwrap();
+    let self_links = issues(&v, "self_link");
     assert_eq!(self_links.len(), 1);
-    assert_eq!(self_links[0]["source_title"], "Self-File Note");
-    assert_eq!(self_links[0]["link_type"], "file");
-    assert_eq!(self_links[0]["target"], "self_file.org");
+    assert_eq!(self_links[0]["title"], "Self-File Note");
+    assert_eq!(self_links[0]["target"], "file:self_file.org");
 }
 
 #[test]
@@ -944,17 +914,16 @@ fn test_check_self_link_heading_self_link_detected() {
         !status.success(),
         "heading linking to its own UUID should be detected as self-link"
     );
-    let self_links = v["self_links"].as_array().unwrap();
+    let self_links = issues(&v, "self_link");
     assert_eq!(
         self_links.len(),
         1,
         "expected heading self-link, got: {:?}",
         self_links
     );
-    assert_eq!(self_links[0]["link_type"], "id");
     assert_eq!(
         self_links[0]["target"],
-        "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"
+        "id:bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"
     );
 }
 
@@ -986,9 +955,8 @@ fn test_check_self_link_file_with_headings_suggestion() {
         "--self-links",
     ]);
     assert!(!status.success(), "check should report issues");
-    let self_links = v["self_links"].as_array().unwrap();
+    let self_links = issues(&v, "self_link");
     assert_eq!(self_links.len(), 1);
-    assert_eq!(self_links[0]["link_type"], "file");
     assert!(
         self_links[0]["suggestion"].is_string(),
         "expected suggestion when file has heading UUIDs"
@@ -1033,7 +1001,7 @@ fn test_check_self_link_no_false_positive() {
         "--self-links",
     ]);
     assert!(status.success(), "cross-links should not be self-links");
-    let self_links = v["self_links"].as_array().unwrap();
+    let self_links = issues(&v, "self_link");
     assert!(
         self_links.is_empty(),
         "expected no self-links, got: {:?}",
@@ -1063,7 +1031,7 @@ fn test_check_self_link_implicit_with_all_checks() {
         "check",
     ]);
     assert!(!status.success());
-    let self_links = v["self_links"].as_array().unwrap();
+    let self_links = issues(&v, "self_link");
     assert_eq!(
         self_links.len(),
         1,
@@ -1117,10 +1085,10 @@ fn test_heading_uuid_duplicate_detection() {
         "--id-links",
     ]);
     assert!(!status.success(), "check should report issues");
-    let dups = v["duplicates"]["duplicate_uuids"].as_array().unwrap();
+    let dups = issues(&v, "duplicate_id");
     let clash = dups
         .iter()
-        .find(|d| d["value"] == "efefefef-efef-4efe-8efe-efefefefefef");
+        .find(|d| d["target"] == "efefefef-efef-4efe-8efe-efefefefefef");
     assert!(
         clash.is_some(),
         "should report clashing heading UUID, got dups: {:?}",
@@ -1145,7 +1113,7 @@ fn test_check_self_link_human_output() {
     let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "check"]);
     assert!(!status.success());
     assert!(
-        stdout.contains("Self-referencing links"),
+        stdout.contains("link points to its own document"),
         "human output should mention self-referencing links, got: {}",
         stdout
     );

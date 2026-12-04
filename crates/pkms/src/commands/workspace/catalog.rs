@@ -35,6 +35,19 @@ impl Document<'_> {
         )
     }
 
+    pub fn owning_id_heading(&self, line: usize) -> Option<&pkms_org::parser::Heading> {
+        let headings =
+            &self.org.headings[..self.org.headings.partition_point(|h| h.line_number <= line)];
+        let mut level = usize::MAX;
+        headings.iter().rev().find(|heading| {
+            if heading.level >= level {
+                return false;
+            }
+            level = heading.level;
+            heading.uuid.is_some()
+        })
+    }
+
     pub fn destination(&self, line: usize, uuid: Option<&str>) -> Destination<'_> {
         let relative = self
             .path

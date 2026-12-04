@@ -34,8 +34,8 @@ pub(crate) fn uses_catalog(command: &Command, config: &ResolvedConfig) -> bool {
         | Command::Orphans(_)
         | Command::Suggest(_)
         | Command::Mentions(_) => true,
-        Command::Validate(_) => marked,
-        Command::Check(args) => !args.remote_file_links && (marked || args.path_prefix.is_some()),
+        Command::Validate(_) => true,
+        Command::Check(_) => true,
         #[cfg(not(feature = "rag"))]
         Command::Tags(_) => marked,
         #[cfg(feature = "rag")]
@@ -106,7 +106,7 @@ pub(crate) fn run(
         Command::Get(args) => get(workspace, args, runtime.home_dir.as_deref(), output)?,
         Command::Open(args) => open(workspace, args, output)?,
         Command::Path(args) => path(workspace, args, runtime.home_dir.as_deref(), output)?,
-        Command::Check(args) => return checks::check(workspace, args, home, output),
+        Command::Check(args) => return checks::check(workspace, args, runtime, output),
         Command::Validate(args) => checks::validate(workspace, args, home, output)?,
         Command::Stats(args) => analytics::stats(workspace, args, home, output)?,
         Command::Orphans(args) => analytics::orphans(workspace, args, home, output)?,

@@ -6,9 +6,12 @@ use super::{
 use crate::{
     cli::{CheckArgs, TargetArgs},
     config::workspace::Workspace,
+    environment::RuntimeInputs,
     output::OutputContext,
 };
 use anyhow::{Result, ensure};
+
+mod remote;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,6 +26,16 @@ struct Issue<'a> {
     kind: &'static str,
     target: String,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggestion: Option<String>,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    remote: Option<RemoteFailure>,
+}
+
+#[derive(Serialize)]
+struct RemoteFailure {
+    backend: &'static str,
+    error_kind: &'static str,
 }
 
 struct Selection {
@@ -77,6 +90,8 @@ fn collect_issues<'a>(
             kind,
             target: target.clone(),
             message: message.to_owned(),
+            suggestion: None,
+            remote: None,
         };
         if selected && let Some(message) = edge.issue {
             issues.push(report(kind, message));
@@ -109,9 +124,38 @@ fn collect_issues<'a>(
         if edge.kind == "link"
             && let Some(destination) = &edge.target
         {
-            if selection.self_links && edge.source.path == destination.path && destination.line == 1
+            if selection.self_links
+                && edge.source.path == destination.path
+                && let Some(doc) = catalog.documents.iter().find(|doc| {
+                    doc.path == edge.source.path && doc.source.name == edge.source.source
+                })
             {
-                issues.push(report("self_link", "link points to the declaring document"));
+                let origin = doc
+                    .owning_id_heading(edge.source.line)
+                    .map_or(1, |heading| heading.line_number);
+                let is_id = target.starts_with("id:");
+                let self_link = if is_id {
+                    origin == destination.line
+                } else {
+                    destination.line == 1 && !target.contains('#') && !target.contains("::")
+                };
+                if self_link {
+                    let mut issue =
+                        report("self_link", "link points to its own document or heading");
+                    if !is_id
+                        && doc
+                            .org
+                            .headings
+                            .iter()
+                            .any(|heading| heading.uuid.is_some())
+                    {
+                        issue.suggestion =
+                            doc.org.uuids.first().map(|id| {
+                                format!("Use id:{id} to refer to the document explicitly")
+                            });
+                    }
+                    issues.push(issue);
+                }
             }
             if selection.overlinks {
                 let key = (edge.source.path, destination.path, destination.line);
@@ -148,6 +192,8 @@ fn collect_issues<'a>(
                     kind: "filetags",
                     target: tags,
                     message,
+                    suggestion: None,
+                    remote: None,
                 });
             }
         }
@@ -161,6 +207,8 @@ fn collect_issues<'a>(
             kind: "duplicate_id",
             target: id.to_owned(),
             message: "Org ID has more than one declaration in the owning source".to_owned(),
+            suggestion: None,
+            remote: None,
         }));
     }
     issues.retain(|issue| in_scope(&issue.location));
@@ -178,16 +226,17 @@ fn collect_issues<'a>(
 pub(super) fn check(
     workspace: &Workspace,
     args: &CheckArgs,
-    home: Option<&Path>,
+    runtime: &RuntimeInputs,
     output: &OutputContext,
 ) -> Result<ExitCode> {
     ensure!(
-        !args.remote_file_links,
-        "Run --remote-file-links against a single owning Org database"
+        !args.remote_file_links || cfg!(feature = "ssh"),
+        "SSH file-link checks are not available in this build. Rebuild with --features ssh."
     );
     let catalog = catalog::load(workspace)?;
-    let edges = links::collect(&catalog, home);
-    let explicit = args.stats
+    let edges = links::collect(&catalog, runtime.home_dir.as_deref());
+    let explicit = args.remote_file_links
+        || args.stats
         || args.file_links
         || args.id_links
         || args.attachment_links
@@ -222,9 +271,11 @@ pub(super) fn check(
             path.starts_with(prefix.strip_prefix(".").unwrap_or(prefix))
         })
     };
-    let (issues, pdf) = collect_issues(&catalog, &edges, &selection, &|location| {
-        matches_path(location.source, location.path)
-    });
+    let in_scope = |location: &Destination<'_>| matches_path(location.source, location.path);
+    let (mut issues, pdf) = collect_issues(&catalog, &edges, &selection, &in_scope);
+    if args.remote_file_links {
+        issues.extend(remote::check(&catalog, &workspace.home, runtime, &in_scope));
+    }
     let mut inventory_issues = Vec::new();
     if selection.files {
         for (&source, project) in &catalog.projects {
@@ -312,6 +363,10 @@ struct Validation<'a> {
     location: Destination<'a>,
     healthy: bool,
     issues: Vec<&'a Issue<'a>>,
+    outgoing: usize,
+    incoming: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    heading_uuids: Vec<&'a str>,
 }
 
 pub(super) fn validate(
@@ -337,6 +392,24 @@ pub(super) fn validate(
                 location: selection.destination(selection.line),
                 healthy: issues.is_empty(),
                 issues,
+                heading_uuids: doc
+                    .org
+                    .headings
+                    .iter()
+                    .filter_map(|heading| heading.uuid.as_deref())
+                    .collect(),
+                outgoing: edges
+                    .iter()
+                    .filter(|edge| edge.source.path == doc.path)
+                    .count(),
+                incoming: edges
+                    .iter()
+                    .filter(|edge| {
+                        edge.target
+                            .as_ref()
+                            .is_some_and(|target| target.path == doc.path)
+                    })
+                    .count(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -347,9 +420,14 @@ pub(super) fn validate(
     } else {
         for report in reports {
             println!(
-                "{}: {} issue(s)",
+                "{} ({}): {}",
+                report.location.title,
                 report.location.reference,
-                report.issues.len()
+                if report.healthy {
+                    "healthy".to_owned()
+                } else {
+                    format!("{} issue(s)", report.issues.len())
+                }
             );
             for issue in report.issues {
                 print_issue(issue);
@@ -361,7 +439,14 @@ pub(super) fn validate(
 
 fn print_issue(issue: &Issue<'_>) {
     println!(
-        "{}:{} → {} ({})",
-        issue.location.reference, issue.location.line, issue.target, issue.message
+        "{}:{} ({}) → {} ({})",
+        issue.location.reference,
+        issue.location.line,
+        issue.location.title,
+        issue.target,
+        issue.message
     );
+    if let Some(suggestion) = &issue.suggestion {
+        println!("  {suggestion}");
+    }
 }

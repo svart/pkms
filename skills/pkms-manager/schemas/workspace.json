@@ -71,7 +71,10 @@
           "properties": {
             "kind": { "type": "string" },
             "target": { "type": "string" },
-            "message": { "type": "string" }
+            "message": { "type": "string" },
+            "suggestion": { "type": "string" },
+            "backend": { "const": "ssh" },
+            "error_kind": { "type": "string" }
           }
         }
       ]

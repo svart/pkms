@@ -42,6 +42,7 @@ impl Project {
             diagnostics: Vec::new(),
             root: PathBuf::new(),
             linked_aliases: Default::default(),
+            available: Default::default(),
         }
     }
 

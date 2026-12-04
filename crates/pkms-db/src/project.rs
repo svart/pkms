@@ -78,6 +78,7 @@ pub struct Project {
     pub diagnostics: Vec<Diagnostic>,
     root: PathBuf,
     linked_aliases: HashMap<String, String>,
+    available: BTreeSet<PathBuf>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -239,6 +240,7 @@ impl Project {
             diagnostics: Vec::new(),
             root: root.to_owned(),
             linked_aliases: HashMap::new(),
+            available: available.iter().map(|path| path.to_path_buf()).collect(),
         };
         let index = root.join(INDEX);
         let overlay = if available.contains(index.as_path()) {
@@ -346,6 +348,13 @@ impl Project {
             let canonical = safe_file(&self.root, &self.root.join(path))?;
             self.documents.get(&stable_id(&self.root, &canonical)?)
         })
+    }
+
+    pub fn contains_local_file(&self, canonical: &Path) -> bool {
+        canonical.starts_with(&self.root)
+            && self.available.contains(canonical)
+            && canonical != self.root.join(INDEX)
+            && canonical.is_file()
     }
 
     pub fn safe_asset_path(&self, document: &Document, path: &Path) -> Option<PathBuf> {

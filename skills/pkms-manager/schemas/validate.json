@@ -1,20 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
-  "title": "ValidateOutput",
-  "type": "object",
-  "additionalProperties": true,
-  "properties": {
-    "uuid": { "type": "string" },
-    "title": { "type": "string" },
-    "path": { "type": "string" },
-    "filetags": { "type": "array", "items": { "type": "string" } },
-    "categories": { "type": "array", "items": { "type": "string" } },
-    "aliases": { "type": "array", "items": { "type": "string" } },
-    "refs": { "type": "array", "items": { "type": "string" } },
-    "headings": { "type": "integer" },
-    "heading_uuids": { "type": "array", "items": { "type": "string" } },
-    "issues": { "type": "array", "items": { "type": "string" } },
-    "healthy": { "type": "boolean" }
-  },
-  "required": ["uuid", "title", "path", "healthy", "issues"]
+  "title": "Validation output",
+  "anyOf": [
+    { "$ref": "#/definitions/report" },
+    { "type": "array", "items": { "$ref": "#/definitions/report" } }
+  ],
+  "definitions": {
+    "report": {
+      "allOf": [{ "$ref": "workspace.json#/definitions/location" }],
+      "properties": {
+        "outgoing": { "type": "integer", "minimum": 0 },
+        "incoming": { "type": "integer", "minimum": 0 },
+        "heading_uuids": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["healthy", "issues", "outgoing", "incoming"]
+    }
+  }
 }

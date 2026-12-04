@@ -4,7 +4,6 @@ use crate::command_context::CommandContext;
 use crate::commands;
 use crate::config;
 use crate::environment::RuntimeInputs;
-use crate::input;
 use crate::output::OutputContext;
 use anyhow::Result;
 use std::process::ExitCode;
@@ -58,19 +57,11 @@ pub fn run(cli: &Cli) -> ExitCode {
 
 fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
     Ok(match &cli.command {
-        Command::Check(args) => {
-            commands::check::run(command_ctx, &commands::check::options_from_args(args))?
-        }
-        Command::Validate(args) => {
-            let targets = input::resolve_targets(&args.target, args.from_stdin)?;
-            success(commands::validate::run(
-                command_ctx,
-                &commands::validate::ValidateOptions { targets },
-            ))?
-        }
         Command::Info => success(commands::info::run(command_ctx))?,
         Command::InitConfig => unreachable!("init-config does not load a project"),
-        Command::Query(_)
+        Command::Check(_)
+        | Command::Validate(_)
+        | Command::Query(_)
         | Command::Resolve(_)
         | Command::Get(_)
         | Command::Open(_)

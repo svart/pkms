@@ -25,8 +25,6 @@ uses this inventory to render navigation and serve declared assets.
 
 | Module | Purpose |
 |--------|---------|
-| `commands/check/` | Check data collection, model, rendering, and tests. |
-| `commands/validate.rs` | Focused validation for selected targets. |
 | `commands/resolve.rs` | Fast UUID/title/tag resolution. |
 | `project/graph.rs` | Connectivity and shortest paths over resolved project links. |
 | `commands/tags.rs` | Direct note/heading tag usage counts and deterministic ordering. |

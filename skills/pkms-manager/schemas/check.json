@@ -1,11 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "CheckOutput",
-  "type": "object",
-  "additionalProperties": true,
+  "allOf": [{ "$ref": "workspace.json#/definitions/check" }],
   "properties": {
-    "db_root": { "type": "string" },
-    "issues": { "type": "array", "items": { "type": "object" } },
+    "stats": { "type": ["object", "null"] },
+    "cross_links": { "type": ["object", "null"] },
     "inventory_issues": { "type": "array", "items": { "type": "object" } },
     "pdf": {
       "type": "object",
@@ -14,34 +13,7 @@
         "unchecked": { "type": "array", "items": { "type": "string" } }
       },
       "required": ["pages_checked", "unchecked"]
-    },
-    "stats": { "type": "object", "additionalProperties": true },
-    "duplicates": { "type": "object", "additionalProperties": true },
-    "broken_links": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "broken_file_links": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "file_link_errors": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": true,
-        "properties": {
-          "source_uuid": { "type": "string" },
-          "source_title": { "type": "string" },
-          "target_path": { "type": "string" },
-          "backend": { "type": "string" },
-          "error_kind": { "type": "string" },
-          "message": { "type": "string" }
-        },
-        "required": ["target_path", "backend", "error_kind", "message"]
-      }
-    },
-    "broken_attachment_links": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "failed_files": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "filetags_issues": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "self_links": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "overlinks": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "cross_links": { "type": ["array", "object", "null"], "items": { "type": "object", "additionalProperties": true } },
-    "healthy": { "type": "boolean" }
+    }
   },
-  "required": ["healthy"]
+  "required": ["stats", "cross_links", "inventory_issues", "pdf"]
 }

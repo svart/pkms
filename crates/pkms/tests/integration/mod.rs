@@ -237,6 +237,15 @@ pub fn setup_db() -> (tempfile::TempDir, PathBuf) {
     TestDb::fixture().into_parts()
 }
 
+fn issues<'a>(report: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
+    report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|issue| issue["kind"] == kind)
+        .collect()
+}
+
 fn write_file(dir: &std::path::Path, name: &str, content: &str) {
     fs::write(dir.join(name), content).unwrap();
 }

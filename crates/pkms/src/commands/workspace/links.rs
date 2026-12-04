@@ -58,27 +58,22 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
         if !is_org(doc) {
             continue;
         }
-        for (line, link) in pkms_org::parser::parse_located_links(&doc.text) {
-            let (declared_target, target) = match &link {
-                Link::Internal(id) => {
-                    let target = match ids.get(&(doc.source.root.as_path(), id.as_str())) {
-                        Some(Some((target, line))) => Ok(target.destination(*line, Some(id))),
-                        Some(None) => Err("ambiguous Org ID in the owning source"),
-                        None => Err("Org ID unavailable in the owning source"),
-                    };
-                    (format!("id:{id}"), target)
-                }
+        let project = &catalog.projects[doc.source.name.as_str()];
+        for located in pkms_org::parser::parse_link_destinations(&doc.text) {
+            let line = located.line;
+            let declared = &doc.text[located.destination];
+            let target = match &located.link {
+                Link::Internal(id) => match ids.get(&(doc.source.root.as_path(), id.as_str())) {
+                    Some(Some((target, line))) => Ok(target.destination(*line, Some(id))),
+                    Some(None) => Err("ambiguous Org ID in the owning source"),
+                    None => Err("Org ID unavailable in the owning source"),
+                },
                 Link::File(raw) => {
                     let pdf = raw.strip_prefix("pdf:");
                     let file = pdf.unwrap_or(raw);
                     if pkms_org::link_check::is_ssh_file_target(file) {
                         continue;
                     }
-                    let declared = if pdf.is_some() || raw.starts_with("org:") {
-                        raw.to_string()
-                    } else {
-                        format!("file:{raw}")
-                    };
                     let (file_path, section, org_search) =
                         if let Some((path, section)) = file.split_once("::") {
                             (path, Some(section), true)
@@ -101,14 +96,58 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                             .is_some_and(|(_, page)| !page.is_empty())
                         && pdf_fragment(raw).is_none()
                     {
-                        edges.push(declared_edge(doc, line, declared, Err("invalid PDF page")));
+                        edges.push(declared_edge(
+                            doc,
+                            line,
+                            declared.to_owned(),
+                            Err("invalid PDF page"),
+                        ));
                         continue;
                     }
-                    if project_asset(catalog, doc, &declared).is_some() {
+                    if let Some(asset) = project_asset(catalog, doc, declared) {
+                        let found = !org_search
+                            || asset
+                                .path
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                            || pkms_org::link_check::local_file_link_target_exists_with_home(
+                                raw,
+                                &doc.path,
+                                &doc.source.root,
+                                home,
+                            );
+                        edges.push(if found {
+                            asset_edge(doc, line, declared.to_owned(), asset)
+                        } else {
+                            declared_edge(doc, line, declared.to_owned(), Err("section missing"))
+                        });
                         continue;
                     }
-                    let target = path
-                        .as_deref()
+                    if let Some(path) = path.as_deref()
+                        && project.contains_local_file(path)
+                        && !paths.contains_key(path)
+                    {
+                        let found = pdf.is_some()
+                            || pkms_org::link_check::local_file_link_target_exists_with_home(
+                                raw,
+                                &doc.path,
+                                &doc.source.root,
+                                home,
+                            );
+                        if found {
+                            edges.push(asset_edge(
+                                doc,
+                                line,
+                                declared.to_owned(),
+                                Asset {
+                                    path: path.to_owned(),
+                                    fragment: pdf_fragment(raw),
+                                },
+                            ));
+                            continue;
+                        }
+                    }
+                    path.as_deref()
                         .and_then(|path| paths.get(path).copied())
                         .ok_or("file is outside the visible document inventory")
                         .and_then(|dest| {
@@ -119,11 +158,10 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                                 });
                             line.map(|line| dest.destination(line, None))
                                 .ok_or("section missing")
-                        });
-                    (declared, target)
+                        })
                 }
                 Link::Attachment(raw) => {
-                    let declared = format!("attachment:{raw}");
+                    let declared = declared.to_owned();
                     if let Some(asset) = attachment_asset(doc, raw, line) {
                         edges.push(asset_edge(doc, line, declared, asset));
                     } else {
@@ -138,7 +176,7 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                 }
                 _ => continue,
             };
-            edges.push(declared_edge(doc, line, declared_target, target));
+            edges.push(declared_edge(doc, line, declared.to_owned(), target));
         }
     }
     project_edges(catalog, &paths, &mut edges);
@@ -162,18 +200,9 @@ fn pdf_fragment(raw: &str) -> Option<String> {
 
 fn attachment_asset(doc: &Document<'_>, raw: &str, line: usize) -> Option<Asset> {
     use std::path::Component;
-    let headings = &doc.org.headings[..doc.org.headings.partition_point(|h| h.line_number <= line)];
-    let mut level = usize::MAX;
-    let owner = headings
-        .iter()
-        .rev()
-        .find_map(|heading| {
-            if heading.level >= level {
-                return None;
-            }
-            level = heading.level;
-            heading.uuid.as_deref()
-        })
+    let owner = doc
+        .owning_id_heading(line)
+        .and_then(|heading| heading.uuid.as_deref())
         .or_else(|| doc.org.uuids.first().map(|id| id.as_str()))?;
     if !matches!(
         Path::new(owner).components().collect::<Vec<_>>().as_slice(),
@@ -264,6 +293,9 @@ fn project_edges<'a>(
             continue;
         };
         by_source.insert((doc.source.name.as_str(), relative), doc);
+        if is_org(doc) {
+            continue;
+        }
         for (raw, line) in project.file_declarations(relative) {
             if let Some((path, fragment)) = project.asset_location(relative, raw)
                 && doc.source.includes(path)
@@ -273,7 +305,7 @@ fn project_edges<'a>(
                     fragment: fragment.map(str::to_owned),
                 };
                 edges.push(asset_edge(doc, line, raw.to_owned(), asset));
-            } else if !is_org(doc) {
+            } else {
                 let target = match pkms_db::project::local_link_candidate(&doc.path, false, raw) {
                     Ok(Some(candidate)) => paths
                         .get(candidate.path.as_path())
