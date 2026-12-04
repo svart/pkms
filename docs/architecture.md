@@ -32,6 +32,7 @@ are explicit derived state. Source documents remain authoritative.
 |-------|------|---------------|
 | `pkms` | Umbrella binary crate: CLI parser, config mapping, dispatch, output, and cross-domain orchestration. | [crates/pkms.md](crates/pkms.md) |
 | `pkms-org` | Org discovery, parsing, immutable snapshots, graph indexes/traversal, link resolution, and raw typed org edits. | [crates/pkms-org.md](crates/pkms-org.md) |
+| `pkms-md` | Markdown parser modes, heading metadata, source positions, and declared link and image destinations. | [crates/pkms-md.md](crates/pkms-md.md) |
 | `pkms-db` | Note database command logic: health checks, validation, search, graph navigation, creation, extraction, and repair. | [crates/pkms-db.md](crates/pkms-db.md) |
 | `pkms-task` | Local task semantics: state policy, org projection, canonical IDs, filters, show, and mutation use cases. | [crates/pkms-task.md](crates/pkms-task.md) |
 | `pkms-rag` | Local retrieval services: indexing, encapsulated storage, embeddings, search, retrieval, and RAG HTTP API. | [crates/pkms-rag.md](crates/pkms-rag.md) |
@@ -45,7 +46,8 @@ The dependency direction is intentionally one-way:
 - `pkms` may depend on all domain crates.
 - `pkms-db`, `pkms-rag`, `pkms-task`, and `pkms-web` may depend on `pkms-org`.
 - `pkms-db` and `pkms-rag` may depend on the leaf `pkms-tokens` crate.
-- `pkms-tokens` must not depend on the umbrella or any domain crate.
+- `pkms-web` uses the leaf `pkms-md` crate for Markdown parsing.
+- Leaf crates have no dependencies on other PKMS crates.
 - Domain crates must not depend on `pkms` or on each other unless the boundary
   check explicitly allows it.
 - Domain crates should not read process environment variables; `pkms` should

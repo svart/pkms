@@ -1,0 +1,12 @@
+[package]
+name = "pkms-md"
+version = "0.1.0"
+description = "Markdown parsing for pkms documents"
+edition = "2024"
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+pulldown-cmark = "0.13.4"

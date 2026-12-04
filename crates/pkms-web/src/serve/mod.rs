@@ -4,7 +4,6 @@ pub(super) mod assets;
 pub(super) mod highlight;
 pub(super) mod http;
 pub(super) mod inline;
-pub(super) mod markdown;
 pub(super) mod markdown_html;
 pub(super) mod navigation;
 pub(super) mod org_html;

@@ -1,8 +1,8 @@
 use super::assets::{self, ContentType};
 use super::inline::{escape_html, percent_decode_url_path, percent_encode};
-use super::markdown;
 use anyhow::{Context, Result, ensure};
 use ignore::WalkBuilder;
+use pkms_md as markdown;
 use pkms_org::parser::{LINK_RE, parse_note, strip_org_links};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

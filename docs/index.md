@@ -47,6 +47,7 @@ lives here under `docs/`.
   dispatch, output, and cross-domain command orchestration.
 - [pkms-org](crates/pkms-org.md): org discovery, parsing, graph, snapshots, and
   edit primitives.
+- [pkms-md](crates/pkms-md.md) covers Markdown parsing and source positions.
 - [pkms-db](crates/pkms-db.md): note database command logic and link checks.
 - [pkms-task](crates/pkms-task.md): local task domain model, IDs, filters,
   providers, and mutations.

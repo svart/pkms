@@ -57,6 +57,7 @@ Crate-specific docs:
   command adapters.
 - [pkms-org](docs/crates/pkms-org.md): org discovery, parsing, graph, snapshots,
   and edit primitives.
+- [pkms-md](docs/crates/pkms-md.md) covers Markdown parsing and source positions.
 - [pkms-db](docs/crates/pkms-db.md): note database commands and link checks.
 - [pkms-task](docs/crates/pkms-task.md): task IDs, filters, providers, and
   mutations.

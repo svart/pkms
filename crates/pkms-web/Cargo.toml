@@ -12,6 +12,7 @@ workspace = true
 anyhow = "1"
 ignore = "0.4"
 katex = "0.4.6"
+pkms-md = { path = "../pkms-md" }
 pkms-org = { path = "../pkms-org" }
 pulldown-cmark = "0.13.4"
 regex = "1"

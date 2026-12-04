@@ -2,7 +2,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
-pub(super) enum Mode {
+pub enum Mode {
     Standalone,
     Project,
 }
@@ -21,19 +21,19 @@ impl Mode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct MarkdownHeading {
-    pub(super) level: usize,
-    pub(super) line_number: usize,
-    pub(super) title: String,
-    pub(super) explicit_id: Option<String>,
+pub struct MarkdownHeading {
+    pub level: usize,
+    pub line_number: usize,
+    pub title: String,
+    pub explicit_id: Option<String>,
 }
 
-pub(super) struct ProjectMetadata {
-    pub(super) headings: Vec<MarkdownHeading>,
-    pub(super) declarations: BTreeMap<String, usize>,
+pub struct ProjectMetadata {
+    pub headings: Vec<MarkdownHeading>,
+    pub declarations: BTreeMap<String, usize>,
 }
 
-pub(super) fn project_metadata(content: &str) -> ProjectMetadata {
+pub fn project_metadata(content: &str) -> ProjectMetadata {
     let mut declarations = BTreeMap::new();
     let mut offset = 0;
     let mut line = 1;
@@ -55,7 +55,7 @@ pub(super) fn project_metadata(content: &str) -> ProjectMetadata {
 
 /// Collect headings while passing source events through to the caller. The line
 /// number passed to the visitor is the start of the most recent heading.
-pub(super) fn scan<'a>(
+pub fn scan<'a>(
     content: &'a str,
     mode: Mode,
     mut visit: impl FnMut(Event<'a>, usize, usize),
@@ -96,7 +96,7 @@ pub(super) fn scan<'a>(
     headings
 }
 
-pub(super) fn declares_standalone_target(content: &str, target: &str) -> bool {
+pub fn declares_standalone_target(content: &str, target: &str) -> bool {
     Parser::new_ext(content, Mode::Standalone.options())
         .any(|event| declared_target(&event) == Some(target))
 }
@@ -107,5 +107,29 @@ fn declared_target<'a>(event: &'a Event<'_>) -> Option<&'a str> {
             Some(dest_url.trim())
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Mode, declares_standalone_target, project_metadata, scan};
+
+    #[test]
+    fn headings_and_reference_targets_keep_source_lines() {
+        let content =
+            "Intro\n\n## **API** `v2` {#api}\n\n[protocol][spec]\n\n[spec]: docs.md#protocol\n";
+        let metadata = project_metadata(content);
+        assert_eq!(metadata.headings.len(), 1);
+        let heading = &metadata.headings[0];
+        assert_eq!(heading.title, "API v2");
+        assert_eq!(heading.level, 2);
+        assert_eq!(heading.line_number, 3);
+        assert_eq!(heading.explicit_id.as_deref(), Some("api"));
+        assert_eq!(metadata.declarations["docs.md#protocol"], 5);
+        assert!(declares_standalone_target(content, "docs.md#protocol"));
+        assert_eq!(
+            scan(content, Mode::Standalone, |_, _, _| {})[0].explicit_id,
+            None
+        );
     }
 }

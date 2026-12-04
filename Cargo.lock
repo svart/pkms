@@ -2943,6 +2943,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkms-md"
+version = "0.1.0"
+dependencies = [
+ "pulldown-cmark",
+]
+
+[[package]]
 name = "pkms-org"
 version = "2.8.0"
 dependencies = [
@@ -3009,6 +3016,7 @@ dependencies = [
  "anyhow",
  "ignore",
  "katex",
+ "pkms-md",
  "pkms-org",
  "pulldown-cmark",
  "regex",

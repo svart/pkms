@@ -1,6 +1,6 @@
 use super::highlight::highlight_code;
 use super::inline::percent_encode;
-use super::markdown::{self, MarkdownHeading, Mode};
+use pkms_md::{self as markdown, MarkdownHeading, Mode};
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Tag, TagEnd, html};
 
 pub(super) struct RenderedMarkdown {

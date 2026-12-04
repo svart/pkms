@@ -1,5 +1,4 @@
 use super::inline::{escape_html, percent_encode, render_formatted_text};
-use super::markdown::MarkdownHeading;
 use super::markdown_html::{render_markdown, render_markdown_with_links};
 use super::org_html::{
     heading_title_with_visible_prefixes, is_configured_todo_state, render_org_body,
@@ -8,6 +7,7 @@ use super::org_html::{
 use super::project::{Document, Format, Project};
 use super::{page_css, page_js};
 use crate::WebConfig;
+use pkms_md::MarkdownHeading;
 use pkms_org::domain::NoteId;
 use pkms_org::graph::{Graph, Node};
 use pkms_org::org_edit::parsed_heading_subtree_end_index;

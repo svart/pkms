@@ -2,6 +2,7 @@
 members = [
     "crates/pkms",
     "crates/pkms-db",
+    "crates/pkms-md",
     "crates/pkms-org",
     "crates/pkms-rag",
     "crates/pkms-task",

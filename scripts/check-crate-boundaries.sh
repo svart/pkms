@@ -48,7 +48,7 @@ reject_forbidden() {
 
 pkms_tree="$(tree_for pkms)"
 domain_packages=(pkms-org pkms-db pkms-rag pkms-task pkms-web)
-leaf_packages=(pkms-tokens)
+leaf_packages=(pkms-md pkms-tokens)
 
 for package in "${domain_packages[@]}" "${leaf_packages[@]}"; do
   require_present pkms "$package" "$pkms_tree"
@@ -72,7 +72,13 @@ done
 # edge back into the umbrella or any domain package.
 for package in "${leaf_packages[@]}"; do
   package_tree="$(tree_for "$package")"
-  reject_forbidden "$package" "$package_tree" pkms "${domain_packages[@]}"
+  forbidden=(pkms "${domain_packages[@]}")
+  for candidate in "${leaf_packages[@]}"; do
+    if [[ "$candidate" != "$package" ]]; then
+      forbidden+=("$candidate")
+    fi
+  done
+  reject_forbidden "$package" "$package_tree" "${forbidden[@]}"
 done
 
 printf 'Crate dependency boundaries OK\n'
