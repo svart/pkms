@@ -407,22 +407,22 @@ fn test_rag_index_and_status_share_configured_ignore_patterns() {
         "ignored/skip.org",
         ":PROPERTIES:\n:ID:       28282828-2828-4828-8828-282828282828\n:END:\n#+title: Skip\n\nskipneedle\n",
     );
-    let rag_db = db.root().join("rag.sqlite3");
-    let config = format!(
-        "default_project = \"{}\"\nignore_patterns = [\"ignored\"]\n\n[rag]\nrag_db = \"{}\"\n\n{TEST_CONFIG}",
-        db.root().display(),
-        rag_db.display()
-    );
+    std::fs::write(
+        db.root().join(".pkms.toml"),
+        "ignore_patterns = ['ignored']\n[rag]\nindex_dir = 'local/cache'\n",
+    )
+    .unwrap();
+    let config = format!("default_project = '{}'\n{TEST_CONFIG}", db.root().display());
 
     let (_, stderr, status) = run_hash_with_config(&["rag", "index"], &config);
     assert!(status.success(), "index failed: {stderr}");
     let (value, status) =
         run_hash_json_with_config(&["--output-format", "json", "rag", "status"], &config);
     assert!(status.success());
-    assert_eq!(value["notes"], 1);
-    assert_eq!(value["source"]["discovered_files"], 1);
-    assert_eq!(value["source"]["indexed_notes"], 1);
-    assert_eq!(value["source"]["orphaned_index_notes"], 0);
+    let source = &value["sources"][0];
+    assert_eq!(source["indexed_notes"], 1);
+    assert_eq!(source["missing_notes"], 0);
+    assert_eq!(source["outside_scope_notes"], 0);
 }
 
 #[test]
@@ -869,19 +869,7 @@ fn test_rag_index_text_reports_progress_on_stderr() {
 The database root feeds the progress-reporting RAG index.
 "#,
     );
-    let rag_db = db.root().join("rag.sqlite3");
-    let config = format!(
-        r#"
-default_project = "{}"
-
-[rag]
-rag_db = "{}"
-
-{TEST_CONFIG}
-"#,
-        db.root().display(),
-        rag_db.display()
-    );
+    let config = format!("default_project = '{}'\n{TEST_CONFIG}", db.root().display());
 
     let (stdout, stderr, status) = run_hash_with_config(&["rag", "index"], &config);
 
@@ -898,7 +886,7 @@ rag_db = "{}"
 }
 
 #[test]
-fn test_rag_index_uses_configured_rag_db_and_db_root_source() {
+fn test_rag_index_and_search_use_root_local_index_dir() {
     let db = TestDb::clean();
     db.write_roam(
         "configured-rag.org",
@@ -910,19 +898,13 @@ fn test_rag_index_uses_configured_rag_db_and_db_root_source() {
 The configured database root feeds the RAG index.
 "#,
     );
-    let rag_db = db.root().join("configured-rag.sqlite3");
-    let config = format!(
-        r#"
-default_project = "{}"
-
-[rag]
-rag_db = "{}"
-
-{TEST_CONFIG}
-"#,
-        db.root().display(),
-        rag_db.display()
-    );
+    std::fs::write(
+        db.root().join(".pkms.toml"),
+        "[rag]\nindex_dir = 'local/cache'\n",
+    )
+    .unwrap();
+    let rag_db = db.root().join("local/cache/pkms-rag.sqlite3");
+    let config = format!("default_project = '{}'\n{TEST_CONFIG}", db.root().display());
 
     let (index_stdout, index_stderr, index_status) =
         run_hash_with_config(&["rag", "index"], &config);
@@ -944,6 +926,11 @@ rag_db = "{}"
         &config,
     );
     assert!(search_status.success());
+    assert!(rag_db.is_file());
+    assert_eq!(
+        search["sources"][0]["db_path"],
+        rag_db.to_string_lossy().as_ref()
+    );
     assert_eq!(
         search["results"][0]["uuid"],
         "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
@@ -1060,7 +1047,6 @@ RAG result titles open the rendered note viewer.
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
         .env_remove("PKMS_PROJECT_ROOT")
-        .env_remove("PKMS_RAG_DB")
         .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1131,7 +1117,6 @@ fn run_hash_with_config_home(
     let mut command = std::process::Command::new(pkms_binary());
     configure_test_command(&mut command, config_home);
     let output = command
-        .env_remove("PKMS_RAG_DB")
         .env_remove("PKMS_RAG_EMBEDDING_MODEL")
         .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
         .args(args)
@@ -1169,15 +1154,20 @@ fn rag_index_rebuilds_the_enclosing_project_index() {
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    for name in ["config", "personal", "project/docs/.git"] {
+    for name in ["config", "personal/personal-cache", "project/docs/.git"] {
         fs::create_dir_all(root.join(name)).unwrap();
     }
-    let personal_index = root.join("personal/personal.sqlite3");
+    fs::write(
+        root.join("personal/.pkms.toml"),
+        "[rag]\nindex_dir = 'personal-cache'\n",
+    )
+    .unwrap();
+    let personal_index = root.join("personal/personal-cache/pkms-rag.sqlite3");
     fs::write(&personal_index, b"personal index sentinel").unwrap();
     fs::write(
         root.join("config/pkms.toml"),
         format!(
-            "default_project = '{}'\n[rag]\nrag_db = 'personal.sqlite3'\nembedding_model = 'invalid-personal-model'\n",
+            "default_project = '{}'\n[rag]\nembedding_model = 'invalid-personal-model'\n",
             root.join("personal").display()
         ),
     )
@@ -1206,7 +1196,6 @@ fn rag_index_rebuilds_the_enclosing_project_index() {
         super::configure_test_command(&mut command, &root.join("config"));
         let output = command
             .current_dir(root.join("project/docs"))
-            .env_remove("PKMS_RAG_DB")
             .env_remove("PKMS_RAG_EMBEDDING_PROVIDER")
             .env_remove("PKMS_RAG_EMBEDDING_MODEL")
             .env_remove("PKMS_RAG_FASTEMBED_MODEL_DIR")

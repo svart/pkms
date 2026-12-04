@@ -77,7 +77,11 @@ fn execute(
 ) -> Result<()> {
     let config = ctx.config();
     let local = ProjectConfig::load(config.resolved_db_root())?;
-    let db_path = scoped_index_path(options.rag_db.as_ref(), config, &local.rag)?;
+    let db_path = scoped_index_path(
+        options.rag_db.as_ref(),
+        config.resolved_db_root(),
+        &local.rag,
+    )?;
     let provider_config = project_embedding(config, &local.rag)?;
     let provider = pkms_rag::provider_from_config(&provider_config)?;
     let request = TagRecommendationRequest {

@@ -900,9 +900,7 @@ fn workspace_retrieval_uses_fresh_visible_passages_from_independent_indexes() {
     let command = || {
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, dir.path());
-        command
-            .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
-            .env_remove("PKMS_RAG_DB");
+        command.env("PKMS_RAG_EMBEDDING_PROVIDER", "hash");
         command
     };
     let run = |args: &[&str]| {

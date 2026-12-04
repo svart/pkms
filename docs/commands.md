@@ -236,22 +236,19 @@ pkms rag retrieve "agenda inspect tasks" --limit 5 --mode hybrid
 pkms rag serve --host 127.0.0.1 --port 7337
 ```
 
-`pkms rag` builds and queries a local SQLite retrieval index. The Org index
-path resolves from `--rag-db`, `PKMS_RAG_DB`, `[rag].rag_db`, then the default
-`.data/pkms-rag.sqlite3`.
+`pkms rag` builds and queries a SQLite retrieval index for the selected project.
+The default is `.data/pkms-rag.sqlite3` in that project. Set `[rag].index_dir`
+in `.pkms.toml` to choose another directory, or pass `--rag-db PATH` to
+choose a SQLite file explicitly.
 
 `pkms rag status` compares the current source with the index and displays the
-last successful full rebuild in UTC. JSON reports it as Unix seconds in
-`last_indexed_at`, or `null` before the first completed rebuild.
+last successful full rebuild in UTC. Default JSON reports each source under
+`sources`, with `last_indexed_at` in Unix seconds or `null` before the first
+completed rebuild.
 
-`pkms rag index` rebuilds from the resolved database root. Inside a project
-marked by `.pkms.toml`, it uses the project's document index and settings
-with the `rag` feature. Set `[rag].index_dir` for the project index path.
-Use
-`pkms rag ingest retrieval-export.ndjson` to upsert retrieval NDJSON instead.
-
-`pkms rag serve` uses the resolved database root by default, and accepts
-`--notes-root` or `--index-source` for one foreground server run.
+`pkms rag index` rebuilds from the selected project's Org and Markdown
+documents. Use `pkms rag ingest retrieval-export.ndjson` to upsert retrieval
+NDJSON.
 
 `pkms rag index --force-rebuild` builds a fresh SQLite index alongside the current
 index and publishes it after a successful rebuild.
@@ -291,8 +288,8 @@ HTTP API:
 - `POST /search` accepts `{"query":"...","limit":10}`.
 - `POST /retrieve` accepts `{"query":"...","limit":10,"mode":"hybrid"}`.
 
-On startup, `pkms rag serve` starts a rebuild from the resolved `db_root` or the
-one-run source passed with `--notes-root` or `--index-source`.
+On startup, `pkms rag serve` starts a rebuild from the selected project or the
+retrieval NDJSON passed with `--index-source`.
 In builds with the `web` feature, result titles in the browser UI open notes
 through the same rendered viewer routes as `pkms serve`; without that feature,
 titles remain plain text.

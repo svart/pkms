@@ -353,8 +353,6 @@ pub struct RagRetrieveArgs {
 #[cfg(feature = "rag")]
 #[derive(Debug, Args)]
 pub struct RagServeArgs {
-    #[arg(long, value_name = "PATH", help = "Project root to index")]
-    pub notes_root: Option<PathBuf>,
     #[arg(long, value_name = "PATH", help = "Retrieval NDJSON source to index")]
     pub index_source: Option<PathBuf>,
     #[arg(long, value_name = "PATH", help = "Path to RAG SQLite index")]
@@ -973,8 +971,6 @@ mod tests {
             "pkms",
             "rag",
             "serve",
-            "--notes-root",
-            "/tmp/notes",
             "--index-source",
             "/tmp/export.ndjson",
             "--rag-db",
@@ -991,7 +987,6 @@ mod tests {
             panic!("expected rag serve command");
         };
 
-        assert_eq!(args.notes_root, Some(PathBuf::from("/tmp/notes")));
         assert_eq!(args.index_source, Some(PathBuf::from("/tmp/export.ndjson")));
         assert_eq!(args.rag_db, Some(PathBuf::from("/tmp/rag.sqlite3")));
         assert_eq!(args.host.as_deref(), Some("0.0.0.0"));

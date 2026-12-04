@@ -89,8 +89,9 @@ pkms rag retrieve "agenda inspect tasks" --limit 5
 pkms rag serve --host 127.0.0.1 --port 7337
 ```
 
-Set `[rag].rag_db` in `~/.config/pkms.toml` when the RAG SQLite index should
-live somewhere other than the default `.data/pkms-rag.sqlite3`.
+Set `[rag].index_dir` in the project’s `.pkms.toml` to change the directory
+that holds its RAG index. The default is `.data/pkms-rag.sqlite3` below the
+project root.
 Set `[rag].fastembed_model_dir` when FastEmbed should load model files from a
 local directory instead of downloading them.
 

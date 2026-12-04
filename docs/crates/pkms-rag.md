@@ -74,13 +74,13 @@ with `--features rag`.
 
 ## Configuration Surface
 
-- `--rag-db`, `PKMS_RAG_DB`, or `[rag].rag_db`: SQLite index path. Default:
-  `.data/pkms-rag.sqlite3`.
+- `--rag-db` selects a SQLite index file explicitly. Otherwise, the project
+  index is named `pkms-rag.sqlite3` in the root-local `[rag].index_dir`,
+  which defaults to `.data` below the project root.
 - `pkms rag index` exports Org and Markdown documents from the resolved root.
 - `pkms rag ingest <path>` ingests retrieval NDJSON into the selected index.
-- `pkms rag serve --notes-root` and `--index-source`: one-run source overrides
-  for the foreground RAG server. When no source override is set, the server uses
-  the resolved `db_root`.
+- `pkms rag serve --index-source PATH` rebuilds from retrieval NDJSON. The
+  foreground server otherwise rebuilds from the selected project.
 - `--force-rebuild`: `pkms rag index` stages a new SQLite index and publishes it after a successful rebuild.
 - `--host`/`--port`: HTTP bind settings for `pkms rag serve`.
 - `PKMS_RAG_EMBEDDING_PROVIDER`: `fastembed` or `hash`.

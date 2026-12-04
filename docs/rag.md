@@ -9,11 +9,9 @@ pkms rag retrieve "workflow acceptance" --output-format ndjson |
   pkms get --from-stdin
 ```
 
-Each source uses its own index. The personal Org database defaults to
-`.data/pkms-rag.sqlite3` below `db_root` and can override it with
-`[rag].rag_db`. Projects default to `.data/pkms-rag.sqlite3` below
-their own root and can set `[rag].index_dir` in their own `.pkms.toml`.
-Relative index directories start at the owning root.
+Each project uses its own index. The default is `.data/pkms-rag.sqlite3`
+below the project root. Set `[rag].index_dir` in that project's `.pkms.toml`
+to change the directory. Relative index directories start at the owning root.
 
 The workspace checks indexed paths and content against the current visible
 files before ranking passages. Changed and missing notes are reported by
@@ -103,9 +101,8 @@ pkms rag serve --host 127.0.0.1 --port 7337
 ```
 
 Then open the printed URL. The process stays in the foreground. The `pkms` CLI
-uses the resolved `db_root` as the default serve source, or uses `--notes-root`
-or `--index-source` when one is passed, so `pkms rag serve` starts a background
-rebuild on launch. Use `GET /index/status` or the UI to watch progress. In
+starts a background rebuild on launch using the selected project or the
+retrieval NDJSON passed with `--index-source`. Use `GET /index/status` or the UI to watch progress. In
 builds with the `web` feature, result titles open the rendered note viewer using
 the same routes as `pkms serve`; without that feature, result titles remain
 plain text.
@@ -137,10 +134,9 @@ when the server was launched.
 `pkms rag index` is text-only. It reports foreground rebuild progress to stderr
 while keeping the final index summary on stdout, and rejects `--output-format`.
 
-The default index path is `.data/pkms-rag.sqlite3`. Override it with `--rag-db`,
-`PKMS_RAG_DB`, or `[rag].rag_db` in `~/.config/pkms.toml`. Relative `[rag]`
-paths are resolved under `db_root`. The index is derived local state; source
-notes remain the authority.
+The default index path is `.data/pkms-rag.sqlite3` in the selected project.
+Use `--rag-db PATH` to select an explicit SQLite file for a run. Relative
+flag paths start at the current directory. Source documents remain authoritative.
 
 ## Source Selection
 
@@ -156,14 +152,10 @@ it into the selected RAG database:
 pkms rag ingest retrieval-export.ndjson --rag-db .data/pkms-rag.sqlite3
 ```
 
-`pkms rag serve` uses the resolved database root by default, and accepts
-`--notes-root` or `--index-source` for one foreground server run.
-
-Persistent RAG defaults live under `[rag]`:
+Global embedding defaults live under `[rag]` in the user config:
 
 ```toml
 [rag]
-rag_db = ".data/pkms-rag.sqlite3"
 embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 embedding_device = "auto"
 # fastembed_model_dir = "models/paraphrase-multilingual-MiniLM-L12-v2"
@@ -355,9 +347,8 @@ with the same rendered viewer used by `pkms serve` when the binary includes the
 `/?id=<note-id>` requests fall back to the search UI.
 
 The server is a foreground local process. It does not add a daemon, watcher, or
-persistent service beyond the SQLite index selected by `--rag-db` or
-`PKMS_RAG_DB` or `[rag].rag_db`. On startup it begins a rebuild from the
-resolved database root or the one-run source passed to `pkms rag serve`.
+persistent service beyond the SQLite index. On startup it rebuilds from the
+selected project or the retrieval NDJSON passed with `--index-source`.
 
 Example API calls:
 
@@ -401,4 +392,4 @@ curl -X POST http://127.0.0.1:7337/retrieve \
   `/index/status` and `pkms rag status --rag-db <path>` to confirm the rebuild
   completed and chunks were indexed.
 - If two commands appear to use different indexes, pass the same `--rag-db`
-  path explicitly, set `PKMS_RAG_DB`, or configure `[rag].rag_db`.
+  path explicitly or check the selected root and its `[rag].index_dir`.

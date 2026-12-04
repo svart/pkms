@@ -11,8 +11,7 @@ fn project_command(root: &Path) -> (tempfile::TempDir, Command) {
     command
         .args(["--project"])
         .arg(root)
-        .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
-        .env_remove("PKMS_RAG_DB");
+        .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash");
     (config, command)
 }
 
@@ -131,12 +130,15 @@ fn project_index_refreshes_idless_sources_and_keeps_personal_index_separate() {
             String::from_utf8_lossy(&output.stderr)
         );
     };
-    assert_eq!(run(root, &["rag", "status"], 0)["index_exists"], false);
+    assert_eq!(
+        run(root, &["rag", "status"], 0)["sources"][0]["index_exists"],
+        false
+    );
     assert!(!root.join(".data").exists());
     index();
     let status = run(root, &["rag", "status"], 0);
-    assert_eq!(status["source"]["indexed_notes"], 2);
-    assert_eq!(status["source"]["missing_notes"], 0);
+    assert_eq!(status["sources"][0]["indexed_notes"], 2);
+    assert_eq!(status["sources"][0]["missing_notes"], 0);
     assert!(root.join(".data/pkms-rag.sqlite3").is_file());
     let hits = run(
         root,
@@ -152,7 +154,10 @@ fn project_index_refreshes_idless_sources_and_keeps_personal_index_separate() {
         0,
     );
     let hit = &hits["results"][0];
-    assert_eq!(hit["path"], "paper.org");
+    assert_eq!(
+        hit["path"],
+        root.join("paper.org").to_string_lossy().as_ref()
+    );
     assert_eq!(hit["start_line"], 3);
     assert_eq!(hit["heading_path"][0], "[[pdf:paper.pdf::4][PDF p. 4]]");
 
@@ -163,15 +168,18 @@ fn project_index_refreshes_idless_sources_and_keeps_personal_index_separate() {
     )
     .unwrap();
     let status = run(root, &["rag", "status"], 0);
-    assert_eq!(status["source"]["changed_notes"], 1);
-    assert_eq!(status["source"]["missing_notes"], 1);
-    assert_eq!(status["source"]["orphaned_index_notes"], 1);
+    assert_eq!(status["sources"][0]["changed_notes"], 1);
+    assert_eq!(status["sources"][0]["missing_notes"], 1);
+    assert_eq!(status["sources"][0]["outside_scope_notes"], 1);
     index();
     let status = run(root, &["rag", "status"], 0);
-    assert_eq!(status["source"]["orphaned_index_notes"], 0);
+    assert_eq!(status["sources"][0]["outside_scope_notes"], 0);
     let hits = run(root, &["rag", "retrieve", "redwood", "--mode", "bm25"], 0);
     assert_eq!(hits["results"].as_array().unwrap().len(), 1);
-    assert_eq!(hits["results"][0]["path"], "renamed.md");
+    assert_eq!(
+        hits["results"][0]["path"],
+        root.join("renamed.md").to_string_lossy().as_ref()
+    );
     assert_eq!(
         fs::read_to_string(root.join("personal.sqlite3")).unwrap(),
         "personal index sentinel"
@@ -210,7 +218,6 @@ max_token_budget = 100
             .env_remove("PKMS_RAG_EMBEDDING_PROVIDER")
             .env_remove("PKMS_RAG_EMBEDDING_MODEL")
             .env_remove("PKMS_RAG_FASTEMBED_MODEL_DIR")
-            .env("PKMS_RAG_DB", root.join("personal.sqlite3"))
             .output()
             .unwrap();
         assert!(

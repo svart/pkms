@@ -23,7 +23,6 @@ use crate::{
     output::OutputContext,
 };
 
-const RAG_DB_ENV: &str = "PKMS_RAG_DB";
 const RAG_EMBEDDING_DEVICE_ENV: &str = "PKMS_RAG_EMBEDDING_DEVICE";
 const RAG_OPENVINO_PLUGIN_ENV: &str = "PKMS_RAG_OPENVINO_PLUGIN";
 const RAG_EMBEDDING_PROVIDER_ENV: &str = "PKMS_RAG_EMBEDDING_PROVIDER";
@@ -47,7 +46,7 @@ fn run_status(command_ctx: &CommandContext<'_>, args: &RagStatusArgs) -> Result<
     let config = command_ctx.config();
     let root = config.resolved_db_root();
     let local = ProjectConfig::load(root)?;
-    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), root, &local.rag)?;
     let ignore = local
         .ignore_patterns
         .unwrap_or_else(|| config.resolve_ignore_patterns());
@@ -58,7 +57,7 @@ fn run_status(command_ctx: &CommandContext<'_>, args: &RagStatusArgs) -> Result<
 fn run_ingest(command_ctx: &CommandContext<'_>, args: &RagIngestArgs) -> Result<()> {
     let config = command_ctx.config();
     let local = ProjectConfig::load(config.resolved_db_root())?;
-    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), config.resolved_db_root(), &local.rag)?;
     let records = pkms_rag::load_ndjson(&args.path)?;
     let provider_config = project_embedding(config, &local.rag)?;
     let provider = pkms_rag::provider_from_config(&provider_config)?;
@@ -73,7 +72,7 @@ fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()
     let config = command_ctx.config();
     let root = config.resolved_db_root();
     let local = ProjectConfig::load(root)?;
-    let path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let path = scoped_index_path(args.rag_db.as_ref(), root, &local.rag)?;
     let mut provider = project_embedding(config, &local.rag)?;
     apply_embedding_batch_size(&mut provider, args.embedding_batch_size);
     let indexer = pkms_rag::BackgroundIndexer::new(path, None, Some(root.to_path_buf()))
@@ -93,7 +92,7 @@ fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()
 fn run_search(command_ctx: &CommandContext<'_>, args: &RagSearchArgs) -> Result<()> {
     let config = command_ctx.config();
     let local = ProjectConfig::load(config.resolved_db_root())?;
-    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), config.resolved_db_root(), &local.rag)?;
     let results = read_current(
         command_ctx,
         local,
@@ -111,7 +110,7 @@ fn run_search(command_ctx: &CommandContext<'_>, args: &RagSearchArgs) -> Result<
 fn run_retrieve(command_ctx: &CommandContext<'_>, args: &RagRetrieveArgs) -> Result<()> {
     let config = command_ctx.config();
     let local = ProjectConfig::load(config.resolved_db_root())?;
-    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), config.resolved_db_root(), &local.rag)?;
     let mode = retrieve_mode(
         args.mode
             .or(local.rag.mode)
@@ -180,19 +179,13 @@ fn read_current<T: Default>(
 fn run_serve(command_ctx: &CommandContext<'_>, args: &RagServeArgs) -> Result<()> {
     let config = command_ctx.config();
     let local = ProjectConfig::load(config.resolved_db_root())?;
-    let (notes_root, index_source) = resolve_index_sources(
-        args.notes_root.as_ref(),
-        args.index_source.as_ref(),
-        command_ctx.config(),
-    );
+    let index_source = args.index_source.clone();
+    let notes_root = index_source
+        .is_none()
+        .then(|| config.resolved_db_root().to_owned());
     let options = pkms_rag::RagServeOptions {
-        db_path: scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?,
-        ignore_patterns: notes_root
-            .as_ref()
-            .map(|root| ProjectConfig::load(root).map(|config| config.ignore_patterns))
-            .transpose()?
-            .flatten()
-            .unwrap_or_else(|| config.resolve_ignore_patterns()),
+        db_path: scoped_index_path(args.rag_db.as_ref(), config.resolved_db_root(), &local.rag)?,
+        ignore_patterns: config.resolve_ignore_patterns(),
         notes_root,
         index_source,
         embedding_provider_config: Some(project_embedding(config, &local.rag)?),
@@ -204,13 +197,12 @@ fn run_serve(command_ctx: &CommandContext<'_>, args: &RagServeArgs) -> Result<()
     };
     let output = command_ctx.output();
     #[cfg(feature = "web")]
-    {
-        let note_viewer = rag_note_viewer(command_ctx, options.notes_root.as_ref())?;
-        pkms_rag::serve_with_note_viewer(options, note_viewer, |started| {
+    if options.notes_root.is_some() {
+        let note_viewer = rag_note_viewer(command_ctx)?;
+        return pkms_rag::serve_with_note_viewer(options, note_viewer, |started| {
             render_serve_started(output, started)
-        })
+        });
     }
-    #[cfg(not(feature = "web"))]
     pkms_rag::serve(options, |started| render_serve_started(output, started))
 }
 
@@ -226,15 +218,8 @@ fn render_serve_started(output: &OutputContext, started: &pkms_rag::RagServeStar
 }
 
 #[cfg(feature = "web")]
-fn rag_note_viewer(
-    command_ctx: &CommandContext<'_>,
-    notes_root: Option<&PathBuf>,
-) -> Result<Arc<dyn pkms_rag::NoteViewer>> {
-    let mut config = command_ctx.config().web_command_config();
-    if let Some(notes_root) = notes_root {
-        config.org.db_root = notes_root.clone();
-        config.org.home_dir = command_ctx.config().runtime_inputs().home_dir.clone();
-    }
+fn rag_note_viewer(command_ctx: &CommandContext<'_>) -> Result<Arc<dyn pkms_rag::NoteViewer>> {
+    let config = command_ctx.config().web_command_config();
     let viewer = pkms_web::NoteViewer::new(config, editor::open_target, editor::DEFAULT_EDITOR)?;
     Ok(Arc::new(RagWebNoteViewer { viewer }))
 }
@@ -520,20 +505,6 @@ pub(super) fn retrieve_mode(mode: RagRetrieveMode) -> pkms_rag::RetrieveMode {
     }
 }
 
-fn resolve_index_sources(
-    notes_root_arg: Option<&PathBuf>,
-    index_source_arg: Option<&PathBuf>,
-    config: &ResolvedConfig,
-) -> (Option<PathBuf>, Option<PathBuf>) {
-    let notes_root = notes_root_arg.cloned();
-    let index_source = index_source_arg.cloned();
-    if notes_root.is_some() || index_source.is_some() {
-        (notes_root, index_source)
-    } else {
-        (Some(config.resolved_db_root().to_path_buf()), None)
-    }
-}
-
 fn resolve_embedding_with_defaults(
     config: &ResolvedConfig,
     provider: Option<&str>,
@@ -604,17 +575,11 @@ fn text_snippet(text: &str, max_chars: usize) -> String {
 
 pub(super) fn scoped_index_path(
     explicit: Option<&PathBuf>,
-    config: &ResolvedConfig,
+    root: &Path,
     local: &ProjectRagConfig,
 ) -> Result<PathBuf> {
     if let Some(explicit) = explicit {
         return Ok(explicit.clone());
-    }
-    let root = config.resolved_db_root();
-    if !root.join(".pkms.toml").is_file()
-        && let Some(path) = runtime_path(config, RAG_DB_ENV).or_else(|| config.resolve_rag_db())
-    {
-        return Ok(path);
     }
     project_index_path(
         root,
@@ -644,7 +609,7 @@ pub(super) fn project_embedding(
     )
 }
 
-pub(super) fn project_index_path(root: &Path, relative_directory: &Path) -> Result<PathBuf> {
+fn project_index_path(root: &Path, relative_directory: &Path) -> Result<PathBuf> {
     use std::path::Component;
 
     ensure!(
@@ -692,7 +657,6 @@ mod tests {
         let mut config = ResolvedConfig::for_test_db("/db");
         config.rag = Some(RagConfig {
             embedding_device: Some("cpu".to_string()),
-            rag_db: None,
             embedding_model: None,
             fastembed_model_dir: Some(PathBuf::from("models/bge-small")),
         });
@@ -726,7 +690,6 @@ mod tests {
         ]);
         config.rag = Some(RagConfig {
             embedding_device: Some("cpu".to_string()),
-            rag_db: None,
             embedding_model: Some("Xenova/bge-small-en-v1.5".to_string()),
             fastembed_model_dir: Some(PathBuf::from("config/pkms/models")),
         });
@@ -789,32 +752,20 @@ mod tests {
     }
 
     #[test]
-    fn resolve_rag_db_prefers_cli_then_active_env_then_config() {
-        let mut config = ResolvedConfig::for_test_db("/db");
-        config.runtime =
-            crate::environment::RuntimeInputs::from_values(&[("PKMS_RAG_DB", "/env/rag.sqlite3")]);
-        config.rag = Some(RagConfig {
-            embedding_device: None,
-            rag_db: Some(PathBuf::from("config/rag.sqlite3")),
-            embedding_model: None,
-            fastembed_model_dir: None,
-        });
-
-        let cli_rag_db = PathBuf::from("/cli/rag.sqlite3");
-
-        let local = ProjectRagConfig::default();
+    fn resolve_rag_db_uses_the_project_root_and_explicit_override() {
+        let root = tempfile::tempdir().unwrap();
+        let local = ProjectRagConfig {
+            index_dir: Some(PathBuf::from("cache")),
+            ..ProjectRagConfig::default()
+        };
+        let cli = PathBuf::from("explicit.sqlite3");
         assert_eq!(
-            scoped_index_path(Some(&cli_rag_db), &config, &local).unwrap(),
-            cli_rag_db
+            scoped_index_path(Some(&cli), root.path(), &local).unwrap(),
+            cli
         );
         assert_eq!(
-            scoped_index_path(None, &config, &local).unwrap(),
-            PathBuf::from("/env/rag.sqlite3")
-        );
-        config.runtime = crate::environment::RuntimeInputs::default();
-        assert_eq!(
-            scoped_index_path(None, &config, &local).unwrap(),
-            PathBuf::from("/db/config/rag.sqlite3")
+            scoped_index_path(None, root.path(), &local).unwrap(),
+            root.path().join("cache/pkms-rag.sqlite3"),
         );
     }
 

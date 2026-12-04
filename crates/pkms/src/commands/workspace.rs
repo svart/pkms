@@ -18,11 +18,7 @@ mod retrieval;
 #[cfg(feature = "web")]
 mod web;
 
-pub(crate) fn uses_catalog(command: &Command, config: &ResolvedConfig) -> bool {
-    let marked = config
-        .db_root
-        .join(crate::config::project::PROJECT_CONFIG)
-        .is_file();
+pub(crate) fn uses_catalog(command: &Command) -> bool {
     match command {
         Command::Info
         | Command::Query(_)
@@ -33,23 +29,20 @@ pub(crate) fn uses_catalog(command: &Command, config: &ResolvedConfig) -> bool {
         | Command::Stats(_)
         | Command::Orphans(_)
         | Command::Suggest(_)
-        | Command::Mentions(_) => true,
-        Command::Validate(_) => true,
-        Command::Check(_) => true,
+        | Command::Mentions(_)
+        | Command::Validate(_)
+        | Command::Check(_) => true,
         #[cfg(not(feature = "rag"))]
-        Command::Tags(_) => marked,
+        Command::Tags(_) => true,
         #[cfg(feature = "rag")]
-        Command::Tags(args) => marked && args.command.is_none(),
+        Command::Tags(args) => args.command.is_none(),
         #[cfg(feature = "rag")]
-        Command::Rag(args) => {
-            marked
-                && match &args.command {
-                    crate::cli::RagCommand::Status(args) => args.rag_db.is_none(),
-                    crate::cli::RagCommand::Search(args) => args.rag_db.is_none(),
-                    crate::cli::RagCommand::Retrieve(args) => args.rag_db.is_none(),
-                    _ => false,
-                }
-        }
+        Command::Rag(args) => match &args.command {
+            crate::cli::RagCommand::Status(args) => args.rag_db.is_none(),
+            crate::cli::RagCommand::Search(args) => args.rag_db.is_none(),
+            crate::cli::RagCommand::Retrieve(args) => args.rag_db.is_none(),
+            _ => false,
+        },
         #[cfg(feature = "web")]
         Command::Serve(_) => true,
         _ => false,

@@ -84,7 +84,6 @@ pub struct TaskConfig {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RagConfig {
-    pub rag_db: Option<PathBuf>,
     pub embedding_device: Option<String>,
     pub embedding_model: Option<String>,
     pub fastembed_model_dir: Option<PathBuf>,
@@ -302,11 +301,6 @@ impl ResolvedConfig {
             daily_notes_dir: self.resolve_daily_notes_dir(),
             daily_notes_dir_configured: self.daily_notes_dir.is_some(),
         }
-    }
-
-    #[cfg(any(feature = "rag", test))]
-    pub fn resolve_rag_db(&self) -> Option<PathBuf> {
-        self.resolve_optional_configured_path(self.rag.as_ref().and_then(|rag| rag.rag_db.as_ref()))
     }
 
     #[cfg(any(feature = "rag", test))]
@@ -678,7 +672,6 @@ ignore_patterns = [".attach"]
 inbox = "Inbox"
 
 [rag]
-rag_db = ".data/rag.sqlite3"
 embedding_model = "Xenova/bge-small-en-v1.5"
 fastembed_model_dir = "models/bge-small"
 "#;
@@ -695,7 +688,6 @@ fastembed_model_dir = "models/bge-small"
             Some("Inbox")
         );
         let rag = config.rag.unwrap();
-        assert_eq!(rag.rag_db.as_deref(), Some(Path::new(".data/rag.sqlite3")));
         assert_eq!(
             rag.embedding_model.as_deref(),
             Some("Xenova/bge-small-en-v1.5")
@@ -753,7 +745,6 @@ unk = "value"
 default_project = "/test/db"
 
 [rag]
-rag_db = ".data/rag.sqlite3"
 rag_database = "typo.sqlite3"
 "#,
             "rag_database",
@@ -778,17 +769,12 @@ rag_database = "typo.sqlite3"
             agenda: None,
             rag: Some(RagConfig {
                 embedding_device: None,
-                rag_db: Some(PathBuf::from(".data/rag.sqlite3")),
                 embedding_model: Some("Xenova/bge-small-en-v1.5".to_string()),
                 fastembed_model_dir: Some(PathBuf::from("models/bge-small")),
             }),
             runtime: RuntimeInputs::default(),
         };
 
-        assert_eq!(
-            config.resolve_rag_db(),
-            Some(PathBuf::from("/test/root/.data/rag.sqlite3"))
-        );
         assert_eq!(
             config.rag_embedding_model(),
             Some("Xenova/bge-small-en-v1.5")

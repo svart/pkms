@@ -14,15 +14,15 @@ CPU. Set `PKMS_RAG_EMBEDDING_DEVICE=cpu` to select CPU or `gpu` to require
 GPU inference. Use `PKMS_LOG=pkms_rag=debug` to see the selected backend
 and fallback reasons on stderr.
 
-Status JSON matches `schemas/rag-status.json`. Inspect `source.missing_notes`,
-`source.changed_notes` and `source.orphaned_index_notes` for source/index drift;
-any non-zero drift means retrieval serves old content until `pkms rag index`
-runs again. `stale_chunks` is internal ingest state, not a freshness signal.
-Inspect `source.empty_notes`
-for indexed notes with no searchable chunks, and `last_indexed_at` to determine
-whether a full rebuild has ever completed. `source.excluded_files` counts
-scanned files without a unique note-level ID; configured ignored paths are
-outside the scan.
+Each project stores its index in `.data/pkms-rag.sqlite3` by default.
+Set `[rag].index_dir` in its `.pkms.toml` to change the directory.
+Status JSON uses the `status` definition in `schemas/workspace.json`.
+Inspect `sources[].missing_notes`, `sources[].changed_notes`, and
+`sources[].outside_scope_notes` for drift. Retrieval checks passages against
+current files before ranking them. Use `pkms rag index` at each owning root
+to refresh affected indexes. Use `sources[].last_indexed_at` to see when each
+source last completed a rebuild. With `--rag-db`, status describes the
+selected index directly using `schemas/rag-status.json`.
 
 List direct note and heading tag assignments with their usage counts:
 

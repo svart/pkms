@@ -124,13 +124,7 @@ pub(super) fn run(
             .clone()
             .resolve(Some(source.root.clone()), runtime.clone())?;
         let local = crate::config::project::ProjectConfig::load(&source.root)?.rag;
-        let path = rag::project_index_path(
-            &source.root,
-            local
-                .index_dir
-                .as_deref()
-                .unwrap_or_else(|| Path::new(".data")),
-        )?;
+        let path = rag::scoped_index_path(None, &source.root, &local)?;
         let plan = IndexPlan {
             path,
             default_mode: local.mode.unwrap_or(RagRetrieveMode::Hybrid),

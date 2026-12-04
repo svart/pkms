@@ -36,7 +36,6 @@ open_todo_states = ["TODO", "WAITING", "IN-PROGRESS"]
 closed_todo_states = ["DONE"]
 
 [rag]
-rag_db = ".data/pkms-rag.sqlite3"
 embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 fastembed_model_dir = "models/paraphrase-multilingual-MiniLM-L12-v2"
 ```
@@ -95,11 +94,11 @@ unless `API` is configured as a state. This interpretation is shared by
 ## RAG Retrieval
 
 RAG options require a binary built with `--features rag`. Relative `[rag]` paths
-are resolved under `db_root`; environment path overrides are used as written.
+are resolved under the selected project root. Environment path overrides are used as written.
 
 | Configuration option | Environment variable | CLI flag | Notes |
 |---|---|---|---|
-| `[rag].rag_db` | `PKMS_RAG_DB` | `pkms rag <cmd> --rag-db PATH` | SQLite index path. Resolution order is CLI, env, config, then `.data/pkms-rag.sqlite3`. |
+| `[rag].index_dir` in `.pkms.toml` | - | `pkms rag <cmd> --rag-db PATH` | Override the full SQLite path with the flag or choose its containing directory in the project config. The default is `.data/pkms-rag.sqlite3` below the selected root. |
 | `[rag].embedding_model` | `PKMS_RAG_EMBEDDING_MODEL` | - | FastEmbed model name. The environment variable overrides the config value. |
 | `[rag].embedding_device` | `PKMS_RAG_EMBEDDING_DEVICE` | - | FastEmbed device. `auto` (default) tries an OpenVINO GPU and falls back to CPU. `cpu` selects CPU. `gpu` requires GPU inference. |
 | - | `PKMS_RAG_OPENVINO_PLUGIN` | - | Absolute path to the optional OpenVINO execution-provider library. See [GPU inference](rag.md#gpu-inference). |
@@ -107,17 +106,13 @@ are resolved under `db_root`; environment path overrides are used as written.
 | - | `PKMS_RAG_EMBEDDING_PROVIDER` | - | Embedding provider: `fastembed` by default, or `hash` for deterministic local tests and fixtures. |
 | - | - | `pkms rag index --embedding-batch-size N` | FastEmbed batch size for one index run. Defaults to `256`. |
 | - | - | `pkms rag index --embedding-max-body-chars N` | Maximum body characters included in embedding text for one index run. Defaults to `8000`. |
-| - | - | `pkms rag serve --notes-root PATH` | One-run org notes root override for the foreground RAG server. |
 | - | - | `pkms rag serve --index-source PATH` | One-run retrieval NDJSON source override for the foreground RAG server. |
 | - | - | `pkms rag serve --host HOST` | RAG HTTP bind host. Defaults to `127.0.0.1`. |
 | - | - | `pkms rag serve --port PORT` | RAG HTTP bind port. Defaults to `7337`. |
 
-`pkms rag index` is text-only. In a project selected by `.pkms.toml`, it
-indexes project documents with the local settings and index directory. It
-requires both `web` and `rag` for this mode. With an explicit database or
-outside a project, it indexes the resolved Org database.
-`pkms rag serve` uses the resolved Org root unless
-`--notes-root` or `--index-source` is passed for that foreground server run.
+`pkms rag index` is text-only. It indexes Org and Markdown in the selected project
+using its local settings. `pkms rag serve` uses that same root by default and
+accepts `--index-source` to rebuild from retrieval NDJSON.
 
 ## Diagnostics And Output
 

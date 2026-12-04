@@ -32,7 +32,7 @@ pub fn run(cli: &Cli) -> ExitCode {
         Ok(app) => app,
         Err(error) => return app::startup_error(&output, &error),
     };
-    if commands::workspace::uses_catalog(&cli.command, &app.config) {
+    if commands::workspace::uses_catalog(&cli.command) {
         let result = config::workspace::Workspace::load(&user, &app.config).and_then(|workspace| {
             commands::workspace::run(cli, &workspace, &user, &app.config, &output)
         });

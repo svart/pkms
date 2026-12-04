@@ -67,9 +67,11 @@ default unless the command documents a narrower input shape.
 includes `content_matches_total` so consumers can detect truncation. Use
 `--max-matches-per-note N` or `--all-matches` to select another policy.
 
-`rag status` JSON matches `skills/pkms-manager/schemas/rag-status.json` and
-includes a fresh `source` completeness object plus `last_indexed_at` as Unix
-seconds or `null`.
+`rag status` returns the `status` definition in
+`skills/pkms-manager/schemas/workspace.json` by default. Each source reports
+index freshness and `last_indexed_at` as Unix seconds or `null`.
+With `--rag-db`, status describes the selected index directly and matches
+`skills/pkms-manager/schemas/rag-status.json`.
 
 ## Check output
 

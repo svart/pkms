@@ -49,9 +49,8 @@ pub fn generate_default_config(db_root: Option<&Path>) -> String {
 # open_todo_states = ["TODO"]
 # closed_todo_states = ["DONE"]
 
-# RAG retrieval index configuration. Relative paths are resolved under the project root.
+# RAG embedding defaults. Set index_dir under [rag] in the project .pkms.toml.
 # [rag]
-# rag_db = ".data/pkms-rag.sqlite3"
 # embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 # fastembed_model_dir = "models/paraphrase-multilingual-MiniLM-L12-v2"
 "#
