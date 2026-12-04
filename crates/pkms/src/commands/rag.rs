@@ -74,66 +74,20 @@ fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()
     let root = config.resolved_db_root();
     let local = ProjectConfig::load(root)?;
     let path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
-    let progress = if root.join(".pkms.toml").is_file() {
-        index_project(command_ctx, &local.rag, path, Some(args))?
-    } else {
-        let provider = resolve_index_embedding_provider_config(config, args)?;
-        build_index(
-            root,
-            path,
-            config.resolve_ignore_patterns(),
-            &provider,
-            Some(args),
-        )?
-    };
-    render_index_progress(command_ctx.output(), &progress)
-}
-
-pub(super) fn index_project(
-    context: &CommandContext<'_>,
-    settings: &ProjectRagConfig,
-    path: PathBuf,
-    args: Option<&RagIndexArgs>,
-) -> Result<pkms_rag::IndexProgress> {
-    let config = context.config();
-    let root = config.resolved_db_root();
-    let mut provider = resolve_embedding_with_defaults(
-        config,
-        settings.embedding_provider.as_deref(),
-        settings.embedding_model.as_deref(),
-        settings
-            .fastembed_model_dir
-            .as_ref()
-            .map(|directory| root.join(directory)),
-    )?;
-    apply_embedding_batch_size(
-        &mut provider,
-        args.and_then(|args| args.embedding_batch_size),
-    );
-    let ignore = ProjectConfig::load(root)?
-        .ignore_patterns
-        .unwrap_or_else(|| config.resolve_ignore_patterns());
-    build_index(root, path, ignore, &provider, args)
-}
-
-fn build_index(
-    root: &Path,
-    path: PathBuf,
-    ignore_patterns: Vec<String>,
-    provider: &pkms_rag::EmbeddingProviderConfig,
-    args: Option<&RagIndexArgs>,
-) -> Result<pkms_rag::IndexProgress> {
+    let mut provider = project_embedding(config, &local.rag)?;
+    apply_embedding_batch_size(&mut provider, args.embedding_batch_size);
     let indexer = pkms_rag::BackgroundIndexer::new(path, None, Some(root.to_path_buf()))
-        .with_ignore_patterns(ignore_patterns)
+        .with_ignore_patterns(config.resolve_ignore_patterns())
         .with_embedding_max_body_chars(
-            args.and_then(|args| args.embedding_max_body_chars)
+            args.embedding_max_body_chars
                 .unwrap_or(pkms_rag::DEFAULT_EMBEDDING_MAX_BODY_CHARS),
         )
-        .with_force_rebuild(args.is_some_and(|args| args.force_rebuild));
+        .with_force_rebuild(args.force_rebuild);
     let progress_printer = RefCell::new(RagIndexProgressPrinter::default());
-    indexer.run_sync_with_provider_config_and_progress(provider, |progress| {
+    let progress = indexer.run_sync_with_provider_config_and_progress(&provider, |progress| {
         progress_printer.borrow_mut().render(progress);
-    })
+    })?;
+    render_index_progress(command_ctx.output(), &progress)
 }
 
 fn run_search(command_ctx: &CommandContext<'_>, args: &RagSearchArgs) -> Result<()> {
@@ -390,10 +344,7 @@ pub(super) fn render_ingest_summary(
     Ok(())
 }
 
-pub(super) fn render_index_progress(
-    ctx: &OutputContext,
-    progress: &pkms_rag::IndexProgress,
-) -> Result<()> {
+fn render_index_progress(ctx: &OutputContext, progress: &pkms_rag::IndexProgress) -> Result<()> {
     if ctx.is_structured() {
         return ctx.print_structured(progress);
     }
@@ -532,7 +483,7 @@ fn render_search_response(ctx: &OutputContext, response: &pkms_rag::SearchRespon
     Ok(())
 }
 
-pub(super) fn render_retrieve_response(
+fn render_retrieve_response(
     ctx: &OutputContext,
     response: &pkms_rag::RetrieveResponse,
 ) -> Result<()> {
@@ -567,14 +518,6 @@ pub(super) fn retrieve_mode(mode: RagRetrieveMode) -> pkms_rag::RetrieveMode {
         RagRetrieveMode::Bm25 => pkms_rag::RetrieveMode::Bm25,
         RagRetrieveMode::Dense => pkms_rag::RetrieveMode::Dense,
     }
-}
-
-pub(super) fn resolve_rag_db(rag_db: Option<&PathBuf>, config: &ResolvedConfig) -> PathBuf {
-    rag_db
-        .cloned()
-        .or_else(|| runtime_path(config, RAG_DB_ENV))
-        .or_else(|| config.resolve_rag_db())
-        .unwrap_or_else(|| PathBuf::from(pkms_rag::DEFAULT_RAG_DB))
 }
 
 fn resolve_index_sources(
@@ -640,16 +583,7 @@ fn resolve_openvino_plugin(config: &ResolvedConfig) -> Option<PathBuf> {
     })
 }
 
-fn resolve_index_embedding_provider_config(
-    config: &ResolvedConfig,
-    args: &RagIndexArgs,
-) -> Result<pkms_rag::EmbeddingProviderConfig> {
-    let mut provider_config = resolve_embedding_provider_config(config)?;
-    apply_embedding_batch_size(&mut provider_config, args.embedding_batch_size);
-    Ok(provider_config)
-}
-
-pub(super) fn apply_embedding_batch_size(
+fn apply_embedding_batch_size(
     provider: &mut pkms_rag::EmbeddingProviderConfig,
     requested: Option<usize>,
 ) {
@@ -679,25 +613,30 @@ fn text_snippet(text: &str, max_chars: usize) -> String {
     snippet.replace('\n', " ")
 }
 
-fn scoped_index_path(
+pub(super) fn scoped_index_path(
     explicit: Option<&PathBuf>,
     config: &ResolvedConfig,
     local: &ProjectRagConfig,
 ) -> Result<PathBuf> {
-    let root = config.resolved_db_root();
-    if explicit.is_none() && root.join(".pkms.toml").is_file() {
-        return project_index_path(
-            root,
-            local
-                .index_dir
-                .as_deref()
-                .unwrap_or_else(|| Path::new(".data")),
-        );
+    if let Some(explicit) = explicit {
+        return Ok(explicit.clone());
     }
-    Ok(resolve_rag_db(explicit, config))
+    let root = config.resolved_db_root();
+    if !root.join(".pkms.toml").is_file()
+        && let Some(path) = runtime_path(config, RAG_DB_ENV).or_else(|| config.resolve_rag_db())
+    {
+        return Ok(path);
+    }
+    project_index_path(
+        root,
+        local
+            .index_dir
+            .as_deref()
+            .unwrap_or_else(|| Path::new(".data")),
+    )
 }
 
-fn project_embedding(
+pub(super) fn project_embedding(
     config: &ResolvedConfig,
     local: &ProjectRagConfig,
 ) -> Result<pkms_rag::EmbeddingProviderConfig> {
@@ -870,14 +809,18 @@ mod tests {
 
         let cli_rag_db = PathBuf::from("/cli/rag.sqlite3");
 
-        assert_eq!(resolve_rag_db(Some(&cli_rag_db), &config), cli_rag_db);
+        let local = ProjectRagConfig::default();
         assert_eq!(
-            resolve_rag_db(None, &config),
+            scoped_index_path(Some(&cli_rag_db), &config, &local).unwrap(),
+            cli_rag_db
+        );
+        assert_eq!(
+            scoped_index_path(None, &config, &local).unwrap(),
             PathBuf::from("/env/rag.sqlite3")
         );
         config.runtime = crate::environment::RuntimeInputs::default();
         assert_eq!(
-            resolve_rag_db(None, &config),
+            scoped_index_path(None, &config, &local).unwrap(),
             PathBuf::from("/db/config/rag.sqlite3")
         );
     }
@@ -885,16 +828,9 @@ mod tests {
     #[test]
     fn resolve_index_embedding_provider_config_applies_cli_batch_size() {
         let config = ResolvedConfig::for_test_db("/db");
-        let args = RagIndexArgs {
-            rag_db: None,
-            force_rebuild: false,
-            embedding_batch_size: Some(8),
-            embedding_max_body_chars: None,
-            output_format: None,
-        };
-
-        let provider_config =
-            resolve_index_embedding_provider_config(&config, &args).expect("config resolves");
+        let mut provider_config =
+            project_embedding(&config, &ProjectRagConfig::default()).expect("config resolves");
+        apply_embedding_batch_size(&mut provider_config, Some(8));
 
         assert_eq!(
             provider_config,

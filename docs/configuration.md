@@ -192,7 +192,7 @@ root. Discovery honors ignore files inside each root and the root's
 for its owning root. For the configured personal root, the user config
 provides the globs when the local config omits them.
 
-The viewer and the separate `project` command still use the `web` feature.
+The foreground viewer uses the `web` feature.
 
 For [supported commands](commands.md#linked-workspaces), PKMS selects the
 nearest directory with `.pkms.toml`. It uses that root's alias from the user

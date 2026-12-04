@@ -20,8 +20,7 @@ The workspace checks indexed paths and content against the current visible
 files before ranking passages. Changed and missing notes are reported by
 source. If an index is missing, keyword and hybrid queries use labeled live
 lexical results for that source. Dense queries require a compatible index.
-Refresh each index with `pkms rag index` or `pkms project index` against its
-owning source.
+Refresh each index by running `pkms rag index` against its owning source.
 
 Results from independent indexes are interleaved by local rank. A workspace
 applies one result limit and one passage token budget. JSON includes
@@ -146,10 +145,10 @@ notes remain the authority.
 
 ## Source Selection
 
-With a local `.pkms.toml`, `pkms rag index` uses the project's corpus and the
-same SQLite index as `pkms project index`. A project index takes its path from
-`[rag].index_dir` in `.pkms.toml` and defaults to
-`.data/pkms-rag.sqlite3`. Use `--project PATH` to select a root explicitly. Each root uses the same mixed index builder and progress reporting.
+`pkms rag index` indexes Org and Markdown from the selected root. Set
+`[rag].index_dir` in that root's `.pkms.toml` to choose a directory for the
+SQLite index. The default is `.data/pkms-rag.sqlite3` below the root. Use
+`--project PATH` to select a root explicitly.
 
 Use `pkms rag ingest` when you already have retrieval NDJSON and want to upsert
 it into the selected RAG database:

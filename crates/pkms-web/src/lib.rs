@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod serve;
 
+pub use pkms_db::project::{LinkedDocument, LinkedTarget, Project};
 #[cfg(test)]
 use serve::highlight::highlight_code;
 use serve::http::ServeState;
@@ -17,11 +18,6 @@ use serve::http::{is_client_disconnect, open_response, resolve_file_target};
 use serve::inline::{percent_decode, percent_encode, render_display_math, render_formatted_text};
 use serve::navigation::Navigation;
 use serve::project;
-pub use serve::project::{
-    Diagnostic as ProjectDiagnostic, LinkedDocument, LinkedTarget, LocalLinkCandidate, Project,
-    ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,
-    ProjectSearchHit, local_link_candidate,
-};
 use serve::{HttpResponse, http};
 #[cfg(test)]
 use serve::{assets, page_css, render_note_html, render_preview_html};

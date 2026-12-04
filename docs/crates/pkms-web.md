@@ -7,15 +7,9 @@ snapshot. The embedded RAG reader uses the rendering facade.
 
 ## Responsibilities
 
-- Load the current graph and source at startup through `pkms-org`. Replace
-  the standalone workspace generation when discovered Org files change or
-  the reader requests a refresh. In project mode the equivalent generation
-  owns the discovered documents, their root-relative links, diagnostics, and
-  optional relation index.
-- Expose the project inventory, link checks, text search, links, and backlinks
-  for headless `pkms project` commands.
-- Render linked workspaces from the umbrella crate's `LinkedView` adapter
-  using source-qualified destinations.
+- Render the mixed project catalog from the umbrella crate's `LinkedView`
+  adapter. Refresh discovered documents, links, and diagnostics in one
+  generation using source-qualified destinations.
 - Resolve the initial Org target from UUID, path, or title, or a standalone Org
   or Markdown target from any readable file path.
 - Render org content to HTML, including headings, lists, tables, planning

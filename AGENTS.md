@@ -80,11 +80,9 @@ or behavior has changed.
   and watch mode.
 - `pkms serve` is the foreground local HTTP viewer. On loopback it refreshes
   the in-memory view from the active Org database, project, or linked sources.
-- `pkms project` checks and searches one project inventory through `pkms-web`.
-  Supported read commands can use a linked workspace, with source selection
-  and cross-source orchestration owned by `pkms`.
-- `pkms rag index` and `pkms project index` own explicit SQLite retrieval
-  indexes. `pkms rag serve` runs in the foreground. Source documents remain
+- Ordinary read commands use the mixed project catalog. The `pkms` crate
+  selects sources and follows configured links.
+- `pkms rag index` builds an explicit SQLite retrieval index per root. `pkms rag serve` runs in the foreground. Source documents remain
   authoritative.
 - `Graph::load_from()` and `OrgSnapshot::load()` re-scan and re-parse `.org`
   files for each invocation.
@@ -167,9 +165,9 @@ Feature flags:
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `web` | off | Enables `serve`, `project`, and project sources in linked workspaces. |
+| `web` | off | Enables the foreground viewer. |
 | `ssh` | off | Enables remote SSH `file:` link checks. |
-| `rag` | off | Enables `pkms rag` and, with `web`, project indexing and retrieval. |
+| `rag` | off | Enables mixed project indexing, retrieval, and the RAG HTTP API. |
 
 ## Scenario Guide
 

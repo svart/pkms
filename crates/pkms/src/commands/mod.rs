@@ -11,8 +11,6 @@ pub mod extract;
 pub mod fix;
 pub mod info;
 pub mod new;
-#[cfg(feature = "web")]
-pub mod project;
 #[cfg(feature = "rag")]
 pub mod rag;
 pub mod scope;

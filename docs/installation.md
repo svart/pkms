@@ -44,8 +44,7 @@ cargo run -- <args>
 
 ## Web Feature
 
-The `web` feature enables `serve`, the headless `project` commands, and
-project sources in linked workspaces. The viewer renders Org and Markdown.
+The `web` feature enables `serve`. The viewer renders Org and Markdown.
 It uses KaTeX for formulas and Syntect for source block highlighting.
 
 ## SSH Feature
@@ -57,8 +56,7 @@ SSH targets such as `/ssh:host:/absolute/path`. Default builds keep
 ## RAG Feature
 
 The `rag` feature enables `pkms rag` and the optional `pkms-rag` dependency.
-Combine `web,rag` for `pkms project index`, `status`, and `retrieve`, or to
-retrieve from project sources in a linked workspace.
+RAG indexes and searches mixed projects and linked sources.
 The RAG crate uses FastEmbed by default, so first indexing or dense retrieval
 may download model files. Use `PKMS_RAG_EMBEDDING_PROVIDER=hash` for
 deterministic local runs that avoid FastEmbed model setup. In restricted

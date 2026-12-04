@@ -13,7 +13,10 @@ use crate::{
     command_context::CommandContext,
 };
 
-use crate::commands::rag::{resolve_embedding_provider_config, resolve_rag_db};
+use crate::{
+    commands::rag::{project_embedding, scoped_index_path},
+    config::project::ProjectConfig,
+};
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,8 +75,10 @@ fn execute(
     target: ResolvedTagTarget,
     options: &TagSuggestionOptions,
 ) -> Result<()> {
-    let db_path = resolve_rag_db(options.rag_db.as_ref(), ctx.config());
-    let provider_config = resolve_embedding_provider_config(ctx.config())?;
+    let config = ctx.config();
+    let local = ProjectConfig::load(config.resolved_db_root())?;
+    let db_path = scoped_index_path(options.rag_db.as_ref(), config, &local.rag)?;
+    let provider_config = project_embedding(config, &local.rag)?;
     let provider = pkms_rag::provider_from_config(&provider_config)?;
     let request = TagRecommendationRequest {
         query: target.query.clone(),

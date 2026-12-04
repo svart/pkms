@@ -5,8 +5,8 @@
 documentation.
 
 Most commands read files from disk, print a result, and exit. With the
-`web` feature, `pkms serve` runs a foreground viewer and `pkms project` checks
-and searches project documents. RAG indexes are explicit local SQLite files.
+`web` feature, `pkms serve` runs a foreground viewer. The default CLI checks
+and searches mixed Org and Markdown projects. RAG indexes are explicit local SQLite files.
 
 ## Quick Start
 
@@ -67,17 +67,17 @@ pkms extract <heading-uuid> "New Note Title" --apply
 Commands support text output by default and structured output with
 `--output-format json` or `--output-format ndjson`.
 
-Build with `--features web` to use the local viewer and project commands.
+Build with `--features web` to use the local viewer.
 Run the project examples from the documentation root:
 
 ```bash
 pkms serve <target>
 pkms --project . serve --open
-pkms project check
-pkms project search "search phrase"
+pkms check
+pkms query "search phrase"
 ```
 
-Use [project commands](docs/project.md) for a single directory of Markdown and
+Use the [project guide](docs/project.md) for a directory of Markdown and
 Org documents. Configure [linked workspaces](docs/configuration.md#linked-workspaces)
 to search and navigate across the personal Org database and selected projects.
 

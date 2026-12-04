@@ -1,17 +1,26 @@
-use super::pkms_binary;
+use super::{configure_test_command, pkms_binary, setup_test_config_home};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-fn run(root: &Path, args: &[&str], code: i32) -> Value {
-    let output = Command::new(pkms_binary())
-        .args(["project", "--path"])
+fn project_command(root: &Path) -> (tempfile::TempDir, Command) {
+    let config = setup_test_config_home();
+    let mut command = Command::new(pkms_binary());
+    configure_test_command(&mut command, config.path());
+    command
+        .args(["--project"])
         .arg(root)
+        .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
+        .env_remove("PKMS_RAG_DB");
+    (config, command)
+}
+
+fn run(root: &Path, args: &[&str], code: i32) -> Value {
+    let (_config, mut command) = project_command(root);
+    let output = command
         .args(["--output-format", "json"])
         .args(args)
-        .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
-        .env("PKMS_RAG_DB", root.join("personal.sqlite3"))
         .output()
         .unwrap();
     assert_eq!(
@@ -49,13 +58,14 @@ fn project_checks_and_navigates_without_org_ids() {
     )
     .unwrap();
 
+    fs::write(root.join(".pkms.toml"), "").unwrap();
     let check = run(root, &["check"], 1);
-    let diagnostics = check["diagnostics"].as_array().unwrap();
+    let diagnostics = check["issues"].as_array().unwrap();
     assert_eq!(diagnostics.len(), 2);
     assert!(
         diagnostics
             .iter()
-            .any(|issue| issue["line"] == 5 && issue["reason"] == "section missing")
+            .any(|issue| issue["line"] == 5 && issue["message"] == "section missing")
     );
     assert!(
         diagnostics
@@ -63,19 +73,36 @@ fn project_checks_and_navigates_without_org_ids() {
             .any(|issue| issue["line"] == 7 && issue["target"] == "gone.bin")
     );
     assert_eq!(
-        run(root, &["check", "--path-prefix", "topic.org"], 0)["diagnostics"],
+        run(root, &["check", "--path-prefix", "topic.org"], 0)["issues"],
         serde_json::json!([])
     );
-    let hits = run(root, &["search", "unique control phrase"], 0);
-    assert_eq!(hits[0]["path"], "topic.org");
-    assert_eq!(hits[0]["line"], 5);
-    assert_eq!(hits[0]["heading"], "Known");
-    let backlinks = run(root, &["backlinks", "topic.org"], 0);
-    assert_eq!(backlinks[0]["target_line"], 1);
-    assert_eq!(backlinks[1]["evidence_path"], "article.tex");
-    assert_eq!(backlinks[1]["source_line"], 1);
-    assert_eq!(run(root, &["backlinks", "guide"], 0), serde_json::json!([]));
-    assert_eq!(run(root, &["links", "Guide"], 0)[0]["target"], "topic.org");
+    let hits = run(root, &["query", "unique control phrase"], 0);
+    let hit = &hits["results"][0];
+    assert_eq!(hit["ref"], "project:topic.org");
+    assert_eq!(hit["line"], 5);
+    assert_eq!(hit["content_matches"][0]["heading"], "Known");
+    let topic = run(root, &["get", "--links", "topic.org"], 0);
+    let backlinks = topic["backlinks"].as_array().unwrap();
+    assert!(
+        backlinks
+            .iter()
+            .any(|edge| edge["target"]["line"] == 1 && edge["kind"] == "link")
+    );
+    let citation = backlinks
+        .iter()
+        .find(|edge| edge["kind"] == "citation")
+        .unwrap();
+    assert_eq!(citation["evidence"]["ref"], "project:article.tex");
+    assert_eq!(citation["source"]["line"], 1);
+    let guide = run(root, &["get", "--links", "Guide"], 0);
+    assert_eq!(guide["backlinks"], serde_json::json!([]));
+    assert!(
+        guide["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|edge| { edge["target"]["ref"] == "project:topic.org" })
+    );
 }
 
 #[cfg(feature = "rag")]
@@ -91,15 +118,30 @@ fn project_index_refreshes_idless_sources_and_keeps_personal_index_separate() {
     )
     .unwrap();
 
-    assert_eq!(run(root, &["status"], 0)["index_exists"], false);
+    let index = || {
+        let (_config, mut command) = project_command(root);
+        let output = command
+            .current_dir(root.parent().unwrap())
+            .args(["rag", "index"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    assert_eq!(run(root, &["rag", "status"], 0)["index_exists"], false);
     assert!(!root.join(".data").exists());
-    assert_eq!(run(root, &["index"], 0)["notes_seen"], 2);
-    let status = run(root, &["status"], 0);
+    index();
+    let status = run(root, &["rag", "status"], 0);
     assert_eq!(status["source"]["indexed_notes"], 2);
     assert_eq!(status["source"]["missing_notes"], 0);
+    assert!(root.join(".data/pkms-rag.sqlite3").is_file());
     let hits = run(
         root,
         &[
+            "rag",
             "retrieve",
             "redwood",
             "--mode",
@@ -120,12 +162,14 @@ fn project_index_refreshes_idless_sources_and_keeps_personal_index_separate() {
         "#+title: Paper\n\nA cedar control.\n",
     )
     .unwrap();
-    let status = run(root, &["status"], 0);
+    let status = run(root, &["rag", "status"], 0);
     assert_eq!(status["source"]["changed_notes"], 1);
     assert_eq!(status["source"]["missing_notes"], 1);
     assert_eq!(status["source"]["orphaned_index_notes"], 1);
-    assert_eq!(run(root, &["index"], 0)["notes_deleted"], 1);
-    let hits = run(root, &["retrieve", "redwood", "--mode", "bm25"], 0);
+    index();
+    let status = run(root, &["rag", "status"], 0);
+    assert_eq!(status["source"]["orphaned_index_notes"], 0);
+    let hits = run(root, &["rag", "retrieve", "redwood", "--mode", "bm25"], 0);
     assert_eq!(hits["results"].as_array().unwrap().len(), 1);
     assert_eq!(hits["results"][0]["path"], "renamed.md");
     assert_eq!(
@@ -156,15 +200,16 @@ max_token_budget = 100
     )
     .unwrap();
 
+    let config = setup_test_config_home();
     let invoke = |args: &[&str]| {
-        let output = Command::new(pkms_binary())
+        let mut command = Command::new(pkms_binary());
+        configure_test_command(&mut command, config.path());
+        let output = command
             .current_dir(&docs)
-            .args(["project", "--output-format", "json"])
             .args(args)
             .env_remove("PKMS_RAG_EMBEDDING_PROVIDER")
             .env_remove("PKMS_RAG_EMBEDDING_MODEL")
             .env_remove("PKMS_RAG_FASTEMBED_MODEL_DIR")
-            .env("PKMS_PROJECT_ROOT", root.join("personal"))
             .env("PKMS_RAG_DB", root.join("personal.sqlite3"))
             .output()
             .unwrap();
@@ -174,18 +219,25 @@ max_token_budget = 100
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        output.stdout
     };
 
-    let index = invoke(&["index"]);
-    assert_eq!(index["notes_seen"], 2);
+    invoke(&["rag", "index"]);
     assert!(root.join("local/cache/pkms-rag.sqlite3").is_file());
     assert!(!root.join("personal.sqlite3").exists());
-    let result = invoke(&["retrieve", "redwood"]);
-    assert_eq!(result["mode"], "bm25");
+    let query = |limit: &[&str]| {
+        let mut args = vec!["rag", "retrieve", "redwood", "--output-format", "json"];
+        args.extend_from_slice(limit);
+        serde_json::from_slice::<Value>(&invoke(&args)).unwrap()
+    };
+    let result = query(&[]);
+    assert_eq!(result["results"][0]["mode"], "bm25");
     assert_eq!(result["results"].as_array().unwrap().len(), 1);
-    let result = invoke(&["retrieve", "redwood", "--limit", "2"]);
-    assert_eq!(result["results"].as_array().unwrap().len(), 2);
-    let result = invoke(&["status", "--path", "."]);
-    assert_eq!(result["index_exists"], false);
+    assert_eq!(
+        query(&["--limit", "2"])["results"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 }

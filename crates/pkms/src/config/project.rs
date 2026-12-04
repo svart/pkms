@@ -9,15 +9,6 @@ pub(crate) fn find_root(cwd: &Path) -> Option<&Path> {
         .find(|root| root.join(PROJECT_CONFIG).is_file())
 }
 
-#[cfg(feature = "web")]
-pub(crate) fn resolve_root(explicit: Option<&Path>, cwd: Option<&Path>) -> Result<PathBuf> {
-    if let Some(path) = explicit {
-        return Ok(path.to_owned());
-    }
-    let cwd = cwd.context("Cannot determine the current project directory")?;
-    Ok(find_root(cwd).unwrap_or(cwd).to_owned())
-}
-
 #[derive(serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectConfig {

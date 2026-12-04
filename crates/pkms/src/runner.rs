@@ -122,8 +122,6 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
         Command::Rag(args) => success(commands::rag::run(command_ctx, &args.command))?,
         #[cfg(feature = "web")]
         Command::Serve(_) => unreachable!("serve is dispatched through the project catalog"),
-        #[cfg(feature = "web")]
-        Command::Project(args) => commands::project::run(command_ctx, args)?,
     })
 }
 

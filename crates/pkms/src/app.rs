@@ -21,24 +21,6 @@ impl App {
         let output = OutputContext {
             format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
         };
-        #[cfg(feature = "web")]
-        {
-            let path = match &cli.command {
-                crate::cli::Command::Project(args) => {
-                    let path = crate::config::project::resolve_root(
-                        args.path.as_deref(),
-                        runtime.current_dir.as_deref(),
-                    )?;
-                    Some(path)
-                }
-                _ => None,
-            };
-            if let Some(path) = path {
-                anyhow::ensure!(cli.db.is_none(), "--path cannot be used with --project");
-                let config = Config::default().resolve(Some(path), runtime)?;
-                return Ok(App { config, output });
-            }
-        }
         let user = match user_config {
             Some(config) => config,
             None => Self::load_user_config(&runtime)?,

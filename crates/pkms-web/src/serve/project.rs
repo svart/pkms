@@ -5,11 +5,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-pub use pkms_db::project::{
-    Diagnostic, Document, Format, LinkedDocument, LinkedTarget, LocalLinkCandidate, Project,
-    ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,
-    ProjectSearchHit, RelationKind, local_link_candidate,
-};
+pub use pkms_db::project::{Document, Format, Project, RelationKind};
 
 use pkms_db::project::Link;
 

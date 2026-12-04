@@ -215,10 +215,9 @@ unambiguous.
 
 ## Project documentation
 
-Use `pkms project check`, `search`, `links`, and `backlinks` to navigate a
-repository without starting a server. Use `pkms project index`, `status`, and
-`retrieve` for its separate retrieval index. See the [project command guide](project.md)
-for configuration, options, and examples.
+Use `check`, `query`, and `get --links` to work with the mixed catalog. Build
+and query each root's index through `rag`. See the [project guide](project.md)
+for configuration and examples.
 
 ## RAG Retrieval
 

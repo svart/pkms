@@ -10,10 +10,7 @@ use std::path::{Component, Path, PathBuf};
 mod cli;
 pub mod graph;
 mod linked;
-pub use cli::{
-    ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,
-    ProjectSearchHit,
-};
+pub use cli::{ProjectDocument, ProjectHeading, ProjectLink};
 pub use linked::{LinkedDocument, LinkedTarget};
 
 const INDEX: &str = ".pkms-graph.json";
@@ -140,14 +137,6 @@ pub struct Diagnostic {
     pub source: String,
     pub target: String,
     pub reason: &'static str,
-}
-
-pub fn inventory(root: &Path) -> Result<NoteInventory> {
-    inventory_scoped(root, &[])
-}
-
-pub fn inventory_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<NoteInventory> {
-    inventory_with_rules(root, prefixes, &[])
 }
 
 pub fn inventory_with_rules(

@@ -34,16 +34,15 @@ repeatable cleanup recipes.
 
 ## Project Documentation
 
-Use `pkms project` with the `web` feature to check and navigate one
-documentation directory from the terminal.
+The default CLI checks and navigates an Org and Markdown catalog.
 
 ```bash
-pkms project check
-pkms project search "retry policy" --path-prefix docs
-pkms project backlinks docs/guide.md
+pkms check
+pkms query "retry policy" --path-prefix docs
+pkms get docs/guide.md --links
 ```
 
-For project-specific retrieval with `web,rag`, see [Project documentation](project.md).
+See the [project guide](project.md) for configuration and retrieval.
 
 ## Linked Workspaces
 

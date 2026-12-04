@@ -12,7 +12,7 @@ and preserving user note data over background state.
    root from `--project`, then `PKMS_PROJECT_ROOT`, then the nearest directory with
    `.pkms.toml`, then the user config. Supported
    commands can resolve a linked workspace from an explicit name or the
-   current directory. Project commands resolve their own root and config.
+   current directory.
 3. `pkms` resolves process environment inputs and passes typed parameters into
    domain crates.
 4. Commands load only the data they need: configuration only, a graph, one
@@ -23,7 +23,7 @@ and preserving user note data over background state.
    built with `web` and `pkms rag serve` when built with `rag`.
 
 Do not add implicit caches, daemons, or hidden persistent derived
-state. The SQLite indexes built by `pkms rag index` and `pkms project index`
+state. The SQLite indexes built by `pkms rag index`
 are explicit derived state. Source documents remain authoritative.
 
 ## Workspace Crates
@@ -110,12 +110,12 @@ Commands such as `check`, `validate`, `resolve`, `query`, `get`, `stats`,
 snapshot data.
 See [Note Database Commands](note-database-commands.md).
 
-### Project Commands
+### Mixed project catalog
 
-`pkms project check`, `search`, `links`, and `backlinks` use the document
-inventory and link resolver in `pkms-db` for one project root. With both
-`web` and `rag`, the project adapter passes that inventory to `pkms-rag`
-for indexing and retrieval. Each project owns its settings and index.
+The `pkms-db` document inventory supports Org and Markdown. Ordinary reads
+such as `query` and `get --links` use the catalog. The `rag` feature indexes and
+searches the selected root's mixed documents. Each project owns its settings
+and index.
 See [Project documentation](project.md).
 
 ### Linked Workspaces
@@ -166,9 +166,9 @@ See [JSON and NDJSON Output](json-output.md) and [Pipelining](pipelining.md).
 
 | Feature | Default | Purpose |
 |---------|---------|---------|
-| `web` | off | Enables `pkms serve`, `pkms project`, and project sources in linked workspaces. |
+| `web` | off | Enables the foreground viewer. |
 | `ssh` | off | Enables remote SSH `file:` link checks in `pkms-db`. |
-| `rag` | off | Enables `pkms rag` and, with `web`, project indexing and retrieval. |
+| `rag` | off | Enables mixed project indexing, retrieval, and the RAG HTTP API. |
 
 `pkms-rag` has a crate-level default `fastembed` feature. The umbrella `pkms`
 crate enables `pkms-rag` only through the `rag` feature; RAG builds use
