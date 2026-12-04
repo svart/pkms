@@ -97,6 +97,10 @@ or behavior has changed.
 
 ## Command and Output Conventions
 
+- Target the current PKMS version. Backward compatibility with earlier
+  releases is not required. When replacing an interface, remove superseded
+  compatibility paths and update code, tests, docs, examples, and shipped
+  skills together.
 - Define CLI args in `crates/pkms/src/cli.rs` and dispatch from
   `crates/pkms/src/runner.rs`.
 - Put umbrella command wiring/output in `crates/pkms/src/commands/<name>.rs`, or
@@ -125,8 +129,13 @@ or behavior has changed.
 
 ## Core Domain Rules
 
+PKMS reads and manages tags from Org metadata. Markdown tag metadata is
+outside the current scope.
+
 Canonical task IDs:
 
+- PKMS manages tasks in Org files. Markdown checkboxes remain document
+  content and are outside the task and agenda system.
 - TODO headings receive deterministic global IDs shared by `task list`,
   `task agenda`, and ID-first task actions such as `task <ID> show` and
   `task <ID> open`.
