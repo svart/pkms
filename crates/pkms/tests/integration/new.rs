@@ -346,20 +346,17 @@ fn test_new_body_requires_create() {
 #[test]
 fn test_new_body_conflicts_with_heading() {
     let (_dir, root) = setup_db();
-    let (_stdout, stderr, status) = run_with_stdin(
-        &[
-            "--project",
-            root.to_str().unwrap(),
-            "new",
-            "Some Note",
-            "--create",
-            "--heading",
-            "Section",
-            "--body",
-            "-",
-        ],
-        "text\n",
-    );
+    let (_stdout, stderr, status) = run(&[
+        "--project",
+        root.to_str().unwrap(),
+        "new",
+        "Some Note",
+        "--create",
+        "--heading",
+        "Section",
+        "--body",
+        "-",
+    ]);
     assert!(!status.success());
     assert!(stderr.contains("--heading"), "stderr: {stderr}");
 }

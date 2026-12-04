@@ -54,10 +54,26 @@ pub(crate) fn resolve_linked(
     } else if let Some(root) = project_root {
         let name = direct
             .iter()
-            .find_map(|(alias, path)| (path == root).then_some(*alias))
-            .or_else(|| root.file_name().and_then(|name| name.to_str()))
-            .context("Cannot name the workspace from its directory")?;
-        Some((name.to_owned(), root.to_owned()))
+            .find_map(|(alias, path)| (path == root).then_some((*alias).to_owned()))
+            .unwrap_or_else(|| {
+                if Some(root) == graph.personal_root.as_deref() {
+                    return PERSONAL.to_owned();
+                }
+                root.file_name()
+                    .and_then(|name| name.to_str())
+                    .filter(|name| !name.starts_with('.'))
+                    .unwrap_or("project")
+                    .chars()
+                    .map(|ch| {
+                        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                            ch
+                        } else {
+                            '-'
+                        }
+                    })
+                    .collect()
+            });
+        Some((name, root.to_owned()))
     } else {
         let mut local = None;
         if let Some(cwd) = &runtime.current_dir {
@@ -134,18 +150,27 @@ impl LinkedConfig<'_> {
                     root,
                     kind,
                     include_paths: Vec::new(),
-                    ignore_patterns: local.ignore_patterns.unwrap_or_else(|| {
-                        if personal {
-                            self.config.ignore_patterns.clone().unwrap_or_default()
-                        } else {
-                            Vec::new()
-                        }
-                    }),
+                    ignore_patterns: local
+                        .ignore_patterns
+                        .unwrap_or_else(|| self.config.ignore_patterns.clone().unwrap_or_default()),
                     rag_db: None,
                 },
                 via.clone(),
                 self.config_dir,
             )?;
+            let source = WorkspaceSource {
+                todo_states: local
+                    .agenda
+                    .or_else(|| self.config.agenda.clone())
+                    .map(|agenda| {
+                        agenda
+                            .open_todo_states
+                            .into_iter()
+                            .chain(agenda.closed_todo_states)
+                            .collect()
+                    }),
+                ..source
+            };
             #[cfg(feature = "rag")]
             let source = WorkspaceSource {
                 is_personal: personal,

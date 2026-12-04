@@ -45,7 +45,7 @@ The dependency direction is intentionally one-way:
 
 - `pkms` may depend on all domain crates.
 - `pkms-db`, `pkms-rag`, `pkms-task`, and `pkms-web` may depend on `pkms-org`.
-- `pkms-db` and `pkms-rag` may depend on the leaf `pkms-tokens` crate.
+- `pkms` and `pkms-rag` use the leaf `pkms-tokens` crate.
 - `pkms-db` and `pkms-web` use `pkms-md` for Markdown parsing.
 - `pkms-web` uses the mixed document inventory and resolver from `pkms-db`.
 - Leaf crates have no dependencies on other PKMS crates.

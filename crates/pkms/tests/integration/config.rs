@@ -204,3 +204,53 @@ fn marked_default_and_explicit_projects_share_reads_and_local_agenda() {
     let output = invoke(&["--project", "../marked", "task", "list"]);
     assert_eq!(output["items"][0]["title"], "Selected task");
 }
+
+#[test]
+fn explicit_unmarked_project_supports_heading_discovery_and_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_file(
+        root,
+        "manual.md",
+        "# Marked text\n\n## Workflow\n\nFirst.\n\n## Workflow\n\nSecond.\n",
+    );
+    let path = root.to_str().unwrap();
+    for args in [
+        vec!["query", "--title", "Workflow"],
+        vec!["resolve", "--title", "Workflow", "--exact"],
+    ] {
+        let (output, status) =
+            run_json(&[&["--project", path, "--output-format", "json"][..], &args].concat());
+        assert!(status.success(), "{output}");
+        let rows = output["results"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let reference = rows[1]["ref"].as_str().unwrap();
+        assert!(reference.ends_with(":manual.md#workflow-1"), "{reference}");
+        assert!(rows[1].get("uuid").is_none());
+        let (section, status) = run_json(&[
+            "--project",
+            path,
+            "--output-format",
+            "json",
+            "get",
+            reference,
+        ]);
+        assert!(status.success(), "{section}");
+        assert_eq!(section["content"], "## Workflow\n\nSecond.\n");
+        #[cfg(unix)]
+        {
+            let (opened, status) = run_json(&[
+                "--project",
+                path,
+                "--output-format",
+                "json",
+                "open",
+                reference,
+                "--editor",
+                "true",
+            ]);
+            assert!(status.success(), "{opened}");
+            assert_eq!(opened["line"], 7);
+        }
+    }
+}

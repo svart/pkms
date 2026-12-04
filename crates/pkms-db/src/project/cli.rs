@@ -45,6 +45,7 @@ pub struct ProjectHeading<'a> {
     pub title: &'a str,
     pub level: usize,
     pub line: usize,
+    pub anchor: Option<&'a str>,
 }
 
 pub struct ProjectDocument<'a> {
@@ -119,6 +120,7 @@ impl Project {
                 title: &section.title,
                 level: section.level,
                 line: section.line,
+                anchor: section.anchor.as_deref(),
             })
         })
     }
@@ -160,6 +162,7 @@ impl Project {
                     title: &section.title,
                     level: section.level,
                     line: section.line,
+                    anchor: section.anchor.as_deref(),
                 })
                 .collect(),
         })

@@ -46,6 +46,7 @@ pub fn run(cli: &Cli) -> ExitCode {
     };
     let mut user_config = None;
     if cli.workspace.is_some()
+        || commands::workspace::lookup_scope(&cli.command)
         || ((explicit.is_none() || project_root.is_some())
             && commands::workspace::implicit_scope(cli))
     {
@@ -61,6 +62,11 @@ pub fn run(cli: &Cli) -> ExitCode {
                 };
             }
             Ok(None) => user_config = Some(config),
+            Err(error)
+                if commands::workspace::lookup_scope(&cli.command) && cli.workspace.is_none() =>
+            {
+                return app::startup_error(&output, &error);
+            }
             Err(error) => return app::command_error(&output, &error),
         }
     }
@@ -106,10 +112,9 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
         ))?,
         Command::Info => success(commands::info::run(command_ctx))?,
         Command::InitConfig => unreachable!("init-config does not load a project"),
-        Command::Resolve(args) => success(commands::resolve::run(
-            command_ctx,
-            &commands::resolve::options_from_args(command_ctx, args),
-        ))?,
+        Command::Resolve(_) | Command::Get(_) | Command::Open(_) | Command::Query(_) => {
+            anyhow::bail!("Lookup requires a selected project catalog")
+        }
         Command::Fix(args) => success(commands::fix::run(command_ctx, args))?,
         Command::Suggest(args) => {
             let targets = input::resolve_targets(&args.target, args.from_stdin)?;
@@ -136,25 +141,6 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
         ))?,
         Command::New(args) => success(commands::new::run(command_ctx, args))?,
         Command::Extract(args) => success(commands::extract::run(command_ctx, args))?,
-        Command::Get(args) => {
-            let targets = input::resolve_targets(&args.target, args.from_stdin)?;
-            success(commands::get::run(
-                command_ctx,
-                &commands::get::GetOptions {
-                    targets,
-                    show_links: args.links,
-                    show_headings: args.headings,
-                    heading: args.heading.clone(),
-                    no_content: args.no_content,
-                    encoding: args.encoding,
-                },
-            ))?
-        }
-        Command::Open(_) => anyhow::bail!("open requires --workspace"),
-        Command::Query(args) => success(commands::query::run(
-            command_ctx,
-            &commands::query::options_from_args(args, command_ctx.config())?,
-        ))?,
         Command::Task(args) => commands::task::run(command_ctx, &args.command)?,
         Command::Tags(args) => success(commands::tags::run(command_ctx, args))?,
         #[cfg(feature = "rag")]

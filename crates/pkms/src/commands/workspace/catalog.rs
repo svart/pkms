@@ -81,6 +81,20 @@ pub(super) struct OutlineHeading<'a> {
     pub line_number: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<&'a str>,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub org: Option<OrgHeading<'a>>,
+}
+
+#[derive(Serialize)]
+pub(super) struct OrgHeading<'a> {
+    todo_state: Option<&'a str>,
+    tags: &'a [String],
+    raw: &'a str,
+    priority: Option<char>,
+    scheduled: Option<&'a str>,
+    deadline: Option<&'a str>,
 }
 
 pub(super) fn headings<'a>(
@@ -105,6 +119,8 @@ pub(super) fn headings<'a>(
                 level: heading.level,
                 line_number: heading.line,
                 uuid: None,
+                anchor: heading.anchor,
+                org: None,
             })
             .collect();
     }
@@ -116,8 +132,35 @@ pub(super) fn headings<'a>(
             level: heading.level,
             line_number: heading.line_number,
             uuid: heading.uuid.as_deref(),
+            anchor: None,
+            org: Some(OrgHeading {
+                todo_state: heading.todo_state.as_deref(),
+                tags: &heading.tags,
+                raw: &heading.raw,
+                priority: heading.priority.map(|priority| priority.as_char()),
+                scheduled: heading.scheduled.as_deref(),
+                deadline: heading.deadline.as_deref(),
+            }),
         })
         .collect()
+}
+
+pub(super) fn section_destination<'a>(
+    doc: &'a Document<'a>,
+    heading: &OutlineHeading<'a>,
+) -> Destination<'a> {
+    let mut dest = doc.destination(heading.line_number, None);
+    dest.title = heading.title;
+    dest.uuid = heading.uuid;
+    dest.reference.push('#');
+    if let Some(anchor) = heading.anchor {
+        dest.reference
+            .push_str(&anchor.replace('%', "%25").replace('#', "%23"));
+    } else {
+        dest.reference
+            .push_str(&format!("h-{}", heading.line_number));
+    }
+    dest
 }
 
 pub(super) fn load(workspace: &Workspace) -> Result<Catalog<'_>> {
@@ -158,7 +201,11 @@ fn read_project<'a>(
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("org"))
         {
-            pkms_org::parser::parse_note(doc.text)
+            if let Some(states) = &source.todo_states {
+                pkms_org::parser::parse_note_with_todo_states(doc.text, states)
+            } else {
+                pkms_org::parser::parse_note(doc.text)
+            }
         } else {
             ParsedNote::empty()
         };

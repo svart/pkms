@@ -200,7 +200,11 @@ fn test_resolve_fields_ndjson() {
     for line in stdout.lines() {
         let v: serde_json::Value = serde_json::from_str(line).unwrap();
         for k in v.as_object().unwrap().keys() {
-            assert!(k == "uuid" || k == "title", "unexpected key: {}", k);
+            assert!(
+                matches!(k.as_str(), "uuid" | "title" | "ref" | "line" | "source"),
+                "unexpected key: {}",
+                k
+            );
         }
     }
 }

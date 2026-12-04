@@ -29,7 +29,7 @@ fn test_pipe_query_to_get() {
         stdout
     );
     for v in assert_ndjson_output(&["query", "get"], &stdout) {
-        assert!(v.get("node").is_some(), "expected get output, got: {}", v);
+        assert!(v.get("ref").is_some(), "expected get output, got: {}", v);
     }
 }
 
@@ -63,7 +63,7 @@ fn test_pipe_resolve_to_get() {
         stdout
     );
     for v in assert_ndjson_output(&["resolve", "get"], &stdout) {
-        assert!(v.get("node").is_some(), "expected get output, got: {}", v);
+        assert!(v.get("ref").is_some(), "expected get output, got: {}", v);
     }
 }
 
@@ -89,7 +89,7 @@ fn test_pipe_orphans_to_get() {
         stdout
     );
     for v in assert_ndjson_output(&["orphans", "get"], &stdout) {
-        assert!(v.get("node").is_some(), "expected get output, got: {}", v);
+        assert!(v.get("ref").is_some(), "expected get output, got: {}", v);
     }
 }
 
@@ -248,6 +248,6 @@ fn test_pipe_suggest_to_get() {
         stdout
     );
     for v in assert_ndjson_output(&["suggest", "get"], &stdout) {
-        assert!(v.get("node").is_some(), "expected get output, got: {}", v);
+        assert!(v.get("ref").is_some(), "expected get output, got: {}", v);
     }
 }

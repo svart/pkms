@@ -28,8 +28,8 @@ fn test_get_json() {
         "--links",
     ]);
     assert!(status.success());
-    assert_eq!(v["node"]["title"], "Note A");
-    assert!(v.get("neighbors").is_some());
+    assert_eq!(v["title"], "Note A");
+    assert!(v.get("links").is_some() && v.get("backlinks").is_some());
 }
 
 #[test]
@@ -89,8 +89,8 @@ Some content
         "--headings",
     ]);
     assert!(status.success());
-    assert!(v["node"]["headings"].is_array());
-    let headings = v["node"]["headings"].as_array().unwrap();
+    assert!(v["headings"].is_array());
+    let headings = v["headings"].as_array().unwrap();
     assert_eq!(headings.len(), 2);
     assert_eq!(
         headings[0]["uuid"], "66666666-6666-4666-8666-666666666666",
@@ -137,7 +137,7 @@ closed_todo_states = ["DONE"]
     );
     assert!(status.success(), "get failed:\n{stdout}\n{stderr}");
     let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let headings = value["node"]["headings"].as_array().unwrap();
+    let headings = value["headings"].as_array().unwrap();
 
     assert_eq!(headings[0]["title"], "PKMS operational logging");
     assert!(headings[0]["todo_state"].is_null());
@@ -260,10 +260,10 @@ Gamma body.
         "Beta",
     ]);
     assert!(status.success());
-    assert_eq!(v["node"]["title"], "Get Heading Filter Json");
+    assert_eq!(v["title"], "Get Heading Filter Json");
     assert_eq!(
-        v["node"]["content"],
-        "* Beta\nBeta body.\n** Beta child\nChild body."
+        v["content"],
+        "* Beta\nBeta body.\n** Beta child\nChild body.\n"
     );
 }
 

@@ -99,6 +99,25 @@ pub(super) fn run(workspace: &Workspace, args: &ResolveArgs, output: &OutputCont
                     (quality <= weakest).then(|| item(doc, id, line, Some((term, quality))))
                 })
                 .collect();
+            if uuid.is_none() && !args.todos {
+                for &(doc, _, _) in &candidates {
+                    for heading in catalog::headings(doc, &catalog) {
+                        if heading.title != doc.title
+                            && let Some(quality) = title_match_kind(heading.title, &[], term)
+                            && quality <= weakest
+                        {
+                            let mut row = item(
+                                doc,
+                                heading.uuid,
+                                heading.line_number,
+                                Some((term, quality)),
+                            );
+                            row.destination = catalog::section_destination(doc, &heading);
+                            matching.push(row);
+                        }
+                    }
+                }
+            }
             matching.sort_by_key(|row| row.match_kind);
             total += matching.len();
             rows.extend(matching.into_iter().take(limit));

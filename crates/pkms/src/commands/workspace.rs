@@ -22,6 +22,13 @@ mod retrieval;
 #[cfg(feature = "web")]
 mod web;
 
+pub(crate) fn lookup_scope(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Query(_) | Command::Resolve(_) | Command::Get(_) | Command::Open(_)
+    )
+}
+
 pub(crate) fn implicit_scope(cli: &Cli) -> bool {
     match &cli.command {
         Command::Info
@@ -63,6 +70,16 @@ pub(crate) fn select(
         .config_dir
         .as_deref()
         .context("Could not find XDG config directory")?;
+    if cli.workspace.is_none() && lookup_scope(&cli.command) {
+        let root = config
+            .clone()
+            .resolve(
+                cli.db.clone().or_else(|| project_root.map(Path::to_owned)),
+                runtime.clone(),
+            )?
+            .db_root;
+        return resolve_linked(config, config_dir, runtime, None, Some(&root));
+    }
     if let Some(workspace) = resolve_linked(
         config,
         config_dir,
@@ -183,6 +200,10 @@ fn path(
     Ok(())
 }
 
+fn slice_is_empty<T>(slice: &&[T]) -> bool {
+    slice.is_empty()
+}
+
 #[derive(Serialize)]
 struct Hit<'a> {
     #[serde(flatten)]
@@ -192,6 +213,10 @@ struct Hit<'a> {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     content_matches: Vec<ContentMatch<'a>>,
     content_matches_total: usize,
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    filetags: &'a [String],
+    matches: Vec<&'static str>,
+    score: usize,
 }
 
 #[derive(Serialize)]
@@ -222,6 +247,7 @@ fn query(
     let catalog = catalog::load_where(workspace, |source| {
         args.source.as_ref().is_none_or(|name| name == &source.name)
     })?;
+    let words: Vec<_> = term.split_whitespace().collect();
     let mut hits = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for doc in &catalog.documents {
@@ -231,17 +257,50 @@ fn query(
         {
             continue;
         }
-        let metadata = ((!restricted || args.title)
-            && std::iter::once(&doc.title)
-                .chain(&doc.org.aliases)
-                .chain(&doc.org.roam_refs)
-                .any(|value| value.to_lowercase().contains(&term)))
-            || ((!restricted || args.tags)
-                && doc
-                    .org
-                    .filetags
+        let mut matches = Vec::new();
+        let mut score = 0;
+        if !restricted || args.title {
+            let count_words = |value: &str| {
+                let value = value.to_lowercase();
+                words.iter().filter(|word| value.contains(**word)).count()
+            };
+            for (field, values, weight) in [
+                ("title", std::slice::from_ref(&doc.title), 10),
+                ("alias", doc.org.aliases.as_slice(), 10),
+                ("ref", doc.org.roam_refs.as_slice(), 6),
+            ] {
+                let count = values
                     .iter()
-                    .any(|tag| tag.to_lowercase().contains(&term)));
+                    .map(|value| {
+                        let count = count_words(value);
+                        if field == "ref" {
+                            usize::from(count > 0)
+                        } else {
+                            count
+                        }
+                    })
+                    .sum::<usize>();
+                if count > 0 {
+                    matches.push(field);
+                    score += count * weight;
+                }
+            }
+        }
+        if !restricted || args.tags {
+            for (field, values) in [
+                ("tag", &doc.org.filetags),
+                ("category", &doc.org.categories),
+            ] {
+                let count = values
+                    .iter()
+                    .filter(|value| words.iter().any(|word| value.contains(*word)))
+                    .count();
+                if count > 0 {
+                    matches.push(field);
+                    score += count * 5;
+                }
+            }
+        }
         let mut content_matches = Vec::new();
         let mut content_matches_total = 0;
         if !restricted || args.content {
@@ -265,18 +324,50 @@ fn query(
                 }
             }
         }
-        if (metadata || content_matches_total > 0) && seen.insert(&doc.path) {
-            let (line, text) = content_matches
-                .first()
-                .map_or((1, None), |found| (found.line, Some(found.text)));
-            hits.push(Hit {
-                destination: doc.destination(line, None),
-                text,
-                content_matches,
-                content_matches_total,
-            });
+        let matching_headings: Vec<_> = if args.title {
+            catalog::headings(doc, &catalog)
+                .into_iter()
+                .filter(|heading| {
+                    heading.title != doc.title && heading.title.to_lowercase().contains(&term)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if content_matches_total > 0 {
+            matches.push("content");
+        }
+        if (!matches.is_empty() || !matching_headings.is_empty()) && seen.insert(&doc.path) {
+            if !matches.is_empty() {
+                let (line, text) = content_matches
+                    .first()
+                    .map_or((1, None), |found| (found.line, Some(found.text)));
+                hits.push(Hit {
+                    destination: doc.destination(line, None),
+                    text,
+                    content_matches,
+                    content_matches_total,
+                    filetags: &doc.org.filetags,
+                    matches,
+                    score: score.max(1),
+                });
+            }
+            hits.extend(matching_headings.iter().map(|heading| Hit {
+                destination: catalog::section_destination(doc, heading),
+                text: None,
+                content_matches: Vec::new(),
+                content_matches_total: 0,
+                filetags: &doc.org.filetags,
+                matches: vec!["heading"],
+                score: 9,
+            }));
         }
     }
+    hits.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then_with(|| a.destination.reference.cmp(&b.destination.reference))
+    });
     let total_results = hits.len();
     if let Some(limit) = args.limit {
         hits.truncate(limit);
@@ -285,16 +376,24 @@ fn query(
         output.print_ndjson(&hits)?;
     } else if output.is_structured() {
         output.print_json(
-            &serde_json::json!({"query": terms, "total_results": total_results, "results": hits}),
+            &serde_json::json!({"query": terms, "total_results": total_results, "showed": hits.len(), "results": hits}),
         )?;
     } else {
+        println!("Results: {total_results}");
         for hit in hits {
             println!(
                 "{}  {}:{}",
                 hit.destination.title, hit.destination.reference, hit.destination.line
             );
+            if !hit.matches.is_empty() {
+                println!("  Matches: {}", hit.matches.join(", "));
+            }
+            let remaining = hit.content_matches_total - hit.content_matches.len();
             for found in hit.content_matches {
                 println!("  {}  {}", found.line, found.text);
+            }
+            if remaining > 0 {
+                println!("  ... and {remaining} more");
             }
         }
     }
@@ -314,6 +413,10 @@ struct DocumentOutput<'a> {
     links: Option<Vec<&'a links::Edge<'a>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     backlinks: Option<Vec<&'a links::Edge<'a>>>,
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    filetags: &'a [String],
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    categories: &'a [String],
 }
 
 fn get(
@@ -387,6 +490,8 @@ fn get(
                 destination: selection.destination(line),
                 content: (!args.no_content).then_some(content),
                 estimated_tokens,
+                filetags: &doc.org.filetags,
+                categories: &doc.org.categories,
                 headings: args.headings.then_some(headings),
                 links: edges.as_ref().map(|edges| {
                     edges
@@ -448,14 +553,22 @@ fn print_documents(output: &OutputContext, items: Vec<DocumentOutput<'_>>) -> Re
         output.print_json_adaptive(&items)?;
     } else {
         for item in items {
+            println!("Note: {}", item.destination.title);
+            println!("  {}", item.destination.reference);
             if let Some(content) = item.content {
+                println!("--- Content ---");
                 print!("{content}");
-            } else {
-                println!("{}  {}", item.destination.title, item.destination.reference);
+                if !content.ends_with('\n') {
+                    println!();
+                }
             }
             if let Some(headings) = item.headings {
                 for heading in headings {
-                    println!("{} {}", "*".repeat(heading.level), heading.title);
+                    let mark = if heading.org.is_some() { "*" } else { "#" };
+                    println!("{} {}", mark.repeat(heading.level), heading.title);
+                    if let Some(uuid) = heading.uuid {
+                        println!("  UUID: {uuid}");
+                    }
                 }
             }
             if let Some(links) = item.links {

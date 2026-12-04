@@ -1,32 +1,18 @@
 ---
-source: tests/integration/snapshot.rs
+source: crates/pkms/tests/integration/snapshot.rs
 expression: "normalize_snapshot(&stdout, &root)"
 ---
-Total: 12
-  Aliased Note
-         UUID: 66666666-6666-4666-6666-666666666666
-  Attachment Link Note
-         UUID: aaaaaaaa-aaaa-4aaa-aaaa-bbbbbbbbbbbb
-  Bad Filetags Note
-         UUID: baadf00d-baad-4baa-dbaa-dbaadbaadbaa
-         Tags: bad, , filetags
-  Broken Note
-         UUID: eeeeeeee-eeee-4eee-eeee-eeeeeeeeeeee
-  Categorized Note
-         UUID: 99999999-9999-4999-9999-999999999999
-         Cats: example
-  File Link Note
-         UUID: 88888888-8888-4888-8888-888888888888
-  Headings Note
-         UUID: 77777777-7777-4777-7777-777777777777
-  Note A
-         UUID: aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa
-  Note B
-         UUID: bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb
-  Note C
-         UUID: cccccccc-cccc-4ccc-cccc-cccccccccccc
-  Orphan Note
-         UUID: dddddddd-dddd-4ddd-dddd-dddddddddddd
-  Tagged Note
-         UUID: 55555555-5555-4555-5555-555555555555
-         Tags: learning, emacs
+Aliased Note  project:roam/common/20220101000006-aliased.org:1
+Attachment Link Note  project:roam/common/20220101000010-attachment.org:1
+Bad Filetags Note  project:roam/personal/20220101000012-badfiletags.org:1
+Broken Note  project:roam/common/20220101000004-broken.org:1
+Categorized Note  project:roam/common/20220101000011-categorized.org:1
+Daily Note  project:roam/personal/2024-06-15.org:1
+File Link Note  project:roam/common/20220101000008-filelink.org:1
+Headings Note  project:roam/personal/20220101000007-headings.org:1
+Nested Todo Note  project:roam/common/20220101000015-nested-todo.org:1
+Note A  project:roam/common/20220101000000-note_a.org:1
+Note B  project:roam/common/20220101000001-note_b.org:1
+Note C  project:roam/common/20220101000002-note_c.org:1
+Orphan Note  project:roam/personal/20220101000003-orphan.org:1
+Tagged Note  project:roam/common/20220101000005-tagged.org:1

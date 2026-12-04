@@ -28,8 +28,6 @@ uses this inventory to render navigation and serve declared assets.
 | `commands/check/` | Check data collection, model, rendering, and tests. |
 | `commands/validate.rs` | Focused validation for selected targets. |
 | `commands/resolve.rs` | Fast UUID/title/tag resolution. |
-| `commands/query.rs` | Fuzzy title, alias, ref, tag, and content search. |
-| `commands/get.rs` | Note content and neighborhood retrieval. |
 | `commands/stats.rs` | Database statistics, hubs, tags, and TODO counts. |
 | `commands/tags.rs` | Direct note/heading tag usage counts and deterministic ordering. |
 | `commands/orphans.rs` | Orphan note discovery. |
@@ -37,8 +35,8 @@ uses this inventory to render navigation and serve declared assets.
 | `commands/suggest.rs` | Related-note scoring. |
 | `commands/mentions.rs` | Outgoing, incoming, and stdin unlinked-mention reports. |
 | `commands/new.rs` | New note filename, UUID, and boilerplate generation. |
-| `commands/extract.rs` | Heading subtree extraction. |
-| `commands/fix.rs` | UUID and attachment repair flows. |
+| `commands/extract.rs`, `commands/extract_markdown.rs` | Org and Markdown section extraction. |
+| `commands/fix.rs`, `commands/fix_link.rs` | UUID, attachment, and file or section repair flows. |
 | `link_check/` | Local and optional SSH link-check implementations plus shared result models. |
 
 ## Invariants
@@ -53,7 +51,7 @@ uses this inventory to render navigation and serve declared assets.
 
 ## Boundaries
 
-`pkms-db` may depend on `pkms-org` and the leaf `pkms-tokens` crate. It must not
+`pkms-db` uses `pkms-org` and `pkms-md` to parse project documents. It must not
 depend on the umbrella `pkms` crate, `pkms-rag`, `pkms-task`, or `pkms-web`.
 Keep CLI parser details and output format selection in `pkms`.
 

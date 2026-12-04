@@ -1,11 +1,11 @@
 # JSON and NDJSON Output
 
-## Linked workspace output
+## Project navigation output
 
-In an active linked workspace, each navigable record carries `ref`, `source`,
+For single or linked project lookups, each navigable record carries `ref`, `source`,
 `path`, `title`, and a one-based `line`. Org records also carry `uuid` where
 available. Use `ref` and `line` together to identify a passage. Keep the
-same workspace on both sides of a pipeline. The workspace's `get`,
+same workspace on both sides of a pipeline. The project's `get`,
 `open`, `validate`, and `suggest` commands accept these NDJSON records.
 A file reference can include a heading fragment, as in
 `scenario:docs/guide.md#quick-start`. When given this target, `get` returns the

@@ -155,7 +155,7 @@ fn mentions_ndjson_pipes_mentioned_notes_into_get() {
     assert!(status.success(), "stdout: {stdout}");
     let records = assert_ndjson_output(&["mentions", "get"], &stdout);
     assert!(
-        records.iter().all(|r| r["node"]["uuid"] == RUST),
+        records.iter().all(|r| r["uuid"] == RUST),
         "stdout: {stdout}"
     );
 }

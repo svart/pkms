@@ -56,6 +56,8 @@ pub(crate) struct WorkspaceSource {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rag_db: Option<PathBuf>,
     pub via: Vec<String>,
+    #[serde(skip)]
+    pub todo_states: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
     #[cfg(feature = "rag")]
@@ -150,6 +152,7 @@ impl WorkspaceSource {
             include_paths: config.include_paths.clone(),
             ignore_patterns: config.ignore_patterns.clone(),
             via,
+            todo_states: None,
             unavailable,
             #[cfg(feature = "rag")]
             is_personal: false,

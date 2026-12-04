@@ -178,7 +178,7 @@ skills/                     # agent skills for note and pkms workflows
 
 Dependency direction is intentionally one-way: `pkms` may depend on all domain
 crates; `pkms-db`, `pkms-rag`, `pkms-task`, and `pkms-web` may depend on
-`pkms-org`; `pkms-db` and `pkms-rag` may also depend on the leaf `pkms-tokens`
+`pkms-org`; `pkms` and `pkms-rag` also depend on the leaf `pkms-tokens`
 crate. The viewer depends on `pkms-db`, and both can use `pkms-md`.
 Domain crates must not depend on the umbrella `pkms` crate or on peer domain
 crates unless
