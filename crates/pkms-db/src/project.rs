@@ -629,7 +629,7 @@ impl Document {
         }
     }
 
-    fn resolve_section(&self, section: &str, org_search: bool) -> Option<usize> {
+    pub(crate) fn resolve_section(&self, section: &str, org_search: bool) -> Option<usize> {
         if org_search
             && let Some(pattern) = section
                 .strip_prefix('/')

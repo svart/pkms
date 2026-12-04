@@ -707,8 +707,8 @@ pub struct NewArgs {
 
 #[derive(Debug, Args)]
 pub struct ExtractArgs {
-    #[arg(help = "UUID of the heading to extract")]
-    pub heading_uuid: String,
+    #[arg(help = "Org heading UUID or Markdown path#section")]
+    pub section: String,
     #[arg(help = "Title for the new note; defaults to the heading title")]
     pub new_name: Option<String>,
     #[arg(

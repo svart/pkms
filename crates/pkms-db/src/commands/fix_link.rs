@@ -32,10 +32,10 @@ struct Target {
     fragment: Option<String>,
 }
 
-struct FileEdit {
-    path: PathBuf,
-    original: String,
-    updated: String,
+pub(super) struct FileEdit {
+    pub(super) path: PathBuf,
+    pub(super) original: String,
+    pub(super) updated: String,
 }
 
 pub fn execute(config: &OrgConfig, old: &str, new: &str, apply: bool) -> Result<RepairReport> {
@@ -69,22 +69,7 @@ pub fn execute(config: &OrgConfig, old: &str, new: &str, apply: bool) -> Result<
             Format::Text => continue,
         };
         let mut edits = BTreeMap::<usize, (Range<usize>, String)>::new();
-        let candidates: Vec<_> = if org {
-            pkms_org::parser::parse_link_destinations(&doc.content)
-                .into_iter()
-                .filter(|item| matches!(item.link, Link::File(_)))
-                .map(|item| {
-                    let range = item.destination;
-                    (doc.content[range.clone()].to_owned(), Some(range))
-                })
-                .collect()
-        } else {
-            pkms_md::links::destinations(&doc.content)
-                .into_iter()
-                .map(|item| (item.target, item.destination))
-                .collect()
-        };
-        for (target, range) in candidates {
+        for (target, range) in local_destinations(doc) {
             let Some(location) = local_link_path(&doc.path, org, &target) else {
                 continue;
             };
@@ -108,7 +93,7 @@ pub fn execute(config: &OrgConfig, old: &str, new: &str, apply: bool) -> Result<
                 .path
                 .parent()
                 .context("Document has no parent directory")?;
-            let relative = relative_path(parent, &new.path);
+            let relative = relative_path(parent, &new.path)?;
             let mut after = if org && target.starts_with("pdf:") {
                 format!("pdf:{}", encode_path(&relative))
             } else if org && target.starts_with("file:") {
@@ -159,13 +144,36 @@ pub fn execute(config: &OrgConfig, old: &str, new: &str, apply: bool) -> Result<
     }
     replacements.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
     if apply {
-        apply_edits(&root, &files)?;
+        apply_edits(&root, &files, None)?;
     }
     Ok(RepairReport {
         applied: apply,
         total_replacements: replacements.len(),
         replacements,
     })
+}
+
+pub(super) fn local_destinations(
+    doc: &crate::project::Document,
+) -> Vec<(String, Option<Range<usize>>)> {
+    if doc.format == Format::Text {
+        return Vec::new();
+    }
+    if doc.format == Format::Org {
+        pkms_org::parser::parse_link_destinations(&doc.content)
+            .into_iter()
+            .filter(|item| matches!(item.link, Link::File(_)))
+            .map(|item| {
+                let range = item.destination;
+                (doc.content[range.clone()].to_owned(), Some(range))
+            })
+            .collect()
+    } else {
+        pkms_md::links::destinations(&doc.content)
+            .into_iter()
+            .map(|item| (item.target, item.destination))
+            .collect()
+    }
 }
 
 fn cli_target(root: &Path, value: &str) -> Result<Target> {
@@ -205,7 +213,7 @@ fn normalize_inside(root: &Path, path: &Path) -> Option<PathBuf> {
     Some(result)
 }
 
-fn ensure_owned(root: &Path, path: &Path) -> Result<()> {
+pub(super) fn ensure_owned(root: &Path, path: &Path) -> Result<()> {
     let mut next = root.to_path_buf();
     let relative = path
         .strip_prefix(root)
@@ -233,21 +241,24 @@ fn ensure_owned(root: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn relative_path(from: &Path, to: &Path) -> String {
+pub(super) fn relative_path(from: &Path, to: &Path) -> Result<String> {
     let common = from
         .components()
         .zip(to.components())
         .take_while(|(a, b)| a == b)
         .count();
-    let ups = from.components().skip(common).map(|_| "..");
-    let down = to
-        .components()
-        .skip(common)
-        .map(|part| part.as_os_str().to_str().expect("project paths are UTF-8"));
-    ups.chain(down).collect::<Vec<_>>().join("/")
+    let mut parts = vec![".."; from.components().skip(common).count()];
+    for part in to.components().skip(common) {
+        parts.push(
+            part.as_os_str()
+                .to_str()
+                .context("Unsupported destination path encoding")?,
+        );
+    }
+    Ok(parts.join("/"))
 }
 
-fn encode_path(path: &str) -> String {
+pub(super) fn encode_path(path: &str) -> String {
     use std::fmt::Write as _;
     let mut escaped = String::new();
     for byte in path.bytes() {
@@ -260,7 +271,11 @@ fn encode_path(path: &str) -> String {
     escaped
 }
 
-fn apply_edits(root: &Path, edits: &[FileEdit]) -> Result<()> {
+pub(super) fn apply_edits(
+    root: &Path,
+    edits: &[FileEdit],
+    new_file: Option<(&Path, &str)>,
+) -> Result<()> {
     let mut staged = Vec::new();
     let mut files = Vec::<File>::new();
     let mut identities = BTreeSet::new();
@@ -307,6 +322,18 @@ fn apply_edits(root: &Path, edits: &[FileEdit]) -> Result<()> {
             edit.path.display()
         );
     }
+    if let Some((path, content)) = new_file {
+        ensure_owned(root, path)?;
+        let parent = path
+            .parent()
+            .context("New document has no parent directory")?;
+        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        staged.write_all(content.as_bytes())?;
+        staged.as_file().sync_all()?;
+        staged
+            .persist_noclobber(path)
+            .with_context(|| format!("Cannot create {}", path.display()))?;
+    }
     for (tempfile, edit) in staged.into_iter().zip(edits) {
         tempfile
             .persist(&edit.path)
@@ -339,7 +366,7 @@ mod tests {
                 updated: "repaired".to_owned(),
             },
         ];
-        assert!(apply_edits(&root, &edits).is_err());
+        assert!(apply_edits(&root, &edits, None).is_err());
         assert_eq!(std::fs::read_to_string(first).unwrap(), "original");
         assert_eq!(std::fs::read_to_string(later).unwrap(), "changed");
     }

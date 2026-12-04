@@ -192,3 +192,91 @@ fn test_extract_rejects_duplicate_uuid_state() {
     let source = fs::read_to_string(db.root().join("roam").join("source.org")).unwrap();
     assert!(source.contains("Original Heading"));
 }
+
+#[test]
+fn test_extract_markdown_rebases_links_and_updates_inbound_references() {
+    let dir = super::check::mixed_check_fixture();
+    let root = dir.path().join("mixed");
+    fs::create_dir(root.join("docs")).unwrap();
+    let source = "# Manual\n\n## Topic\n\nKeep this.\n\n## Topic\n\n[Inside](#detail), [back](#topic), ![asset][logo].\n\n### Detail\n\nDetails.\n\n## Tail\n\n[Moved](#detail) and ![same asset][logo].\n\n[logo]: ../image.svg \"Logo title\"\n";
+    write_file(&root.join("docs"), "manual.md", source);
+    write_file(
+        &root,
+        "visitor.org",
+        "#+title: Visitor\n\n[[file:docs/manual.md::#detail][See detail]]\n",
+    );
+    let invoke = |args: &[&str]| super::check::run_mixed_check(&root, args);
+    let args = ["extract", "docs/manual.md#topic-1", "New topic"];
+    let (preview, status) = invoke(&args);
+    assert!(status.success(), "{preview}");
+    assert_eq!(preview["applied"], false);
+    assert_eq!(preview["files_to_update"].as_array().unwrap().len(), 2);
+    let new = PathBuf::from(preview["target"].as_str().unwrap());
+    assert!(!new.exists());
+    assert_eq!(
+        fs::read_to_string(root.join("docs/manual.md")).unwrap(),
+        source
+    );
+
+    let (report, status) = invoke(&[args[0], args[1], args[2], "--apply"]);
+    assert!(status.success(), "{report}");
+    assert_eq!(report["anchor"], "new-topic");
+    let extracted = fs::read_to_string(new).unwrap();
+    assert!(extracted.contains("[Inside](#detail)"), "{extracted}");
+    assert!(
+        extracted.contains("[back](../docs/manual.md#topic)"),
+        "{extracted}"
+    );
+    assert!(
+        extracted.contains("[logo]: ../image.svg \"Logo title\""),
+        "{extracted}"
+    );
+    let kept = fs::read_to_string(root.join("docs/manual.md")).unwrap();
+    assert!(
+        kept.contains("[Read the extracted section](../roam/new_topic.md)"),
+        "{kept}"
+    );
+    assert!(
+        kept.contains("[Moved](../roam/new_topic.md#detail)"),
+        "{kept}"
+    );
+    let org = fs::read_to_string(root.join("visitor.org")).unwrap();
+    assert!(
+        org.contains("[[file:roam/new_topic.md::#detail][See detail]]"),
+        "{org}"
+    );
+    let (check, status) = invoke(&["check", "--file-links"]);
+    assert!(status.success(), "{check}");
+}
+
+#[test]
+fn test_extract_markdown_reports_linked_project_and_collision_blockers() {
+    let dir = super::check::mixed_check_fixture();
+    let root = dir.path().join("mixed");
+    let linked = dir.path().join("linked");
+    fs::create_dir(&linked).unwrap();
+    let original = "# Sections\n\n## Topic\n\nParagraph.\n\n## Empty\n";
+    write_file(&root, "source.md", original);
+    write_file(&root, ".pkms.toml", "[links]\nother = '../linked'\n");
+    write_file(&linked, "inbound.md", "[topic](../mixed/source.md#topic)\n");
+    let invoke = |args: &[&str]| super::check::run_mixed_check(&root, args);
+    let (preview, status) = invoke(&["extract", "source.md#topic"]);
+    assert!(status.success(), "{preview}");
+    assert_eq!(preview["blockers"].as_array().unwrap().len(), 1);
+    let target = PathBuf::from(preview["target"].as_str().unwrap());
+    for selector in ["source.md#topic", "source.md#empty"] {
+        let (error, status) = invoke(&["extract", selector, "--apply"]);
+        assert!(!status.success(), "{error}");
+        assert!(!target.exists());
+    }
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, "keep me").unwrap();
+    let (error, status) = invoke(&["extract", "source.md#topic", "--apply"]);
+    assert!(!status.success(), "{error}");
+    assert!(error.to_string().contains("already exists"), "{error}");
+    assert_eq!(fs::read_to_string(target).unwrap(), "keep me");
+    assert_eq!(
+        fs::read_to_string(root.join("source.md")).unwrap(),
+        original
+    );
+}

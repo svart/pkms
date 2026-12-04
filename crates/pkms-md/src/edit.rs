@@ -41,3 +41,24 @@ pub fn append_section(content: &str, title: &str) -> Option<(String, MarkdownHea
     let parsed = headings.pop()?;
     (parsed.line_number == line && parsed.title == title.trim()).then_some((next, parsed, anchor))
 }
+
+/// Byte ranges for top-level Markdown headings in document order. The range
+/// includes the whole heading block, including a Setext underline.
+pub fn heading_ranges(content: &str) -> Vec<std::ops::Range<usize>> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    let mut depth = 0usize;
+    let mut ranges = Vec::new();
+    for (event, range) in Parser::new_ext(content, Mode::Project.options()).into_offset_iter() {
+        match event {
+            Event::Start(tag) => {
+                if depth == 0 && matches!(tag, Tag::Heading { .. }) {
+                    ranges.push(range);
+                }
+                depth += 1;
+            }
+            Event::End(_) => depth -= 1,
+            _ => {}
+        }
+    }
+    ranges
+}

@@ -366,7 +366,16 @@ pkms fix attach --apply
 pkms fix attach --apply --copy
 pkms fix link "docs/old.md#setup" "docs/guide.md#install"
 pkms fix link "docs/old.md#setup" "docs/guide.md#install" --apply
+pkms extract "docs/guide.md#setup" "Setup Guide"
+pkms extract "docs/guide.md#setup" "Setup Guide" --apply
 ```
+
+For a Markdown section, use the project-relative path and its anchor. Preview
+lists the source, destination, files to update, and required edits in linked
+projects. Apply moves the section, rebases its file links, and updates inbound
+references in the owning project. The command stops before writing if a linked
+project needs an edit or the destination already exists.
+
 
 `fix link` previews destination edits in the owning project. It accepts a
 project-relative file path with an optional heading fragment. The replacement

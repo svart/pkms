@@ -12,5 +12,18 @@
     "created": { "type": "boolean" },
     "applied": { "type": "boolean" }
   },
-  "required": ["uuid", "title", "source_path", "new_path", "replacement", "created", "applied"]
+  "required": ["title", "applied"],
+  "oneOf": [
+    { "required": ["uuid", "source_path", "new_path", "replacement", "created"] },
+    {
+      "properties": {
+        "source": { "type": "string" },
+        "target": { "type": "string" },
+        "anchor": { "type": "string" },
+        "files_to_update": { "type": "array", "items": { "type": "string" } },
+        "blockers": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["source", "target", "anchor", "files_to_update", "blockers"]
+    }
+  ]
 }

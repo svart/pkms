@@ -121,10 +121,7 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
             &commands::mentions::options_from_args(args)?,
         ))?,
         Command::New(args) => success(commands::new::run(command_ctx, args))?,
-        Command::Extract(args) => success(commands::extract::run(
-            command_ctx,
-            &commands::extract::options_from_args(args)?,
-        ))?,
+        Command::Extract(args) => success(commands::extract::run(command_ctx, args))?,
         Command::Get(args) => {
             let targets = input::resolve_targets(&args.target, args.from_stdin)?;
             success(commands::get::run(

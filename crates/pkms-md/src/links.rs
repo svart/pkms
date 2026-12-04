@@ -11,6 +11,7 @@ pub struct Destination {
     pub target: String,
     pub occurrence: Range<usize>,
     pub destination: Option<Range<usize>>,
+    pub definition: Option<Range<usize>>,
 }
 
 pub fn destinations(content: &str) -> Vec<Destination> {
@@ -34,18 +35,23 @@ pub fn destinations(content: &str) -> Vec<Destination> {
         else {
             continue;
         };
+        let definition = match link_type {
+            LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => {
+                parser.reference_definitions().get(&id)
+            }
+            _ => None,
+        };
         let raw = match link_type {
-            LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => parser
-                .reference_definitions()
-                .get(&id)
-                .and_then(|definition| {
+            LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => {
+                definition.and_then(|definition| {
                     borrowed_span(content, &definition.dest, &definition.span).or_else(|| {
                         let label = &content[definition.span.clone()];
                         let head = reference_separator(label)?;
                         let start = definition.span.start + head + 2;
                         match_token(content, start, definition.span.end, &dest_url)
                     })
-                }),
+                })
+            }
             LinkType::Inline | LinkType::Autolink => borrowed_span(content, &dest_url, &occurrence)
                 .or_else(|| inline_span(content, &occurrence, &dest_url)),
             _ => None,
@@ -54,6 +60,7 @@ pub fn destinations(content: &str) -> Vec<Destination> {
             target: dest_url.into_string(),
             occurrence,
             destination: raw,
+            definition: definition.map(|definition| definition.span.clone()),
         });
     }
     links
