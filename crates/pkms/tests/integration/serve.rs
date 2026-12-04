@@ -1065,7 +1065,8 @@ fn test_serve_project_documents_and_citations() {
     );
     let mut child = Command::new(pkms_binary())
         .current_dir(root)
-        .args(["serve", "--path", ".", "./README.md", "--port", "0"])
+        .args(["--project", ".", "serve", "./README.md", "--port", "0"])
+        .env("XDG_CONFIG_HOME", root)
         .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .spawn()
@@ -1078,76 +1079,79 @@ fn test_serve_project_documents_and_citations() {
     let result = std::panic::catch_unwind(|| {
         let address = startup.trim().strip_prefix("Serving http://").unwrap();
         let (host, path) = address.split_once('/').unwrap();
-        assert_eq!(path, "?file=README.md");
-        let index = http_get(host, "/?file=README.md");
-        assert!(index.contains("href=\"/?file=docs%2Fsection.org#h-5\""));
-        assert!(index.contains("href=\"/?file=docs%2Fhistory.md#h-3\""));
-        assert!(index.contains("href=\"/?file=docs%2Fhistory.md#h-7\""));
-        let history = http_get(host, "/?file=docs%2Fhistory.md");
+        assert_eq!(path, "?file=project%3AREADME.md");
+        let index = http_get(host, "/?file=project%3AREADME.md");
+        assert!(index.contains("href=\"/?file=project%3Adocs%2Fsection.org#h-5\""));
+        assert!(index.contains("href=\"/?file=project%3Adocs%2Fhistory.md#h-3\""));
+        assert!(index.contains("href=\"/?file=project%3Adocs%2Fhistory.md#h-7\""));
+        let history = http_get(host, "/?file=project%3Adocs%2Fhistory.md");
         assert!(history.contains("<h2 id=\"h-7\">Stable <code>release</code></h2>"));
         assert!(history.contains("id=\"stable-release\""));
         assert!(history.contains("id=\"2024\""));
         assert!(index.contains("target=docs%2Fpaper.pdf%23page%3D5#page=5"));
         assert!(index.contains("data-current-graph"));
-        let section = http_get(host, "/?file=docs%2Fsection.org");
+        let section = http_get(host, "/?file=project%3Adocs%2Fsection.org");
         assert!(section.contains("<summary>Backlinks</summary>"));
-        assert!(section.contains("href=\"/?file=README.md#h-1\""));
-        assert!(section.contains("href=\"/?file=docs%2Fpaper.tex#h-2\""));
+        assert!(section.contains("href=\"/?file=project%3AREADME.md#h-1\""));
+        assert!(section.contains("href=\"/?file=project%3Adocs%2Fpaper.tex#h-2\""));
         assert!(section.contains("target=file%3Apaper.pdf%3A%3A7#page=7"));
-        assert!(section.contains("href=\"/?file=docs%2Fsection.org#h-3\""));
+        assert!(section.contains("href=\"/?file=project%3Adocs%2Fsection.org#h-3\""));
         assert!(section.contains("id=\"h-3\" class=\"project-line-anchor\""));
         assert!(section.contains("&lt;citation occurrence&gt;"));
         assert!(section.contains("Bibliography item"));
-        let publication = http_get(host, "/?file=docs%2Fsecond.org");
-        assert!(publication.contains("href=\"/?file=docs%2Fsection.org#h-5\""));
+        let publication = http_get(host, "/?file=project%3Adocs%2Fsecond.org");
+        assert!(publication.contains("href=\"/?file=project%3Adocs%2Fsection.org#h-5\""));
         assert!(publication.contains("class=\"uuid\">publication-id"));
         assert!(publication.contains("class=\"tag-list note-tags\""));
         assert!(publication.contains("id=\"note-preview\""));
-        let preview = http_get(host, "/preview?file=docs%2Fsection.org&line=5");
+        let preview = http_get(host, "/preview?file=project%3Adocs%2Fsection.org&line=5");
         assert!(preview.contains("HTTP/1.1 200 OK"));
         assert!(preview.contains("<h1>Find me</h1>"));
         assert!(preview.contains("Page seven"));
         assert!(!preview.contains("Nested project section"));
         assert!(!preview.contains("<html"));
 
-        let manuscript = http_get(host, "/?file=docs%2Fpaper.tex");
+        let manuscript = http_get(host, "/?file=project%3Adocs%2Fpaper.tex");
         assert!(manuscript.contains("<span id=\"h-2\">\\cite{section}</span>"));
         assert!(manuscript.contains("&lt;unsafe&gt;"));
-        let explainer = http_get(host, "/?file=docs%2Fexplainer.html");
+        let explainer = http_get(host, "/?file=project%3Adocs%2Fexplainer.html");
         assert!(explainer.contains("&lt;script&gt;unsafe()&lt;/script&gt;"));
         #[cfg(unix)]
         {
-            assert!(http_get(host, "/?file=ALIAS.org").contains("Nested project section"));
             assert!(
-                http_get(host, "/?file=alias-dir%2Fsection.org").contains("Nested project section")
+                http_get(host, "/?file=project%3AALIAS.org").contains("Nested project section")
+            );
+            assert!(
+                http_get(host, "/?file=project%3Aalias-dir%2Fsection.org")
+                    .contains("Nested project section")
             );
         }
 
         let pdf = http_get(
             host,
-            "/project-asset?file=docs%2Fsection.org&target=file%3Apaper.pdf%3A%3A7",
+            "/project-asset?file=project%3Adocs%2Fsection.org&target=file%3Apaper.pdf%3A%3A7",
         );
         assert!(pdf.contains("Content-Type: application/pdf"));
         for path in [
-            "/?file=excluded.md",
-            "/?file=.hidden%2Fhidden.md",
-            "/?file=..%2Foutside.md",
-            "/preview?file=..%2Foutside.md",
-            "/project-asset?file=README.md&target=docs%2Fescape.pdf",
-            "/project-asset?file=README.md&target=.pkms-graph.json",
-            "/markdown-asset?file=README.md&target=docs%2Fpaper.pdf%23page%3D5",
+            "/?file=project%3Aexcluded.md",
+            "/?file=project%3A.hidden%2Fhidden.md",
+            "/?file=project%3A..%2Foutside.md",
+            "/preview?file=project%3A..%2Foutside.md",
+            "/project-asset?file=project%3AREADME.md&target=docs%2Fescape.pdf",
+            "/project-asset?file=project%3AREADME.md&target=.pkms-graph.json",
+            "/markdown-asset?file=project%3AREADME.md&target=docs%2Fpaper.pdf%23page%3D5",
         ] {
             assert!(http_get(host, path).contains("404 Not Found"), "{path}");
         }
         let diagnostics = http_get(host, "/workspace/project-diagnostics");
         assert!(diagnostics.contains("docs/missing.org"));
-        assert!(diagnostics.contains("target is hidden or ignored"));
+        assert!(diagnostics.contains("file is outside the visible document inventory"));
         assert!(!diagnostics.contains("lookup"));
         let graph = http_get(host, "/workspace/graph-data");
-        assert!(graph.contains("\"id\":\"docs/section.org\""));
+        assert!(graph.contains("\"id\":\"project:docs/section.org\""));
         assert!(graph.contains("\"bibliography_only\":true"));
-        assert!(graph.contains("\"id\":\"docs/section.org#h-5\""));
-        assert!(graph.contains("\"parent\":\"docs/section.org\""));
+        assert!(graph.contains("\"id\":\"project:docs/section.org#h-5\""));
+        assert!(graph.contains("\"parent\":\"project:docs/section.org\""));
 
         assert!(graph.contains("\"kind\":\"citation\""));
         assert!(graph.contains("\"kind\":\"bibliography\""));
@@ -1160,7 +1164,8 @@ fn test_serve_project_documents_and_citations() {
             .unwrap()
             .iter()
             .filter(|edge| {
-                edge["source"] == index("README.md") && edge["target"] == index("docs/section.org")
+                edge["source"] == index("project:README.md")
+                    && edge["target"] == index("project:docs/section.org")
             })
             .map(|edge| edge["kind"].as_str().unwrap())
             .collect::<Vec<_>>();
@@ -1171,8 +1176,11 @@ fn test_serve_project_documents_and_citations() {
         let org_metadata = http_get(host, "/workspace/search?q=%23reference%20periodical");
         assert!(org_metadata.contains("Other publication"));
         let search = http_get(host, "/workspace/search?q=find%20me&scope=Heading");
-        assert!(search.contains("file=docs%2Fsection.org&line=5&generation="));
-        let context = http_get(host, "/workspace/context?file=docs%2Fsection.org&line=5");
+        assert!(search.contains("file=project%3Adocs%2Fsection.org&line=5&generation="));
+        let context = http_get(
+            host,
+            "/workspace/context?file=project%3Adocs%2Fsection.org&line=5",
+        );
         assert!(context.contains("Page seven"));
 
         write(
@@ -1184,8 +1192,8 @@ fn test_serve_project_documents_and_citations() {
             http_get(host, "/workspace/graph-data").contains("Added in this generation")
         });
         assert!(emitted, "Project watcher did not publish the new document");
-        let updated = http_get(host, "/?file=docs%2Fsection.org");
-        assert!(updated.contains("href=\"/?file=new.md\""));
+        let updated = http_get(host, "/?file=project%3Adocs%2Fsection.org");
+        assert!(updated.contains("href=\"/?file=project%3Anew.md\""));
     });
     let _ = child.kill();
     let _ = child.wait();
@@ -1193,25 +1201,19 @@ fn test_serve_project_documents_and_citations() {
 }
 
 #[test]
-fn test_serve_project_rejects_db_and_non_loopback_bind() {
+fn test_serve_project_requires_loopback() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().to_str().unwrap();
-    for (args, message) in [
-        (
-            vec!["--project", root, "serve", "--path", root],
-            "--path cannot be used with --project",
-        ),
-        (
-            vec!["serve", "--path", root, "--project", root],
-            "--path cannot be used with --project",
-        ),
-        (
-            vec!["serve", "--path", root, "--host", "0.0.0.0", "--port", "0"],
-            "Project viewing requires a loopback bind",
-        ),
-    ] {
-        let result = Command::new(pkms_binary()).args(args).output().unwrap();
-        assert!(!result.status.success());
-        assert!(String::from_utf8_lossy(&result.stderr).contains(message));
-    }
+    let root = dir.path();
+    let result = Command::new(pkms_binary())
+        .arg("--project")
+        .arg(root)
+        .args(["serve", "--host", "0.0.0.0", "--port", "0"])
+        .env("XDG_CONFIG_HOME", root)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("Project viewing requires a loopback bind")
+    );
 }

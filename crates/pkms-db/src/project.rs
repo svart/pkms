@@ -339,6 +339,18 @@ impl Project {
         if let Some(document) = self.documents.get(id) {
             return Some(document);
         }
+        if let Some((source, path)) = id.split_once(':') {
+            let root = self.documents.values().find_map(|doc| {
+                (doc.linked_source.as_deref() == Some(source))
+                    .then_some(doc.linked_root.as_deref())
+                    .flatten()
+            })?;
+            let canonical = safe_file(root, &root.join(relative_path(path)?))?;
+            let reference = format!("{source}:{}", stable_id(root, &canonical)?);
+            return self
+                .documents
+                .get(self.linked_aliases.get(&reference).unwrap_or(&reference));
+        }
         let path = relative_path(id)?;
         let key = stable_id(&self.root, &self.root.join(path))?;
         self.documents.get(&key).or_else(|| {

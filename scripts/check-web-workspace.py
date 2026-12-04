@@ -576,8 +576,9 @@ def exercise_project_links(binary, browser, root):
             {"source": "source.txt", "target": "reference.org", "kind": "bibliography"},
         ],
     }))
-    app = subprocess.Popen([binary, "serve", "--path", root, "--port", "0"],
-                           stdout=subprocess.PIPE, text=True)
+    app = subprocess.Popen([binary, "--project", root, "serve", "--port", "0"],
+                           stdout=subprocess.PIPE, text=True,
+                           env={**os.environ, "XDG_CONFIG_HOME": str(root)})
     driver, session = browser
 
     def command(method, path, payload=None):

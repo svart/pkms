@@ -39,7 +39,7 @@ pkms project check --output-format json
 pkms project search "search phrase" --path-prefix docs --limit 5
 pkms project links docs/guide.md --output-format json
 pkms project backlinks docs/guide.md --output-format json
-pkms serve --path . docs/guide.md
+pkms --project . serve docs/guide.md
 ```
 
 Check returns exit 1 when it reports a finding. Read the JSON even when the

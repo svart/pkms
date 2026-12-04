@@ -7,7 +7,7 @@ use crate::{
     environment::RuntimeInputs,
     output::OutputContext,
 };
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use pkms_web::{LinkedDocument, LinkedTarget, LinkedView, NoteInventory, Project, ServeOptions};
 use std::path::{Path, PathBuf};
 
@@ -90,7 +90,10 @@ impl LinkedView for View<'_> {
                         &edge.declared_target,
                         LinkedTarget::Document {
                             reference,
-                            line: (target.line > 1).then_some(target.line),
+                            line: (target.line > 1
+                                || edge.declared_target.contains('#')
+                                || edge.declared_target.contains("::"))
+                            .then_some(target.line),
                         },
                     );
                 }
@@ -138,10 +141,6 @@ pub(super) fn serve(
     args: &ServeArgs,
     output: &OutputContext,
 ) -> Result<()> {
-    ensure!(
-        args.path.is_none(),
-        "--workspace cannot be used with --path"
-    );
     let root = &workspace.sources[0].root;
     let mut resolved = config
         .clone()
@@ -190,7 +189,6 @@ pub(super) fn serve(
                     &config,
                     &ServeOptions {
                         target: Some(path.to_string_lossy().into_owned()),
-                        project: false,
                         host: args.host.clone(),
                         port: args.port,
                     },
@@ -210,7 +208,6 @@ pub(super) fn serve(
     };
     let opts = ServeOptions {
         target,
-        project: true,
         host: args.host.clone(),
         port: args.port,
     };

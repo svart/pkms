@@ -1,28 +1,6 @@
-use crate::cli::ServeArgs;
-use crate::command_context::CommandContext;
-use crate::editor;
 use anyhow::Result;
 use std::io::Write;
 use std::process::Command;
-
-pub fn run(ctx: &CommandContext<'_>, args: &ServeArgs) -> Result<()> {
-    let config = ctx.config().web_command_config();
-    let output = ctx.output();
-    let opts = pkms_web::ServeOptions {
-        target: args.target.clone(),
-        project: args.path.is_some(),
-        host: args.host.clone(),
-        port: args.port,
-    };
-
-    pkms_web::serve(
-        &config,
-        &opts,
-        editor::open_target,
-        editor::DEFAULT_EDITOR,
-        |started| announce_start(output, args.open, started),
-    )
-}
 
 pub(super) fn announce_start(
     output: &crate::output::OutputContext,

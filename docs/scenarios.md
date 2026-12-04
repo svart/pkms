@@ -90,7 +90,7 @@ in a local browser.
 cargo run --features web -- --project ~/Documents/org serve "Project Alpha"
 pkms serve <uuid-or-title> --port 0
 pkms serve <uuid-or-title> --open
-pkms serve --path . --open
+pkms --project . serve --open
 ```
 
 Start with [Web Viewer](web.md). Implementation details live in the

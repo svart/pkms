@@ -72,7 +72,7 @@ Run the project examples from the documentation root:
 
 ```bash
 pkms serve <target>
-pkms serve --path . --open
+pkms --project . serve --open
 pkms project check
 pkms project search "search phrase"
 ```

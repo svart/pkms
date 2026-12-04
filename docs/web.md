@@ -72,14 +72,13 @@ workspace configuration. See [linked workspace configuration](configuration.md#l
 For the one-shot CLI commands and project RAG, see [Project documentation](project.md).
 
 ```bash
-pkms serve --path . --open
-pkms serve --path /path/to/project docs/guide.md --open
+pkms --project . serve --open
+pkms --project /path/to/project serve docs/guide.md --open
 ```
 
-Project mode opens on loopback and uses the selected directory without a PKMS
-database configuration. With no starting file it opens the graph. The optional
-starting file is relative to the project root. `--path` and `--project` are mutually
-exclusive.
+Select a root explicitly with `--project` or run from a directory with a local
+`.pkms.toml`. With no starting document the viewer opens the graph. The optional
+starting document accepts the same file, title, Org ID, or section as `get`.
 
 The workspace discovers Org and Markdown recursively, including in directories
 without Git. It skips hidden entries, common build directories, and files
@@ -162,7 +161,7 @@ paragraphs. Single-word searches still accept partial matches and typos.
 Text matches show a short excerpt with the matching words highlighted.
 Select **Context** below the results to render the selected note or heading
 subtree with matching words highlighted. The browser remembers this setting.
-The standalone Org graph uses note and heading IDs to show references and
+The project graph uses documents and Org heading IDs to show references and
 heading containment. Project and linked-workspace graphs show one node per
 canonical document.
 
@@ -238,34 +237,20 @@ below the cursor near the top edge. The browser saves both settings.
   It uses the same default editor as `task open`. The icon from GNU Emacs is
   distributed under the [GPL-3.0-or-later asset license](../crates/pkms-web/src/serve/LICENSE-Emacs-Icon.txt).
 
-Standalone targets may use an `.org`, `.md`, or `.markdown` extension and do
-not need to be under the database root. Markdown uses CommonMark plus tables,
-footnotes, strikethrough, and task lists; raw HTML is shown as text rather than
-inserted into the page. Standalone files keep the table of contents and "Open
-in Emacs" action, but omit backlinks, UUID and tag metadata, and note previews.
-Opening a standalone file in Emacs always starts at line 1.
-
-Local images and file links declared by a Markdown file are served through the
-viewer. Relative targets resolve from the Markdown file's directory, while
-absolute targets resolve as written. Undeclared files are not exposed.
-
-Org files represented in the configured database graph retain the complete Org
-note view, including backlinks. An Org file outside that graph is rendered as a
-standalone file. For safety, an external file is exposed only when it is the
-server's explicit startup target; changing the URL to another external path
-does not expose that file.
+The viewer uses CommonMark plus tables, footnotes, strikethrough, and task
+lists for Markdown. It displays raw HTML as text. Use an explicit startup
+path to read an external `.org`, `.md`, or `.markdown` file. That reader shows the
+contents and can open the file in Emacs at line 1. The server exposes one
+external file, and the URL cannot select a different external file.
 
 ## Local File and Attachment Links
 
-For graph-backed Org notes, the viewer serves local `file:` and `attachment:`
-targets only when the note declares the exact link:
-
-- `file:` targets must resolve under the database root.
-- `attachment:` targets must resolve under supported org-attach roots.
-- Undeclared local files are not exposed by the server.
-
-This keeps browser access scoped to the note being rendered and the links that
-note actually contains.
+The project viewer serves a local file or attachment when the current
+document declares its link and the canonical target is within the owning
+root. Org attachments resolve within the supported org-attach directories.
+Markdown paths resolve from the containing file. For an explicitly opened
+external Markdown file, declared relative and absolute local links resolve
+from that file or as written.
 
 ## Architecture Notes
 

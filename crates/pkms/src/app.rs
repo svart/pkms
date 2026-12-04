@@ -24,7 +24,6 @@ impl App {
         #[cfg(feature = "web")]
         {
             let path = match &cli.command {
-                crate::cli::Command::Serve(args) => args.path.clone(),
                 crate::cli::Command::Project(args) => {
                     let path = crate::config::project::resolve_root(
                         args.path.as_deref(),

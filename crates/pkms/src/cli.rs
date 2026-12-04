@@ -789,14 +789,8 @@ pub struct QueryArgs {
 #[cfg(feature = "web")]
 #[derive(Debug, Args)]
 pub struct ServeArgs {
-    #[arg(help = "Document to open first. With --path, use a project-relative path")]
+    #[arg(help = "Document or section to open first (Org ID, path, title, or reference)")]
     pub target: Option<String>,
-    #[arg(
-        long,
-        value_name = "DIRECTORY",
-        help = "Browse the documentation in a project directory"
-    )]
-    pub path: Option<PathBuf>,
     #[arg(long, default_value = "127.0.0.1", help = "Address to bind")]
     pub host: String,
     #[arg(

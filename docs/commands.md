@@ -152,7 +152,7 @@ pkms serve --open
 pkms serve <target> --port 0
 pkms serve <target> --open
 pkms serve docs/guide.md
-pkms serve --path . [project-relative-target]
+pkms --project . serve [project-relative-target]
 ```
 
 See [Web Viewer](web.md) for build/run instructions and local file-serving
@@ -162,8 +162,8 @@ rules.
 opens the global graph on a loopback bind. With a target, it opens the selected
 note or Markdown file.
 
-- Internal `id:` links navigate to `/?id=<uuid>`, so the browser address bar
-  tracks the rendered note.
+- Internal Org IDs and cross-format file links navigate to qualified
+  documents and sections in the active project catalog.
 - Local `file:` and `attachment:` links are served only when the rendered note
   declares the exact link. `file:` targets must resolve under the database root;
   `attachment:` targets must resolve under the supported org-attach roots.

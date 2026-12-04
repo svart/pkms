@@ -202,7 +202,7 @@ table enables the personal workspace. Run `pkms info` to see the effective
 sources and the chain by which PKMS reached each one.
 
 Use `--workspace pkms` or `--workspace NAME` with a name from the user links
-to select a workspace explicitly. `--project`, `PKMS_PROJECT_ROOT`, and `serve --path`
+to select a workspace explicitly. `--project` and `PKMS_PROJECT_ROOT`
 bypass automatic workspace selection. For example, use `pkms --project PATH check`
 to check only that Org database. Indexing and mutations operate on a single
 owning source.

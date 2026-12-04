@@ -8,7 +8,7 @@ use std::path::Path;
 pub use pkms_db::project::{
     Diagnostic, Document, Format, LinkedDocument, LinkedTarget, LocalLinkCandidate, Project,
     ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,
-    ProjectSearchHit, RelationKind, inventory, local_link_candidate,
+    ProjectSearchHit, RelationKind, local_link_candidate,
 };
 
 use pkms_db::project::Link;

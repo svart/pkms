@@ -24,7 +24,7 @@ mod web;
 
 pub(crate) fn catalog_scope(command: &Command) -> bool {
     #[cfg(feature = "web")]
-    if matches!(command, Command::Serve(args) if args.path.is_none()) {
+    if matches!(command, Command::Serve(_)) {
         return true;
     }
     matches!(
@@ -66,8 +66,6 @@ pub(crate) fn implicit_scope(cli: &Cli) -> bool {
             crate::cli::RagCommand::Retrieve(args) => args.rag_db.is_none(),
             _ => false,
         },
-        #[cfg(feature = "web")]
-        Command::Serve(args) => args.path.is_none(),
         _ => false,
     }
 }

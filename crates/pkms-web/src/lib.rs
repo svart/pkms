@@ -28,7 +28,6 @@ use serve::{assets, page_css, render_note_html, render_preview_html};
 
 pub struct ServeOptions {
     pub target: Option<String>,
-    pub project: bool,
     pub host: String,
     pub port: u16,
 }
@@ -211,24 +210,8 @@ fn serve_view(
     linked: Option<&dyn LinkedView>,
     started: impl FnOnce(&ServeStarted) -> Result<()>,
 ) -> Result<()> {
-    let mut scoped_config = config.clone();
-    if opts.project && linked.is_none() {
-        let root = config
-            .resolved_db_root()
-            .canonicalize()
-            .context("Could not resolve project directory")?;
-        anyhow::ensure!(root.is_dir(), "Project path must be a directory");
-        scoped_config.org.db_root = root;
-    }
-    let config = &scoped_config;
-    let inventory = scan_inventory(config, opts.project, linked);
-    let initial = Arc::new(Generation::load(
-        config,
-        opts.project,
-        inventory.as_ref().ok(),
-        epoch_millis(),
-        linked,
-    )?);
+    let inventory = scan_inventory(config, linked);
+    let initial = Arc::new(Generation::load(config, epoch_millis(), linked)?);
     let graph = &initial.graph;
     let initial_target = opts
         .target
@@ -256,7 +239,7 @@ fn serve_view(
     let addr = listener.local_addr()?;
     let local_workspace = addr.ip().is_loopback();
     anyhow::ensure!(
-        !(opts.project || linked.is_some()) || local_workspace,
+        linked.is_none() || local_workspace,
         "Project viewing requires a loopback bind"
     );
     anyhow::ensure!(
@@ -278,7 +261,6 @@ fn serve_view(
     let state = ServerState {
         generation: RwLock::new(Arc::clone(&initial)),
         local_workspace,
-        project: opts.project,
         linked,
         refresh: Mutex::new(()),
         config,
@@ -356,30 +338,11 @@ pub(crate) struct Generation {
 }
 
 impl Generation {
-    fn load(
-        config: &WebConfig,
-        project_mode: bool,
-        inventory: Option<&NoteInventory>,
-        id: u64,
-        linked: Option<&dyn LinkedView>,
-    ) -> Result<Self> {
+    fn load(config: &WebConfig, id: u64, linked: Option<&dyn LinkedView>) -> Result<Self> {
         let (graph, project) = if let Some(view) = linked {
             (
                 Graph::from_corpus(&pkms_org::Corpus::default()),
                 Some(view.load()?),
-            )
-        } else if project_mode {
-            let root = config.resolved_db_root();
-            let discovered;
-            let inventory = if let Some(inventory) = inventory {
-                inventory
-            } else {
-                discovered = project::inventory(root)?;
-                &discovered
-            };
-            (
-                Graph::from_corpus(&pkms_org::Corpus::default()),
-                Some(Project::load(root, inventory)?),
             )
         } else {
             (config.load_graph()?, None)
@@ -409,7 +372,6 @@ impl Generation {
 pub(crate) struct ServerState<'a> {
     generation: RwLock<Arc<Generation>>,
     local_workspace: bool,
-    project: bool,
     linked: Option<&'a dyn LinkedView>,
     refresh: Mutex<()>,
     config: &'a WebConfig,
@@ -420,21 +382,11 @@ pub(crate) struct ServerState<'a> {
 
 impl ServerState<'_> {
     fn refresh(&self) -> Result<bool> {
-        self.refresh_from(None)
-    }
-
-    fn refresh_from(&self, inventory: Option<&NoteInventory>) -> Result<bool> {
         let Ok(_refresh) = self.refresh.try_lock() else {
             return Ok(false);
         };
         let current = self.generation.read().expect("viewer generation lock").id;
-        let next = Generation::load(
-            self.config,
-            self.project,
-            inventory,
-            epoch_millis().max(current + 1),
-            self.linked,
-        )?;
+        let next = Generation::load(self.config, epoch_millis().max(current + 1), self.linked)?;
         if self.local_workspace {
             next.navigation();
         }
@@ -446,11 +398,11 @@ impl ServerState<'_> {
         while let Err(mpsc::RecvTimeoutError::Timeout) =
             shutdown.recv_timeout(Duration::from_secs(1))
         {
-            let Ok(current) = scan_inventory(self.config, self.project, self.linked) else {
+            let Ok(current) = scan_inventory(self.config, self.linked) else {
                 continue;
             };
             if previous.as_ref() != Some(&current) {
-                match self.refresh_from(Some(&current)) {
+                match self.refresh() {
                     Ok(true) => previous = Some(current),
                     Ok(false) => {}
                     Err(error) => tracing::debug!(%error, "Note refresh will retry"),
@@ -462,29 +414,12 @@ impl ServerState<'_> {
 
 pub use pkms_db::project::NoteInventory;
 
-fn scan_inventory(
-    config: &WebConfig,
-    project_mode: bool,
-    linked: Option<&dyn LinkedView>,
-) -> Result<NoteInventory> {
-    match linked {
-        Some(view) => view.inventory(),
-        None => note_inventory(
-            config.resolved_db_root(),
-            project_mode,
-            &config.org.ignore_patterns,
-        ),
+fn scan_inventory(config: &WebConfig, linked: Option<&dyn LinkedView>) -> Result<NoteInventory> {
+    if let Some(view) = linked {
+        return view.inventory();
     }
-}
-
-pub fn note_inventory(
-    root: &Path,
-    project_mode: bool,
-    ignore_patterns: &[String],
-) -> Result<NoteInventory> {
-    if project_mode {
-        return project::inventory(root);
-    }
+    let root = config.resolved_db_root();
+    let ignore_patterns = &config.org.ignore_patterns;
     pkms_org::discovery::discover_files(root, ignore_patterns)?
         .into_iter()
         .map(|path| {

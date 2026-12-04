@@ -62,18 +62,14 @@ pkms path <from> <to>
 ```bash
 pkms serve <target>
 pkms serve <target> --open
-pkms serve --path . --open
+pkms --project . serve --open
 ```
 
-It starts a foreground local web viewer. Internal links navigate with
-`/?id=<uuid>`; local file and attachment links are served as static assets when
-they resolve to allowed local paths. The initial target may be a UUID, title, or
-file path. The viewer shows collapsible floating
-contents and backlinks panels by default, plus hover previews for internal note
-links. `--open` opens the startup URL in the default browser; without a browser
-opener the server warns on stderr and keeps serving. Use `--path DIRECTORY`
-for a loopback project workspace with Org and Markdown discovery. Any startup
-target is relative to that directory. Omit `--project` in project mode.
+It starts a foreground web viewer for the active project catalog. Org IDs and
+relative file links open the resolved document or section. Local assets must
+be declared by the document. The reader shows contents, backlinks, and hover
+previews. `--open` opens the startup URL in the default browser. If the browser
+opener is unavailable, the server warns on stderr and keeps serving.
 
 `pkms rag` exists only in builds made with the `rag` feature. Use it for local
 retrieval indexing, search, cited retrieval, and the RAG HTTP API/UI.
