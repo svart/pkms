@@ -228,7 +228,7 @@ fn test_pipe_suggest_to_get() {
             "--output-format",
             "ndjson",
             "suggest",
-            "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+            "Note A",
             "--limit",
             "1",
         ],

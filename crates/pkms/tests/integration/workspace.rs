@@ -1,4 +1,4 @@
-use super::{configure_test_command, pkms_binary};
+use super::{configure_test_command, pkms_binary, write_file};
 use serde_json::Value;
 use std::{fs, process::Command};
 
@@ -1073,4 +1073,48 @@ home = "missing"
     assert_eq!(fallback["results"][0]["reason"], "lexical-fallback");
     assert_eq!(fallback["results"][0]["ref"], "missing:guide.org");
     assert!(!dir.path().join("missing/.data").exists());
+}
+
+#[test]
+fn shared_graph_preserves_mixed_paths_hubs_orphans_and_mentions() {
+    let dir = super::check::mixed_check_fixture();
+    let root = dir.path().join("mixed");
+    write_file(
+        &root,
+        "anchor.org",
+        "#+title: Launch specs\n\n[[file:guide.md][Guide]]\n\nQuiet notebook.\n",
+    );
+    write_file(&root, "quiet.md", "# Quiet notebook\n\nNo file links.\n");
+    let invoke = |args: &[&str]| super::check::run_mixed_check(&root, args);
+    let (path, status) = invoke(&["path", "anchor.org", "note.org"]);
+    assert!(status.success(), "{path}");
+    assert_eq!(path["hops"], 2);
+    assert!(
+        path["path"][1]["ref"]
+            .as_str()
+            .unwrap()
+            .ends_with(":guide.md")
+    );
+
+    let (hubs, status) = invoke(&["stats", "--hubs", "3"]);
+    assert!(status.success(), "{hubs}");
+    assert_eq!(hubs["hubs"][0]["title"], "Guide");
+    let (orphans, status) = invoke(&["orphans"]);
+    assert!(status.success(), "{orphans}");
+    assert_eq!(orphans["count"], 1);
+    assert_eq!(orphans["orphans"][0]["title"], "Quiet notebook");
+    assert!(orphans["orphans"][0].get("uuid").is_none());
+
+    let (suggestions, status) = invoke(&["suggest", "anchor.org"]);
+    assert!(status.success(), "{suggestions}");
+    assert_eq!(suggestions["suggestions"][0]["title"], "Guide");
+    let (mentions, status) = invoke(&["mentions", "anchor.org"]);
+    assert!(status.success(), "{mentions}");
+    assert!(
+        mentions["mentions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| { entry["title"] == "Quiet notebook" && entry.get("uuid").is_none() })
+    );
 }

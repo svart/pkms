@@ -33,7 +33,7 @@ fn mentions_ndjson_lists_outgoing_records() {
         .iter()
         .map(|r| {
             (
-                r["line"].as_u64().unwrap(),
+                r["match_line"].as_u64().unwrap(),
                 r["col"].as_u64().unwrap(),
                 r["phrase"].as_str().unwrap(),
                 r["match"].as_str().unwrap(),
@@ -49,7 +49,11 @@ fn mentions_ndjson_lists_outgoing_records() {
         ]
     );
     assert!(records.iter().all(|r| r["uuid"] == RUST));
-    assert!(records.iter().all(|r| r["source_uuid"] == SOURCE));
+    assert!(
+        records
+            .iter()
+            .all(|r| r["source_location"]["uuid"] == SOURCE)
+    );
 }
 
 #[test]
@@ -60,14 +64,14 @@ fn mentions_incoming_json_names_source_notes() {
 
     assert!(status.success());
     assert_eq!(output["mode"], "incoming");
-    assert_eq!(output["target_uuid"], RUST);
+    assert_eq!(output["target"]["uuid"], RUST);
     assert_eq!(output["count"], 2);
     assert!(
         output["mentions"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|m| m["source_title"] == "Source")
+            .all(|m| m["source_location"]["title"] == "Source")
     );
 }
 
@@ -121,9 +125,7 @@ fn mentions_text_output_shows_positions() {
         "stdout: {stdout}"
     );
     assert!(
-        stdout.contains(&format!(
-            "  5:12  \"Rust\" -> Rust ({RUST}) [already linked]"
-        )),
+        stdout.contains("db:roam/source.org:5:12  \"Rust\" → db:roam/rust.org [already linked]"),
         "stdout: {stdout}"
     );
 }

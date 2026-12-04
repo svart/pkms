@@ -134,6 +134,6 @@ fn test_orphans_ndjson() {
     assert!(status.success());
     for line in stdout.lines() {
         let v: serde_json::Value = serde_json::from_str(line).unwrap();
-        assert!(v.get("uuid").is_some());
+        assert!(v.get("ref").is_some());
     }
 }

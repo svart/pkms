@@ -1,10 +1,9 @@
 ---
-source: tests/integration/snapshot.rs
+source: crates/pkms/tests/integration/snapshot.rs
 expression: "normalize_snapshot(&stdout, &root)"
 ---
-Shortest path between "Note A" and "Note C":
-  2 hop(s)
-
-  1. Note A
-  2. Note B
-  3. Note C
+Shortest path between "Note A" and "Note C"
+2 hop(s)
+Note A  project:roam/common/20220101000000-note_a.org:1
+Note B  project:bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb:1
+Note C  project:cccccccc-cccc-4ccc-cccc-cccccccccccc:1

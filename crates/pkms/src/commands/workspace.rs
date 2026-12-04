@@ -22,10 +22,18 @@ mod retrieval;
 #[cfg(feature = "web")]
 mod web;
 
-pub(crate) fn lookup_scope(command: &Command) -> bool {
+pub(crate) fn catalog_scope(command: &Command) -> bool {
     matches!(
         command,
-        Command::Query(_) | Command::Resolve(_) | Command::Get(_) | Command::Open(_)
+        Command::Query(_)
+            | Command::Resolve(_)
+            | Command::Get(_)
+            | Command::Open(_)
+            | Command::Stats(_)
+            | Command::Orphans(_)
+            | Command::Suggest(_)
+            | Command::Mentions(_)
+            | Command::Path(_)
     )
 }
 
@@ -70,7 +78,7 @@ pub(crate) fn select(
         .config_dir
         .as_deref()
         .context("Could not find XDG config directory")?;
-    if cli.workspace.is_none() && lookup_scope(&cli.command) {
+    if cli.workspace.is_none() && catalog_scope(&cli.command) {
         let root = config
             .clone()
             .resolve(
@@ -190,6 +198,11 @@ fn path(
     } else if route.is_empty() {
         println!("No path found between {} and {}", args.from, args.to);
     } else {
+        println!(
+            "Shortest path between {:?} and {:?}",
+            from.document.title, to.document.title
+        );
+        println!("{} hop(s)", route.len().saturating_sub(1));
         for location in route {
             println!(
                 "{}  {}:{}",

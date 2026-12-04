@@ -41,12 +41,8 @@ fn test_suggest_applies_scope_before_counting_and_limiting() {
 #[test]
 fn test_suggest_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&[
-        "--project",
-        root.to_str().unwrap(),
-        "suggest",
-        "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    ]);
+    let (stdout, _stderr, status) =
+        run(&["--project", root.to_str().unwrap(), "suggest", "Note A"]);
     assert!(status.success());
     assert!(stdout.contains("Suggestions") || stdout.contains("Note B"));
 }
@@ -60,10 +56,10 @@ fn test_suggest_json() {
         "--output-format",
         "json",
         "suggest",
-        "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+        "Note A",
     ]);
     assert!(status.success());
-    assert_eq!(v["target"], "Note A");
+    assert_eq!(v["target"]["title"], "Note A");
     assert!(v.get("suggestions").is_some());
     if let Some(suggestions) = v["suggestions"].as_array()
         && !suggestions.is_empty()
@@ -171,7 +167,7 @@ fn test_suggest_exclude_orphans() {
         "--output-format",
         "json",
         "suggest",
-        "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+        "Note A",
         "--exclude-orphans",
     ]);
     assert!(status.success());
@@ -193,7 +189,7 @@ fn test_suggest_ndjson() {
         "--output-format",
         "ndjson",
         "suggest",
-        "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+        "Note A",
     ]);
     assert!(status.success());
     let lines: Vec<&str> = stdout.lines().collect();
@@ -203,7 +199,7 @@ fn test_suggest_ndjson() {
         assert!(v.get("uuid").is_some(), "each line should have uuid");
         assert!(v.get("score").is_some(), "each line should have score");
         assert!(
-            v.get("target_uuid").is_some(),
+            v.get("target_ref").is_some(),
             "each line should have target_uuid"
         );
     }
@@ -235,7 +231,7 @@ Content about special topic
         "suggest",
         "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
     ]);
-    assert_eq!(v["target"], "Special Topic");
+    assert_eq!(v["target"]["title"], "Special Topic");
     let suggestions = v["suggestions"].as_array().unwrap();
     // The parent note should appear as a suggestion (content keyword overlap)
     assert!(

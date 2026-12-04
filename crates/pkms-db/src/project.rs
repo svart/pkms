@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 mod cli;
+pub mod graph;
 mod linked;
 pub use cli::{
     ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,

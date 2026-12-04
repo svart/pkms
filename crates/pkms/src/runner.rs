@@ -46,7 +46,7 @@ pub fn run(cli: &Cli) -> ExitCode {
     };
     let mut user_config = None;
     if cli.workspace.is_some()
-        || commands::workspace::lookup_scope(&cli.command)
+        || commands::workspace::catalog_scope(&cli.command)
         || ((explicit.is_none() || project_root.is_some())
             && commands::workspace::implicit_scope(cli))
     {
@@ -63,7 +63,7 @@ pub fn run(cli: &Cli) -> ExitCode {
             }
             Ok(None) => user_config = Some(config),
             Err(error)
-                if commands::workspace::lookup_scope(&cli.command) && cli.workspace.is_none() =>
+                if commands::workspace::catalog_scope(&cli.command) && cli.workspace.is_none() =>
             {
                 return app::startup_error(&output, &error);
             }
@@ -102,43 +102,20 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
                 &commands::validate::ValidateOptions { targets },
             ))?
         }
-        Command::Stats(args) => success(commands::stats::run(
-            command_ctx,
-            &commands::stats::options_from_args(args),
-        ))?,
-        Command::Orphans(args) => success(commands::orphans::run(
-            command_ctx,
-            &commands::orphans::options_from_args(command_ctx, args),
-        ))?,
         Command::Info => success(commands::info::run(command_ctx))?,
         Command::InitConfig => unreachable!("init-config does not load a project"),
-        Command::Resolve(_) | Command::Get(_) | Command::Open(_) | Command::Query(_) => {
-            anyhow::bail!("Lookup requires a selected project catalog")
+        Command::Query(_)
+        | Command::Resolve(_)
+        | Command::Get(_)
+        | Command::Open(_)
+        | Command::Stats(_)
+        | Command::Orphans(_)
+        | Command::Suggest(_)
+        | Command::Mentions(_)
+        | Command::Path(_) => {
+            unreachable!("catalog commands are dispatched through the project catalog")
         }
         Command::Fix(args) => success(commands::fix::run(command_ctx, args))?,
-        Command::Suggest(args) => {
-            let targets = input::resolve_targets(&args.target, args.from_stdin)?;
-            success(commands::suggest::run(
-                command_ctx,
-                &commands::suggest::SuggestOptions {
-                    targets,
-                    limit: if args.all {
-                        None
-                    } else {
-                        Some(args.limit.unwrap_or(10))
-                    },
-                    exclude_orphans: args.exclude_orphans,
-                    scope_filter: commands::scope::filter_from_args(
-                        &args.scope,
-                        command_ctx.config(),
-                    ),
-                },
-            ))?
-        }
-        Command::Mentions(args) => success(commands::mentions::run(
-            command_ctx,
-            &commands::mentions::options_from_args(args)?,
-        ))?,
         Command::New(args) => success(commands::new::run(command_ctx, args))?,
         Command::Extract(args) => success(commands::extract::run(command_ctx, args))?,
         Command::Task(args) => commands::task::run(command_ctx, &args.command)?,
@@ -148,10 +125,6 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
             command_ctx,
             &args.command,
             local_project,
-        ))?,
-        Command::Path(args) => success(commands::path::run(
-            command_ctx,
-            &commands::path::options_from_args(args),
         ))?,
         #[cfg(feature = "web")]
         Command::Serve(args) => success(commands::serve::run(command_ctx, args))?,

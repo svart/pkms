@@ -2,31 +2,65 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "SuggestOutput",
   "type": "object",
-  "additionalProperties": true,
   "properties": {
-    "target": { "type": "string" },
-    "target_uuid": { "type": "string" },
-    "total": { "type": "integer" },
-    "showed": { "type": "integer" },
-    "suggestions": { "type": "array", "items": { "$ref": "#/definitions/Suggestion" } }
-  },
-  "required": ["target", "target_uuid", "suggestions"],
-  "definitions": {
-    "Suggestion": {
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "uuid": { "type": "string" },
-        "title": { "type": "string" },
-        "path": { "type": "string" },
-        "score": { "type": "number" },
-        "reasons": { "type": "array", "items": { "type": "string" } },
-        "filetags": { "type": "array", "items": { "type": "string" } },
-        "scores": { "type": "object", "additionalProperties": { "type": "number" } },
-        "target_uuid": { "type": "string" },
-        "heading_context": { "type": "string" }
-      },
-      "required": ["uuid", "title", "score"]
+    "target": {
+      "$ref": "workspace.json#/definitions/location"
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "showed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "suggestions": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "workspace.json#/definitions/location"
+          },
+          {
+            "properties": {
+              "target_ref": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "scores": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "heading_context": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "target_ref",
+              "score",
+              "reasons",
+              "scores"
+            ]
+          }
+        ]
+      }
     }
-  }
+  },
+  "required": [
+    "target",
+    "total",
+    "suggestions"
+  ]
 }

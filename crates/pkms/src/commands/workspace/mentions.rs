@@ -47,13 +47,14 @@ pub(super) fn run(
         .iter()
         .filter_map(|edge| Some((edge.source.path, edge.target.as_ref()?.path)))
         .collect();
-    let selected = if args.target == "-" {
+    let selection = if args.target == "-" {
         None
     } else {
-        let selection = catalog::resolve(workspace, &catalog, &args.target)?;
-        Some((selection.document, selection.line))
+        Some(catalog::resolve(workspace, &catalog, &args.target)?)
     };
-
+    let selected = selection
+        .as_ref()
+        .map(|selection| (selection.document, selection.line));
     let mut names = BTreeMap::new();
     if args.incoming {
         if let Some((doc, line)) = selected {
@@ -67,12 +68,10 @@ pub(super) fn run(
         }
     }
     let matcher = MentionMatcher::new(names.iter().flat_map(|(reference, &(doc, line))| {
-        let title = doc
-            .org
-            .headings
-            .iter()
+        let title = catalog::headings(doc, &catalog)
+            .into_iter()
             .find(|heading| heading.line_number == line && line > 1)
-            .map_or(doc.title.as_str(), |heading| heading.title.as_str());
+            .map_or(doc.title.as_str(), |heading| heading.title);
         let aliases: &[String] = if line == 1 { &doc.org.aliases } else { &[] };
         std::iter::once((title, MentionKind::Title))
             .chain(
@@ -93,21 +92,20 @@ pub(super) fn run(
         }
     } else if let Some((doc, line)) = selected {
         let offset = line.saturating_sub(1);
-        let text = if let Some(heading) = doc
-            .org
-            .headings
+        let headings = catalog::headings(doc, &catalog);
+        let text = if let Some((index, heading)) = headings
             .iter()
-            .find(|heading| heading.line_number == line && line > 1)
+            .enumerate()
+            .find(|(_, heading)| heading.line_number == line && line > 1)
         {
-            let end = pkms_org::org_edit::parsed_heading_subtree_end_index(
-                &doc.org.headings,
-                heading,
-                doc.text.lines().count(),
-            );
+            let end = headings[index + 1..]
+                .iter()
+                .find(|candidate| candidate.level <= heading.level);
+            let length = end.map_or(usize::MAX, |next| next.line_number - line);
             doc.text
                 .lines()
                 .skip(offset)
-                .take(end.saturating_sub(offset))
+                .take(length)
                 .collect::<Vec<_>>()
                 .join("\n")
         } else {
@@ -124,17 +122,35 @@ pub(super) fn run(
         output.print_json(&serde_json::json!({
             "workspace": workspace.name,
             "mode": if args.incoming {"incoming"} else {"outgoing"},
+            "target": selection.as_ref().map(|selection| selection.destination(selection.line)),
             "count": rows.len(),
             "mentions": rows,
         }))
     } else {
+        let label = selection
+            .as_ref()
+            .map_or("stdin", |selection| selection.document.title.as_str());
+        println!(
+            "Mentions {} {:?} ({}):",
+            if args.incoming { "of" } else { "in" },
+            label,
+            rows.len()
+        );
         for row in rows {
             let source = row
                 .source_location
                 .map_or_else(|| "stdin".to_owned(), |location| location.reference);
             println!(
-                "{source}:{}:{} → {} ({})",
-                row.match_line, row.col, row.target.reference, row.phrase
+                "  {source}:{}:{}  {:?} → {}{}",
+                row.match_line,
+                row.col,
+                row.phrase,
+                row.target.reference,
+                if row.already_linked {
+                    " [already linked]"
+                } else {
+                    ""
+                }
             );
         }
         Ok(())

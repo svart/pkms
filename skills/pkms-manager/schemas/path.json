@@ -8,7 +8,7 @@
     "to": { "type": "string" },
     "found": { "type": "boolean" },
     "hops": { "type": "integer" },
-    "path": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+    "path": { "type": "array", "items": { "$ref": "workspace.json#/definitions/location" } }
   },
   "required": ["from", "to", "found", "hops", "path"]
 }

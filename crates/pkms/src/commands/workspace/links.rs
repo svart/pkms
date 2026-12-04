@@ -2,7 +2,7 @@ use super::catalog::{Catalog, Destination, Document};
 use pkms_org::{graph::resolve_file_link_path_with_home, parser::Link};
 use serde::Serialize;
 use std::{
-    collections::{HashMap, VecDeque, hash_map::Entry},
+    collections::HashMap,
     path::{Path, PathBuf},
 };
 
@@ -346,35 +346,8 @@ pub(super) fn shortest_path<'a>(
     from: &'a Destination<'a>,
     to: &Path,
 ) -> Vec<&'a Destination<'a>> {
-    let mut adjacency: HashMap<&Path, Vec<&Destination<'_>>> = HashMap::new();
-    for edge in edges {
-        if let Some(target) = &edge.target {
-            adjacency.entry(edge.source.path).or_default().push(target);
-            adjacency.entry(target.path).or_default().push(&edge.source);
-        }
-    }
-
-    let mut queue = VecDeque::from([from]);
-    let mut parent = HashMap::from([(from.path, None)]);
-    while let Some(location) = queue.pop_front() {
-        if location.path == to {
-            let mut route = vec![location];
-            let mut path = location.path;
-            while let Some(previous) = parent[path] {
-                route.push(previous);
-                path = previous.path;
-            }
-            route.reverse();
-            return route;
-        }
-        if let Some(neighbors) = adjacency.get(location.path) {
-            for neighbor in neighbors {
-                if let Entry::Vacant(entry) = parent.entry(neighbor.path) {
-                    entry.insert(Some(location));
-                    queue.push_back(neighbor);
-                }
-            }
-        }
-    }
-    Vec::new()
+    let endpoints = edges
+        .iter()
+        .filter_map(|edge| Some((&edge.source, edge.target.as_ref()?)));
+    pkms_db::project::graph::shortest_path(endpoints, from, to, |location| location.path)
 }

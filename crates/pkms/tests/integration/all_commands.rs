@@ -178,7 +178,7 @@ fn test_all_commands_json() {
                 "--output-format".into(),
                 "json".into(),
                 "suggest".into(),
-                "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".into(),
+                "Note A".into(),
             ],
             true,
         ),

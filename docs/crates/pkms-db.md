@@ -28,12 +28,8 @@ uses this inventory to render navigation and serve declared assets.
 | `commands/check/` | Check data collection, model, rendering, and tests. |
 | `commands/validate.rs` | Focused validation for selected targets. |
 | `commands/resolve.rs` | Fast UUID/title/tag resolution. |
-| `commands/stats.rs` | Database statistics, hubs, tags, and TODO counts. |
+| `project/graph.rs` | Connectivity and shortest paths over resolved project links. |
 | `commands/tags.rs` | Direct note/heading tag usage counts and deterministic ordering. |
-| `commands/orphans.rs` | Orphan note discovery. |
-| `commands/path.rs` | Shortest path between notes. |
-| `commands/suggest.rs` | Related-note scoring. |
-| `commands/mentions.rs` | Outgoing, incoming, and stdin unlinked-mention reports. |
 | `commands/new.rs` | New note filename, UUID, and boilerplate generation. |
 | `commands/extract.rs`, `commands/extract_markdown.rs` | Org and Markdown section extraction. |
 | `commands/fix.rs`, `commands/fix_link.rs` | UUID, attachment, and file or section repair flows. |

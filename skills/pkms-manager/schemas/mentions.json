@@ -2,33 +2,84 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "MentionsOutput",
   "type": "object",
-  "additionalProperties": true,
   "properties": {
-    "target": { "type": ["string", "null"] },
-    "target_uuid": { "type": ["string", "null"] },
-    "mode": { "type": "string", "enum": ["outgoing", "incoming"] },
-    "count": { "type": "integer" },
-    "mentions": { "type": "array", "items": { "$ref": "#/definitions/Mention" } }
-  },
-  "required": ["target", "target_uuid", "mode", "count", "mentions"],
-  "definitions": {
-    "Mention": {
-      "description": "One NDJSON record with --output-format ndjson.",
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "source_uuid": { "type": ["string", "null"] },
-        "source_title": { "type": ["string", "null"] },
-        "path": { "type": ["string", "null"] },
-        "line": { "type": "integer", "minimum": 1 },
-        "col": { "type": "integer", "minimum": 1 },
-        "phrase": { "type": "string" },
-        "uuid": { "type": "string" },
-        "title": { "type": "string" },
-        "match": { "type": "string", "enum": ["title", "alias"] },
-        "already_linked": { "type": "boolean" }
-      },
-      "required": ["source_uuid", "source_title", "path", "line", "col", "phrase", "uuid", "title", "match", "already_linked"]
+    "target": {
+      "anyOf": [
+        {
+          "$ref": "workspace.json#/definitions/location"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "mode": {
+      "enum": [
+        "outgoing",
+        "incoming"
+      ]
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "mentions": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "workspace.json#/definitions/location"
+          },
+          {
+            "properties": {
+              "source_location": {
+                "anyOf": [
+                  {
+                    "$ref": "workspace.json#/definitions/location"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "match_line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "col": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "phrase": {
+                "type": "string"
+              },
+              "match": {
+                "enum": [
+                  "title",
+                  "alias"
+                ]
+              },
+              "already_linked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source_location",
+              "match_line",
+              "col",
+              "phrase",
+              "match",
+              "already_linked"
+            ]
+          }
+        ]
+      }
     }
-  }
+  },
+  "required": [
+    "target",
+    "mode",
+    "count",
+    "mentions"
+  ]
 }

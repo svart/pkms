@@ -1,7 +1,10 @@
 use pkms_org::{DailyNoteScope, ScopeFilter};
 
-use crate::{cli::ScopeArgs, config::ResolvedConfig};
+use crate::cli::ScopeArgs;
+#[cfg(feature = "rag")]
+use crate::config::ResolvedConfig;
 
+#[cfg(feature = "rag")]
 pub fn filter_from_args(args: &ScopeArgs, config: &ResolvedConfig) -> ScopeFilter {
     for_root(args, config.org_config().db_root)
 }
