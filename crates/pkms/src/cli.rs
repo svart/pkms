@@ -324,7 +324,7 @@ pub enum RagCommand {
     Status(RagStatusArgs),
     #[command(about = "Ingest retrieval NDJSON into the RAG index")]
     Ingest(RagIngestArgs),
-    #[command(about = "Rebuild the RAG index from org notes or NDJSON")]
+    #[command(about = "Rebuild the RAG index from project documents or NDJSON")]
     Index(RagIndexArgs),
     #[command(about = "Search the RAG index with SQLite FTS")]
     Search(RagSearchArgs),
@@ -355,7 +355,10 @@ pub struct RagIngestArgs {
 pub struct RagIndexArgs {
     #[arg(long, value_name = "PATH", help = "Path to RAG SQLite index")]
     pub rag_db: Option<PathBuf>,
-    #[arg(long, help = "Remove the current RAG SQLite index before rebuilding")]
+    #[arg(
+        long,
+        help = "Build a fresh SQLite index and replace the current one on success"
+    )]
     pub force_rebuild: bool,
     #[arg(
         long,
@@ -414,8 +417,8 @@ pub enum RagRetrieveMode {
 pub struct RagRetrieveArgs {
     #[arg(help = "Retrieval query")]
     pub query: String,
-    #[arg(long, default_value_t = 10, help = "Maximum results")]
-    pub limit: usize,
+    #[arg(long, help = "Maximum results (default: configured limit or 10)")]
+    pub limit: Option<usize>,
     #[arg(
         long,
         value_enum,
@@ -433,7 +436,7 @@ pub struct RagRetrieveArgs {
 #[cfg(feature = "rag")]
 #[derive(Debug, Args)]
 pub struct RagServeArgs {
-    #[arg(long, value_name = "PATH", help = "Org notes root to index")]
+    #[arg(long, value_name = "PATH", help = "Project root to index")]
     pub notes_root: Option<PathBuf>,
     #[arg(long, value_name = "PATH", help = "Retrieval NDJSON source to index")]
     pub index_source: Option<PathBuf>,

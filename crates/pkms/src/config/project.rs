@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use std::path::Path;
-#[cfg(feature = "web")]
+#[cfg(any(feature = "web", feature = "rag"))]
 use std::path::PathBuf;
 
 pub(super) const PROJECT_CONFIG: &str = ".pkms.toml";
@@ -24,10 +24,10 @@ pub(crate) fn resolve_root(explicit: Option<&Path>, cwd: Option<&Path>) -> Resul
 pub(crate) struct ProjectConfig {
     pub(crate) ignore_patterns: Option<Vec<String>>,
     pub(crate) links: Option<super::workspace::Links>,
-    #[cfg(all(feature = "web", feature = "rag"))]
+    #[cfg(feature = "rag")]
     #[serde(default)]
     pub(crate) rag: ProjectRagConfig,
-    #[cfg(not(all(feature = "web", feature = "rag")))]
+    #[cfg(not(feature = "rag"))]
     #[serde(rename = "rag")]
     _rag: Option<toml::Value>,
 }
@@ -45,7 +45,7 @@ impl ProjectConfig {
     }
 }
 
-#[cfg(all(feature = "web", feature = "rag"))]
+#[cfg(feature = "rag")]
 #[derive(serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectRagConfig {

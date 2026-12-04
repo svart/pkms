@@ -1,8 +1,12 @@
 #[cfg(feature = "web")]
 use std::sync::Arc;
-use std::{cell::RefCell, io::Write, path::PathBuf};
+use std::{
+    cell::RefCell,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 #[cfg(feature = "web")]
 use crate::editor;
@@ -12,7 +16,10 @@ use crate::{
         RagServeArgs, RagStatusArgs,
     },
     command_context::CommandContext,
-    config::ResolvedConfig,
+    config::{
+        ResolvedConfig,
+        project::{ProjectConfig, ProjectRagConfig},
+    },
     output::OutputContext,
 };
 
@@ -41,17 +48,23 @@ pub fn run(
 }
 
 fn run_status(command_ctx: &CommandContext<'_>, args: &RagStatusArgs) -> Result<()> {
-    let db_path = resolve_rag_db(args.rag_db.as_ref(), command_ctx.config());
-    let org_config = command_ctx.config().org_config();
-    let status = pkms_rag::RagIndex::open(db_path)?
-        .status_with_source(&org_config.db_root, &org_config.ignore_patterns)?;
+    let config = command_ctx.config();
+    let root = config.resolved_db_root();
+    let local = ProjectConfig::load(root)?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let ignore = local
+        .ignore_patterns
+        .unwrap_or_else(|| config.resolve_ignore_patterns());
+    let status = pkms_rag::RagIndex::open(db_path)?.status_with_source(root, &ignore)?;
     render_status(command_ctx.output(), &status)
 }
 
 fn run_ingest(command_ctx: &CommandContext<'_>, args: &RagIngestArgs) -> Result<()> {
-    let db_path = resolve_rag_db(args.rag_db.as_ref(), command_ctx.config());
+    let config = command_ctx.config();
+    let local = ProjectConfig::load(config.resolved_db_root())?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
     let records = pkms_rag::load_ndjson(&args.path)?;
-    let provider_config = resolve_embedding_provider_config(command_ctx.config())?;
+    let provider_config = project_embedding(config, &local.rag)?;
     let provider = pkms_rag::provider_from_config(&provider_config)?;
     let summary = pkms_rag::RagIndex::open(db_path)?.ingest(&records, provider.as_ref(), false)?;
     render_ingest_summary(command_ctx.output(), &summary)
@@ -65,45 +78,87 @@ fn run_index(
     if args.output_format.is_some() || command_ctx.output().is_structured() {
         bail!("--output-format is not supported by pkms rag index");
     }
-    if local_project {
-        #[cfg(not(feature = "web"))]
-        bail!("Project indexing requires the web feature. Use --db PATH for an Org database.");
-        #[cfg(feature = "web")]
-        {
-            anyhow::ensure!(
-                args.rag_db.is_none(),
-                "Set index_dir in the project's .pkms.toml or use --db PATH with --rag-db for an Org database"
-            );
-            return super::project::retrieval::run(
-                command_ctx,
-                &crate::cli::ProjectCommand::Index,
-                Some(args),
-            );
-        }
-    }
-    let provider_config = resolve_index_embedding_provider_config(command_ctx.config(), args)?;
-    let db_path = resolve_rag_db(args.rag_db.as_ref(), command_ctx.config());
-    if args.force_rebuild {
-        pkms_rag::RagIndex::remove_files(&db_path)?;
-    }
-    let (notes_root, index_source) = resolve_index_sources(None, None, command_ctx.config());
-    let ignore_patterns = command_ctx.config().resolve_ignore_patterns();
-    let indexer = pkms_rag::BackgroundIndexer::new(db_path, index_source, notes_root)
-        .with_ignore_patterns(ignore_patterns)
-        .with_embedding_max_body_chars(
-            args.embedding_max_body_chars
-                .unwrap_or(pkms_rag::DEFAULT_EMBEDDING_MAX_BODY_CHARS),
-        );
-    let progress_printer = RefCell::new(RagIndexProgressPrinter::default());
-    let progress =
-        indexer.run_sync_with_provider_config_and_progress(&provider_config, |progress| {
-            progress_printer.borrow_mut().render(progress);
-        })?;
+    let config = command_ctx.config();
+    let root = config.resolved_db_root();
+    let local = ProjectConfig::load(root)?;
+    let progress = if local_project || root.join(".pkms.toml").is_file() {
+        let path = if let Some(path) = &args.rag_db {
+            path.clone()
+        } else {
+            project_index_path(
+                root,
+                local
+                    .rag
+                    .index_dir
+                    .as_deref()
+                    .unwrap_or_else(|| Path::new(".data")),
+            )?
+        };
+        index_project(command_ctx, &local.rag, path, Some(args))?
+    } else {
+        let provider = resolve_index_embedding_provider_config(config, args)?;
+        build_index(
+            root,
+            resolve_rag_db(args.rag_db.as_ref(), config),
+            config.resolve_ignore_patterns(),
+            &provider,
+            Some(args),
+        )?
+    };
     render_index_progress(command_ctx.output(), &progress)
 }
 
+pub(super) fn index_project(
+    context: &CommandContext<'_>,
+    settings: &ProjectRagConfig,
+    path: PathBuf,
+    args: Option<&RagIndexArgs>,
+) -> Result<pkms_rag::IndexProgress> {
+    let config = context.config();
+    let root = config.resolved_db_root();
+    let mut provider = resolve_embedding_with_defaults(
+        config,
+        settings.embedding_provider.as_deref(),
+        settings.embedding_model.as_deref(),
+        settings
+            .fastembed_model_dir
+            .as_ref()
+            .map(|directory| root.join(directory)),
+    )?;
+    apply_embedding_batch_size(
+        &mut provider,
+        args.and_then(|args| args.embedding_batch_size),
+    );
+    let ignore = ProjectConfig::load(root)?
+        .ignore_patterns
+        .unwrap_or_else(|| config.resolve_ignore_patterns());
+    build_index(root, path, ignore, &provider, args)
+}
+
+fn build_index(
+    root: &Path,
+    path: PathBuf,
+    ignore_patterns: Vec<String>,
+    provider: &pkms_rag::EmbeddingProviderConfig,
+    args: Option<&RagIndexArgs>,
+) -> Result<pkms_rag::IndexProgress> {
+    let indexer = pkms_rag::BackgroundIndexer::new(path, None, Some(root.to_path_buf()))
+        .with_ignore_patterns(ignore_patterns)
+        .with_embedding_max_body_chars(
+            args.and_then(|args| args.embedding_max_body_chars)
+                .unwrap_or(pkms_rag::DEFAULT_EMBEDDING_MAX_BODY_CHARS),
+        )
+        .with_force_rebuild(args.is_some_and(|args| args.force_rebuild));
+    let progress_printer = RefCell::new(RagIndexProgressPrinter::default());
+    indexer.run_sync_with_provider_config_and_progress(provider, |progress| {
+        progress_printer.borrow_mut().render(progress);
+    })
+}
+
 fn run_search(command_ctx: &CommandContext<'_>, args: &RagSearchArgs) -> Result<()> {
-    let db_path = resolve_rag_db(args.rag_db.as_ref(), command_ctx.config());
+    let config = command_ctx.config();
+    let local = ProjectConfig::load(config.resolved_db_root())?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
     let index = pkms_rag::RagIndex::open(db_path)?;
     let scope_filter = super::scope::filter_from_args(&args.scope, command_ctx.config());
     let results = if scope_filter.is_active() {
@@ -119,14 +174,30 @@ fn run_search(command_ctx: &CommandContext<'_>, args: &RagSearchArgs) -> Result<
 }
 
 fn run_retrieve(command_ctx: &CommandContext<'_>, args: &RagRetrieveArgs) -> Result<()> {
-    let db_path = resolve_rag_db(args.rag_db.as_ref(), command_ctx.config());
-    let provider_config = resolve_embedding_provider_config(command_ctx.config())?;
+    let config = command_ctx.config();
+    let local = ProjectConfig::load(config.resolved_db_root())?;
+    let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let mode = retrieve_mode(
+        args.mode
+            .or(local.rag.mode)
+            .unwrap_or(RagRetrieveMode::Hybrid),
+    );
+    let provider_config = if mode == pkms_rag::RetrieveMode::Bm25 {
+        pkms_rag::EmbeddingProviderConfig::Hash
+    } else {
+        project_embedding(config, &local.rag)?
+    };
     let provider = pkms_rag::provider_from_config(&provider_config)?;
     let request = pkms_rag::RetrieveRequest {
         query: args.query.clone(),
-        limit: args.limit,
-        mode: retrieve_mode(args.mode.unwrap_or(RagRetrieveMode::Hybrid)),
-        max_token_budget: args.max_token_budget,
+        limit: args
+            .limit
+            .or(local.rag.limit.map(std::num::NonZeroUsize::get))
+            .unwrap_or(10),
+        mode,
+        max_token_budget: args
+            .max_token_budget
+            .or(local.rag.max_token_budget.map(std::num::NonZeroUsize::get)),
         weights: pkms_rag::RetrieveWeights::default(),
     };
     let index = pkms_rag::RagIndex::open(db_path)?;
@@ -140,16 +211,24 @@ fn run_retrieve(command_ctx: &CommandContext<'_>, args: &RagRetrieveArgs) -> Res
 }
 
 fn run_serve(command_ctx: &CommandContext<'_>, args: &RagServeArgs) -> Result<()> {
+    let config = command_ctx.config();
+    let local = ProjectConfig::load(config.resolved_db_root())?;
     let (notes_root, index_source) = resolve_index_sources(
         args.notes_root.as_ref(),
         args.index_source.as_ref(),
         command_ctx.config(),
     );
     let options = pkms_rag::RagServeOptions {
-        db_path: resolve_rag_db(args.rag_db.as_ref(), command_ctx.config()),
+        db_path: scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?,
+        ignore_patterns: notes_root
+            .as_ref()
+            .map(|root| ProjectConfig::load(root).map(|config| config.ignore_patterns))
+            .transpose()?
+            .flatten()
+            .unwrap_or_else(|| config.resolve_ignore_patterns()),
         notes_root,
         index_source,
-        embedding_provider_config: Some(resolve_embedding_provider_config(command_ctx.config())?),
+        embedding_provider_config: Some(project_embedding(config, &local.rag)?),
         host: args
             .host
             .clone()
@@ -295,7 +374,10 @@ pub(super) fn render_ingest_summary(
     Ok(())
 }
 
-fn render_index_progress(ctx: &OutputContext, progress: &pkms_rag::IndexProgress) -> Result<()> {
+pub(super) fn render_index_progress(
+    ctx: &OutputContext,
+    progress: &pkms_rag::IndexProgress,
+) -> Result<()> {
     if ctx.is_structured() {
         return ctx.print_structured(progress);
     }
@@ -579,6 +661,80 @@ fn text_snippet(text: &str, max_chars: usize) -> String {
         snippet.push_str("...");
     }
     snippet.replace('\n', " ")
+}
+
+fn scoped_index_path(
+    explicit: Option<&PathBuf>,
+    config: &ResolvedConfig,
+    local: &ProjectRagConfig,
+) -> Result<PathBuf> {
+    let root = config.resolved_db_root();
+    if explicit.is_none() && root.join(".pkms.toml").is_file() {
+        return project_index_path(
+            root,
+            local
+                .index_dir
+                .as_deref()
+                .unwrap_or_else(|| Path::new(".data")),
+        );
+    }
+    Ok(resolve_rag_db(explicit, config))
+}
+
+fn project_embedding(
+    config: &ResolvedConfig,
+    local: &ProjectRagConfig,
+) -> Result<pkms_rag::EmbeddingProviderConfig> {
+    resolve_embedding_with_defaults(
+        config,
+        local.embedding_provider.as_deref(),
+        local
+            .embedding_model
+            .as_deref()
+            .or_else(|| config.rag_embedding_model()),
+        local
+            .fastembed_model_dir
+            .as_ref()
+            .map(|path| config.resolved_db_root().join(path))
+            .or_else(|| config.resolve_rag_fastembed_model_dir()),
+    )
+}
+
+pub(super) fn project_index_path(root: &Path, relative_directory: &Path) -> Result<PathBuf> {
+    use std::path::Component;
+
+    ensure!(
+        !relative_directory.as_os_str().is_empty()
+            && relative_directory
+                .components()
+                .all(|part| matches!(part, Component::Normal(_) | Component::CurDir)),
+        "Project RAG index_dir must be a relative directory within the project"
+    );
+    let mut directory = root.to_path_buf();
+    for component in relative_directory.components() {
+        directory.push(component);
+        reject_symlink(&directory)?;
+    }
+    let index = directory.join("pkms-rag.sqlite3");
+    for suffix in ["", "-wal", "-shm", "-journal", ".lock"] {
+        reject_symlink(&directory.join(format!("pkms-rag.sqlite3{suffix}")))?;
+    }
+    Ok(index)
+}
+
+fn reject_symlink(path: &Path) -> Result<()> {
+    match path.symlink_metadata() {
+        Ok(metadata) => ensure!(
+            !metadata.is_symlink(),
+            "Project index path cannot be a symbolic link: {}",
+            path.display()
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| format!("Cannot inspect {}", path.display()));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

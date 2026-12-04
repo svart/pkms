@@ -81,10 +81,6 @@ impl RagIndex {
         Ok(index)
     }
 
-    pub fn remove_files(db_path: impl AsRef<Path>) -> Result<()> {
-        sqlite::remove_index_files(db_path)
-    }
-
     pub fn status(&self) -> Result<StatusResponse> {
         let connection = sqlite::connect(&self.db_path)?;
         sqlite::status(&connection, &self.db_path)
@@ -95,13 +91,13 @@ impl RagIndex {
         root: impl AsRef<Path>,
         ignore_patterns: &[String],
     ) -> Result<StatusResponse> {
-        let source = crate::org_export::inspect_org_source_with_ignore(root, ignore_patterns)?;
+        let source = crate::source::inspect_source_with_ignore(root, ignore_patterns)?;
         self.status_with_inventory(source)
     }
 
     pub(crate) fn status_with_inventory(
         &self,
-        source: crate::org_export::OrgSourceInventory,
+        source: crate::source::SourceInventory,
     ) -> Result<StatusResponse> {
         let connection = sqlite::connect(&self.db_path)?;
         let mut status = sqlite::status(&connection, &self.db_path)?;
@@ -140,25 +136,9 @@ impl RagIndex {
         embedding_provider: &dyn EmbeddingProvider,
         full_rebuild: bool,
     ) -> Result<IngestSummary> {
+        let _lock = sqlite::index_write_lock(&self.db_path)?;
         let mut connection = sqlite::connect(&self.db_path)?;
         sqlite::ingest_records(&mut connection, records, embedding_provider, full_rebuild)
-    }
-
-    pub(crate) fn ingest_with_embedding_max_body_chars(
-        &self,
-        records: &[RetrievalRecord],
-        embedding_provider: &dyn EmbeddingProvider,
-        embedding_max_body_chars: usize,
-    ) -> Result<IngestSummary> {
-        let mut connection = sqlite::connect(&self.db_path)?;
-        sqlite::ingest_records_with_progress(
-            &mut connection,
-            records,
-            embedding_provider,
-            true,
-            embedding_max_body_chars,
-            |_| {},
-        )
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchResult>> {

@@ -242,15 +242,15 @@ last successful full rebuild in UTC. JSON reports it as Unix seconds in
 
 `pkms rag index` rebuilds from the resolved database root. Inside a project
 marked by `.pkms.toml`, it uses the project's document index and settings
-when built with `web,rag`. Set `[rag].index_dir` for the project index path.
+with the `rag` feature. Set `[rag].index_dir` for the project index path.
 Use
 `pkms rag ingest retrieval-export.ndjson` to upsert retrieval NDJSON instead.
 
 `pkms rag serve` uses the resolved database root by default, and accepts
 `--notes-root` or `--index-source` for one foreground server run.
 
-`pkms rag index --force-rebuild` removes the selected SQLite index and sidecar
-files before rebuilding from scratch.
+`pkms rag index --force-rebuild` builds a fresh SQLite index alongside the current
+index and publishes it after a successful rebuild.
 
 `pkms rag index --embedding-batch-size N` controls FastEmbed batch size for one
 index run. `--embedding-max-body-chars N` controls how much chunk body text is

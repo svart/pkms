@@ -40,14 +40,12 @@ struct Hit<'a> {
     source: &'a str,
     line: u32,
     mode: RetrieveMode,
-    #[cfg(feature = "web")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pdf: Option<PdfLocation<'a>>,
     #[serde(flatten)]
     passage: RetrieveResult,
 }
 
-#[cfg(feature = "web")]
 #[derive(Serialize)]
 struct PdfLocation<'a> {
     path: &'a Path,
@@ -61,11 +59,15 @@ enum Request<'a> {
 }
 
 impl Request<'_> {
-    fn terms(&self) -> Option<(&str, usize, &ScopeArgs)> {
+    fn terms(&self, default_limit: usize) -> Option<(&str, usize, &ScopeArgs)> {
         match self {
             Self::Status => None,
             Self::Search(args) => Some((&args.query, args.limit, &args.scope)),
-            Self::Retrieve(args) => Some((&args.query, args.limit, &args.scope)),
+            Self::Retrieve(args) => Some((
+                &args.query,
+                args.limit.unwrap_or(default_limit),
+                &args.scope,
+            )),
         }
     }
 
@@ -77,9 +79,9 @@ impl Request<'_> {
         }
     }
 
-    fn budget(&self) -> Option<usize> {
+    fn budget(&self, default_budget: usize) -> Option<usize> {
         match self {
-            Self::Retrieve(args) => Some(args.max_token_budget.unwrap_or(4000)),
+            Self::Retrieve(args) => Some(args.max_token_budget.unwrap_or(default_budget)),
             _ => None,
         }
     }
@@ -104,14 +106,20 @@ pub(super) fn run(
         index_override.is_none(),
         "Use rag_db on each workspace source instead of --rag-db"
     );
+    let home = workspace
+        .sources
+        .iter()
+        .find(|source| source.name == workspace.home)
+        .context("Workspace has no home source")?;
+    let settings = crate::config::project::ProjectConfig::load(&home.root)?.rag;
+    let default_limit = settings.limit.map_or(10, std::num::NonZeroUsize::get);
+    let default_budget = settings
+        .max_token_budget
+        .map_or(4000, std::num::NonZeroUsize::get);
     let catalog = catalog::load(workspace)?;
     let mut statuses = Vec::new();
     let mut candidates = Vec::new();
     for (source_order, source) in workspace.sources.iter().enumerate() {
-        let docs = catalog
-            .documents
-            .iter()
-            .filter(|doc| doc.source.name == source.name);
         let source_config = if source.kind == SourceKind::Project {
             Config::default()
         } else {
@@ -123,10 +131,9 @@ pub(super) fn run(
             source,
             &plan,
             &source_config,
-            docs,
-            #[cfg(feature = "web")]
             &catalog,
             &request,
+            default_limit,
         )
         .with_context(|| format!("Cannot read index for source '{}'", source.name))?;
         statuses.push(status);
@@ -137,7 +144,7 @@ pub(super) fn run(
         );
     }
 
-    let Some((query, limit, _)) = request.terms() else {
+    let Some((query, limit, _)) = request.terms(default_limit) else {
         return print_status(output, &statuses);
     };
     candidates.sort_by_key(|(rank, order, _)| (*rank, *order));
@@ -151,7 +158,9 @@ pub(super) fn run(
             let tokens =
                 pkms_tokens::count_tokens(&item.text, pkms_tokens::Encoding::Cl100kBase).max(1);
             let next = used.saturating_add(tokens);
-            if request.budget().is_some_and(|budget| next > budget)
+            if request
+                .budget(default_budget)
+                .is_some_and(|budget| next > budget)
                 || !seen.insert((item.path.clone(), item.start_line, item.end_line))
             {
                 return false;
@@ -183,18 +192,16 @@ pub(super) fn run(
 struct IndexPlan {
     path: PathBuf,
     default_mode: RagRetrieveMode,
-    #[cfg(feature = "web")]
     project: Option<crate::config::project::ProjectRagConfig>,
 }
 
 impl IndexPlan {
     fn new(source: &WorkspaceSource, user: &Config, config: &ResolvedConfig) -> Result<Self> {
-        #[cfg(feature = "web")]
-        if source.kind == SourceKind::Project {
+        if source.kind == SourceKind::Project || source.root.join(".pkms.toml").is_file() {
             let project = crate::config::project::ProjectConfig::load(&source.root)?.rag;
             let path = source.rag_db.clone().map_or_else(
                 || {
-                    crate::commands::project::retrieval::index_path(
+                    rag::project_index_path(
                         &source.root,
                         project
                             .index_dir
@@ -234,7 +241,6 @@ impl IndexPlan {
         Ok(Self {
             path,
             default_mode: RagRetrieveMode::Hybrid,
-            #[cfg(feature = "web")]
             project: None,
         })
     }
@@ -247,7 +253,6 @@ impl IndexPlan {
         if mode == RetrieveMode::Bm25 {
             return Ok(EmbeddingProviderConfig::Hash);
         }
-        #[cfg(feature = "web")]
         if let Some(project) = &self.project {
             return rag::resolve_embedding_with_defaults(
                 config,
@@ -267,26 +272,22 @@ fn read_source<'a>(
     source: &'a WorkspaceSource,
     plan: &IndexPlan,
     config: &ResolvedConfig,
-    documents: impl Iterator<Item = &'a Document<'a>>,
-    #[cfg(feature = "web")] catalog: &'a catalog::Catalog<'a>,
+    catalog: &'a catalog::Catalog<'a>,
     request: &Request<'_>,
+    default_limit: usize,
 ) -> Result<(IndexStatus<'a>, Vec<Hit<'a>>)> {
-    let documents: Vec<_> = documents.collect();
+    let documents: Vec<_> = catalog
+        .documents
+        .iter()
+        .filter(|doc| doc.source.name == source.name)
+        .collect();
     let current: HashMap<_, _> = documents
         .iter()
         .copied()
         .filter_map(|doc| {
             let relative = doc.path.strip_prefix(&source.root).ok()?.to_str()?;
-            let (id, hash) = match source.kind {
-                SourceKind::Org => (
-                    doc.org.uuids.first()?.to_string(),
-                    pkms_rag::org_note_hash(&doc.text),
-                ),
-                SourceKind::Project => (
-                    pkms_rag::project_note_id(relative),
-                    pkms_rag::project_note_hash(&doc.title, &doc.text),
-                ),
-            };
+            let id = pkms_rag::source_note_id(relative, Some(&doc.org));
+            let hash = pkms_rag::project_note_hash(doc.title.trim(), &doc.text);
             Some((relative, (doc, id, hash)))
         })
         .collect();
@@ -302,7 +303,7 @@ fn read_source<'a>(
         outside_scope_notes: 0,
     };
     if !status.index_exists {
-        let hits = lexical_fallback(source, request, status.mode, &documents);
+        let hits = lexical_fallback(source, request, status.mode, &documents, default_limit);
         return Ok((status, hits));
     }
     let snapshot = RagReadSnapshot::open(plan.path.clone())?;
@@ -331,7 +332,7 @@ fn read_source<'a>(
     status.indexed_notes = ready.len();
     status.missing_notes = current.len() - accounted.len();
 
-    let Some((query, limit, scope_args)) = request.terms() else {
+    let Some((query, limit, scope_args)) = request.terms(default_limit) else {
         return Ok((status, Vec::new()));
     };
     if ready.is_empty() || limit == 0 {
@@ -377,7 +378,6 @@ fn read_source<'a>(
                 source: &source.name,
                 line: passage.result.start_line,
                 mode: status.mode,
-                #[cfg(feature = "web")]
                 pdf: pdf_location(catalog, doc, &passage.result),
                 passage,
             }
@@ -391,8 +391,9 @@ fn lexical_fallback<'a>(
     request: &Request<'_>,
     mode: RetrieveMode,
     documents: &[&'a Document<'a>],
+    default_limit: usize,
 ) -> Vec<Hit<'a>> {
-    let Some((query, limit, scope_args)) = request.terms() else {
+    let Some((query, limit, scope_args)) = request.terms(default_limit) else {
         return Vec::new();
     };
     if mode == RetrieveMode::Dense || query.trim().is_empty() {
@@ -428,7 +429,6 @@ fn lexical_fallback<'a>(
                 source: &source.name,
                 line,
                 mode,
-                #[cfg(feature = "web")]
                 pdf: None,
                 passage: RetrieveResult {
                     reason: "lexical-fallback".to_owned(),
@@ -453,7 +453,6 @@ fn lexical_fallback<'a>(
         .collect()
 }
 
-#[cfg(feature = "web")]
 fn pdf_location<'a>(
     catalog: &'a catalog::Catalog<'a>,
     doc: &Document<'_>,

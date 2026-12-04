@@ -36,6 +36,11 @@ impl AppState {
         }
     }
 
+    pub fn with_ignore_patterns(mut self, patterns: Vec<String>) -> Self {
+        self.indexer = self.indexer.with_ignore_patterns(patterns);
+        self
+    }
+
     pub fn with_synchronous_indexing(mut self, synchronous_indexing: bool) -> Self {
         self.synchronous_indexing = synchronous_indexing;
         self

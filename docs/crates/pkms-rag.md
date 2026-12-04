@@ -41,7 +41,7 @@ with `--features rag`.
 | `schema.rs` | SQLite schema versioning and table definitions. |
 | `storage/mod.rs` | `RagIndex` service facade owning the index path. |
 | `storage/sqlite.rs` | Private SQLite connection, schema, ingest, status, cleanup, FTS, and dense-search implementation. |
-| `org_export.rs` | Export org notes into retrieval records through `pkms-org`. |
+| `source.rs` | Export the mixed project inventory and retain native Org metadata. |
 | `ndjson.rs` | Retrieval NDJSON parsing and loading. |
 | `chunking.rs` | Chunk construction, content hashes, and token/source metadata. |
 | `embeddings.rs` | Embedding provider trait, FastEmbed, hash provider, and typed provider config. |
@@ -59,8 +59,7 @@ with `--features rag`.
 - `pkms rag index` rebuilds from the resolved `db_root`; `/index/start` rebuilds
   from the RAG server's startup source. Both remove stale indexed rows for
   records no longer present.
-- `pkms rag index --force-rebuild` removes the selected SQLite index and
-  sidecar files before rebuilding from scratch.
+- `pkms rag index --force-rebuild` stages a new SQLite index and publishes it after a successful rebuild.
 - Search and retrieval responses must cite source note `uuid`, note title, path,
   heading path, source line range, scores, and chunk text.
 - The foreground RAG server may start a background rebuild, but it is not a
@@ -77,13 +76,12 @@ with `--features rag`.
 
 - `--rag-db`, `PKMS_RAG_DB`, or `[rag].rag_db`: SQLite index path. Default:
   `.data/pkms-rag.sqlite3`.
-- `pkms rag index` exports org notes from the resolved `db_root`.
+- `pkms rag index` exports Org and Markdown documents from the resolved root.
 - `pkms rag ingest <path>` ingests retrieval NDJSON into the selected index.
 - `pkms rag serve --notes-root` and `--index-source`: one-run source overrides
   for the foreground RAG server. When no source override is set, the server uses
   the resolved `db_root`.
-- `--force-rebuild`: `pkms rag index` removes the selected SQLite index and
-  SQLite sidecar files before rebuilding.
+- `--force-rebuild`: `pkms rag index` stages a new SQLite index and publishes it after a successful rebuild.
 - `--host`/`--port`: HTTP bind settings for `pkms rag serve`.
 - `PKMS_RAG_EMBEDDING_PROVIDER`: `fastembed` or `hash`.
 - `PKMS_RAG_EMBEDDING_MODEL` or `[rag].embedding_model`: FastEmbed model name.

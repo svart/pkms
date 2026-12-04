@@ -1,32 +1,34 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::{Component, Path},
+    path::Path,
     time::UNIX_EPOCH,
 };
 
 use anyhow::{Context, Result};
-use pkms_org::Corpus;
+use pkms_db::project::{Format, Project};
+use pkms_org::ParsedNote;
 
 use crate::{
-    chunking::{ChunkNoteInput, chunk_note, clean_list, content_hash},
+    chunking::{ChunkNoteInput, chunk_note, clean_list},
     models::{NoteRecord, RetrievalRecord, SUPPORTED_SCHEMA_VERSION},
+    project::{chunks, project_note_hash, project_note_id},
 };
 
 #[cfg(test)]
 pub fn export_org_notes(root: impl AsRef<Path>) -> Result<Vec<RetrievalRecord>> {
-    export_org_notes_with_ignore(root, &[])
+    export_source_with_ignore(root, &[])
 }
 
-pub fn export_org_notes_with_ignore(
+pub fn export_source_with_ignore(
     root: impl AsRef<Path>,
     ignore_patterns: &[String],
 ) -> Result<Vec<RetrievalRecord>> {
-    Ok(export_org_notes_with_inventory(root, ignore_patterns)?.records)
+    Ok(export_source_with_inventory(root, ignore_patterns)?.records)
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct OrgSourceInventory {
+pub(crate) struct SourceInventory {
     pub root: String,
     pub discovered_files: u64,
     pub note_ids: HashSet<String>,
@@ -36,98 +38,88 @@ pub(crate) struct OrgSourceInventory {
     pub excluded_files: u64,
 }
 
-pub(crate) fn inspect_org_source_with_ignore(
+pub(crate) fn inspect_source_with_ignore(
     root: impl AsRef<Path>,
     ignore_patterns: &[String],
-) -> Result<OrgSourceInventory> {
-    Ok(export_org_notes_with_inventory(root, ignore_patterns)?.inventory)
+) -> Result<SourceInventory> {
+    Ok(export_source_with_inventory(root, ignore_patterns)?.inventory)
 }
 
-struct OrgExport {
+struct SourceExport {
     records: Vec<RetrievalRecord>,
-    inventory: OrgSourceInventory,
+    inventory: SourceInventory,
 }
 
-fn export_org_notes_with_inventory(
+fn export_source_with_inventory(
     root: impl AsRef<Path>,
     ignore_patterns: &[String],
-) -> Result<OrgExport> {
-    let root = root.as_ref().canonicalize().with_context(|| {
-        format!(
-            "failed to resolve org notes root {}",
-            root.as_ref().display()
-        )
-    })?;
-    let corpus = Corpus::scan(&root, ignore_patterns)
-        .with_context(|| format!("failed to scan org notes root {}", root.display()))?;
-    let mut results = corpus.results().iter().collect::<Vec<_>>();
-    results.sort_by_key(|result| &result.path);
-
-    let discovered_files = results.len() as u64;
+) -> Result<SourceExport> {
+    let project = Project::scan_with_rules(root.as_ref(), &[], ignore_patterns)?;
+    let root = project.root();
     let mut records = Vec::new();
     let mut note_ids = HashSet::new();
     let mut note_hashes = HashMap::new();
     let mut empty_notes = 0;
     let mut excluded_files = 0;
-    for result in results {
-        let raw_content = result.raw_content.as_deref().with_context(|| {
-            format!(
-                "failed to read org file {}",
-                display_path(result.path.as_path())
-            )
-        })?;
-        let Some(note_id) = result.parsed.uuids.first() else {
+    let mut discovered_files = 0;
+    for doc in project.corpus() {
+        let path = root.join(doc.path);
+        let org = project
+            .document(doc.path)
+            .filter(|entry| entry.format == Format::Org)
+            .map(|_| pkms_org::parser::parse_note(doc.text));
+        let note_id = source_note_id(doc.path, org.as_ref());
+        discovered_files += 1;
+        if !note_ids.insert(note_id.clone()) {
             excluded_files += 1;
             continue;
-        };
-        let unique_note_id = note_ids.insert(note_id.as_str().to_string());
-        if !unique_note_id {
-            excluded_files += 1;
         }
-
-        let path = relative_org_path(&root, &result.path);
-        let title = note_title(&result.path, result.parsed.title.as_deref());
-        let aliases = clean_list(result.parsed.aliases.clone());
-        let tags = clean_list(result.parsed.filetags.clone());
-        let updated_at = modified_unix_seconds(&result.path)?;
-        let note_hash = content_hash(raw_content);
-        if unique_note_id {
-            note_hashes.insert(note_id.as_str().to_string(), note_hash.clone());
-        }
-
-        records.push(RetrievalRecord::Note(NoteRecord {
+        let title = doc.title.trim();
+        let aliases = org
+            .as_ref()
+            .map_or_else(Vec::new, |note| clean_list(note.aliases.clone()));
+        let tags = org
+            .as_ref()
+            .map_or_else(Vec::new, |note| clean_list(note.filetags.clone()));
+        let updated_at = modified_unix_seconds(&path)?;
+        let note_hash = project_note_hash(title, doc.text);
+        note_hashes.insert(note_id.clone(), note_hash.clone());
+        let note = NoteRecord {
             schema_version: SUPPORTED_SCHEMA_VERSION,
-            note_id: note_id.as_str().to_string(),
-            path: path.clone(),
-            title: title.clone(),
-            aliases: aliases.clone(),
-            tags: tags.clone(),
+            note_id,
+            path: doc.path.to_owned(),
+            title: title.to_owned(),
+            aliases,
+            tags,
             updated_at,
             content_hash: note_hash,
-        }));
+        };
 
-        let chunks = chunk_note(ChunkNoteInput {
-            note_id: note_id.as_str(),
-            path: &path,
-            title: &title,
-            aliases: &aliases,
-            tags: &tags,
-            updated_at,
-            parsed: &result.parsed,
-            raw_content,
-        })?;
-        if unique_note_id && chunks.is_empty() {
+        let chunks = if let Some(parsed) = &org {
+            chunk_note(ChunkNoteInput {
+                note_id: &note.note_id,
+                path: &note.path,
+                title,
+                aliases: &note.aliases,
+                tags: &note.tags,
+                updated_at,
+                parsed,
+                raw_content: doc.text,
+            })?
+        } else {
+            chunks(&doc, &note)?
+        };
+        if chunks.is_empty() {
             empty_notes += 1;
         }
-        for chunk in chunks {
-            records.push(RetrievalRecord::Chunk(chunk));
-        }
+        records.push(RetrievalRecord::Note(note));
+        records.extend(chunks.into_iter().map(RetrievalRecord::Chunk));
     }
 
-    Ok(OrgExport {
+    Ok(SourceExport {
         records,
-        inventory: OrgSourceInventory {
-            root: display_path(&root),
+        inventory: SourceInventory {
+            root: display_path(root),
             discovered_files,
             note_ids,
             note_hashes,
@@ -146,33 +138,9 @@ fn modified_unix_seconds(path: &Path) -> Result<i64> {
     i64::try_from(duration.as_secs()).context("file modified time exceeds i64 seconds")
 }
 
-fn note_title(path: &Path, parsed_title: Option<&str>) -> String {
-    parsed_title
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| {
-            path.file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "Untitled".to_string())
-        })
-}
-
-fn relative_org_path(root: &Path, path: &Path) -> String {
-    let relative = path.strip_prefix(root).unwrap_or(path);
-    path_to_forward_slashes(relative)
-}
-
-fn path_to_forward_slashes(path: &Path) -> String {
-    path.components()
-        .filter_map(|component| match component {
-            Component::Normal(value) => Some(value.to_string_lossy()),
-            Component::CurDir => None,
-            Component::ParentDir => Some("..".into()),
-            Component::RootDir | Component::Prefix(_) => None,
-        })
-        .collect::<Vec<_>>()
-        .join("/")
+pub fn source_note_id(path: &str, org: Option<&ParsedNote>) -> String {
+    org.and_then(|note| note.uuids.first())
+        .map_or_else(|| project_note_id(path), ToString::to_string)
 }
 
 fn display_path(path: &Path) -> String {
@@ -230,7 +198,7 @@ Use [[id:cccccccc-cccc-4ccc-cccc-cccccccccccc][linked context]] for semantic PKM
     }
 
     #[test]
-    fn org_export_skips_files_without_note_level_id() {
+    fn org_export_uses_path_identity_without_note_level_id() {
         let tempdir = tempfile::tempdir().expect("tempdir");
         fs::write(
             tempdir.path().join("missing-id.org"),
@@ -244,7 +212,11 @@ Text.
 
         let records = export_org_notes(tempdir.path()).expect("notes export");
 
-        assert!(records.is_empty());
+        let RetrievalRecord::Note(note) = &records[0] else {
+            panic!("first record is note");
+        };
+        assert_eq!(note.note_id, project_note_id("missing-id.org"));
+        assert_eq!(records.len(), 2);
     }
 
     #[test]
@@ -298,7 +270,7 @@ Text.
         )
         .expect("note writes");
 
-        let records = export_org_notes_with_ignore(tempdir.path(), &["skip.org".to_string()])
+        let records = export_source_with_ignore(tempdir.path(), &["skip.org".to_string()])
             .expect("notes export");
 
         let note_ids = records

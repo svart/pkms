@@ -269,10 +269,10 @@ fn test_rag_status_reports_source_index_completeness() {
     let expected = format!("Last indexed at: {}", indexed_at.format("%F %T UTC"));
     assert!(stdout.lines().any(|line| line == expected), "{stdout}");
     assert_eq!(indexed["source"]["discovered_files"], 3);
-    assert_eq!(indexed["source"]["indexable_notes"], 2);
-    assert_eq!(indexed["source"]["indexed_notes"], 2);
+    assert_eq!(indexed["source"]["indexable_notes"], 3);
+    assert_eq!(indexed["source"]["indexed_notes"], 3);
     assert_eq!(indexed["source"]["empty_notes"], 1);
-    assert_eq!(indexed["source"]["excluded_files"], 1);
+    assert_eq!(indexed["source"]["excluded_files"], 0);
     assert_eq!(indexed["source"]["missing_notes"], 0);
     assert_eq!(indexed["source"]["orphaned_index_notes"], 0);
 
@@ -293,8 +293,8 @@ fn test_rag_status_reports_source_index_completeness() {
     ]);
     assert!(status.success());
     assert_eq!(drifted["source"]["discovered_files"], 3);
-    assert_eq!(drifted["source"]["indexable_notes"], 2);
-    assert_eq!(drifted["source"]["indexed_notes"], 1);
+    assert_eq!(drifted["source"]["indexable_notes"], 3);
+    assert_eq!(drifted["source"]["indexed_notes"], 2);
     assert_eq!(drifted["source"]["missing_notes"], 1);
     assert_eq!(drifted["source"]["orphaned_index_notes"], 1);
 }
@@ -1110,4 +1110,108 @@ fn http_get(host_port: &str, path: &str) -> String {
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     response
+}
+
+#[test]
+fn rag_index_rebuilds_the_enclosing_project_index() {
+    use serde_json::Value;
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for name in ["config", "personal", "project/docs/.git"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    let personal_index = root.join("personal/personal.sqlite3");
+    fs::write(&personal_index, b"personal index sentinel").unwrap();
+    fs::write(
+        root.join("config/pkms.toml"),
+        format!(
+            "db_root = '{}'\n[rag]\nrag_db = 'personal.sqlite3'\nembedding_model = 'invalid-personal-model'\n",
+            root.join("personal").display()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        root.join("project/.pkms.toml"),
+        "[rag]\nindex_dir = 'local/cache'\nembedding_provider = 'hash'\nmode = 'bm25'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("project/docs/note.org"),
+        ":PROPERTIES:\n:ID: 8bc91baa-f34a-41f2-b20f-7e16182847cd\n:END:\n#+title: Org note\n#+filetags: :native:\n\nNative redwood evidence.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("project/docs/guide.md"),
+        "# Guide\n\nProject redwood procedure.\n",
+    )
+    .unwrap();
+    let project_index = root.join("project/local/cache/pkms-rag.sqlite3");
+    fs::create_dir_all(project_index.parent().unwrap()).unwrap();
+    fs::write(&project_index, b"stale project index").unwrap();
+
+    let invoke = |args: &[&str]| {
+        let mut command = Command::new(pkms_binary());
+        super::configure_test_command(&mut command, &root.join("config"));
+        let output = command
+            .current_dir(root.join("project/docs"))
+            .env_remove("PKMS_RAG_DB")
+            .env_remove("PKMS_RAG_EMBEDDING_PROVIDER")
+            .env_remove("PKMS_RAG_EMBEDDING_MODEL")
+            .env_remove("PKMS_RAG_FASTEMBED_MODEL_DIR")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+
+    let output = invoke(&[
+        "rag",
+        "index",
+        "--force-rebuild",
+        "--embedding-max-body-chars",
+        "128",
+    ]);
+    let logs = String::from_utf8_lossy(&output.stderr);
+    assert!(logs.contains("Exporting project documents"), "{logs}");
+    assert!(logs.contains("Processing "), "{logs}");
+    assert_eq!(
+        fs::read(&personal_index).unwrap(),
+        b"personal index sentinel"
+    );
+    assert!(
+        fs::read(&project_index)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0")
+    );
+
+    let output = invoke(&["rag", "retrieve", "redwood", "--output-format", "json"]);
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        result["sources"][0]["db_path"],
+        project_index.to_str().unwrap()
+    );
+    assert_eq!(result["sources"][0]["indexed_notes"], 2);
+    let rows = result["results"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["ref"] == "project:docs/guide.md"));
+    assert!(
+        rows.iter()
+            .any(|row| row["ref"] == "project:docs/note.org" && row["tags"][0] == "native")
+    );
+
+    fs::remove_file(root.join("project/docs/guide.md")).unwrap();
+    invoke(&["rag", "index"]);
+    let output = invoke(&["rag", "retrieve", "redwood", "--output-format", "json"]);
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["sources"][0]["indexed_notes"], 1);
+    assert_eq!(result["sources"][0]["outside_scope_notes"], 0);
+    assert_eq!(result["results"].as_array().unwrap().len(), 1);
+    assert_eq!(result["results"][0]["ref"], "project:docs/note.org");
 }

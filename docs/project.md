@@ -21,7 +21,7 @@ max_token_budget = 4000
 
 All fields are optional. `index_dir` is relative to the project root and
 defaults to `.data`.
-The file name within that directory is always `pkms-project-rag.sqlite3`.
+The file name within that directory is always `pkms-rag.sqlite3`.
 For FastEmbed, set `embedding_provider = "fastembed"` and optionally set
 `embedding_model` and `fastembed_model_dir`. Relative model directories
 are resolved from the root. CLI retrieval flags override `mode`, `limit`,
@@ -78,7 +78,7 @@ Status reports drift as `source.missing_notes`, `source.changed_notes` and
 `source.orphaned_index_notes`. When any is nonzero, run index, then check
 status again and repeat the retrieval. Index refreshes changed
 passages and removes rows for files that are no longer in the corpus. The
-default database is `.data/pkms-project-rag.sqlite3` under the project root.
+default database is `.data/pkms-rag.sqlite3` under the project root.
 The project commands do not use the personal Org database or its RAG path.
 With a local `.pkms.toml`, `pkms rag index --force-rebuild` also works from
 the project root or a subdirectory and recreates the same project index.

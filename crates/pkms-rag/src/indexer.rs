@@ -14,8 +14,11 @@ use crate::{
     },
     models::{IndexPhase, IndexProgress, IndexStep, IngestSummary, RetrievalRecord},
     ndjson::load_ndjson,
-    org_export::export_org_notes_with_ignore,
-    storage::sqlite::{IngestProgress, connect, ingest_records_with_progress},
+    source::export_source_with_ignore,
+    storage::sqlite::{
+        IngestProgress, connect, index_write_lock, ingest_records_with_progress,
+        sqlite_sidecar_path,
+    },
 };
 
 type ProgressCallback<'a> = dyn Fn(&IndexProgress) + 'a;
@@ -27,6 +30,7 @@ pub struct BackgroundIndexer {
     notes_root: Option<PathBuf>,
     embedding_max_body_chars: usize,
     ignore_patterns: Vec<String>,
+    force_rebuild: bool,
     progress: Arc<Mutex<IndexProgress>>,
     running: Arc<Mutex<bool>>,
 }
@@ -48,6 +52,7 @@ impl BackgroundIndexer {
             notes_root,
             embedding_max_body_chars: DEFAULT_EMBEDDING_MAX_BODY_CHARS,
             ignore_patterns: Vec::new(),
+            force_rebuild: false,
             progress: Arc::new(Mutex::new(progress)),
             running: Arc::new(Mutex::new(false)),
         }
@@ -60,6 +65,11 @@ impl BackgroundIndexer {
 
     pub fn with_ignore_patterns(mut self, ignore_patterns: Vec<String>) -> Self {
         self.ignore_patterns = ignore_patterns;
+        self
+    }
+
+    pub fn with_force_rebuild(mut self, force_rebuild: bool) -> Self {
+        self.force_rebuild = force_rebuild;
         self
     }
 
@@ -248,11 +258,14 @@ impl BackgroundIndexer {
         if let Some(notes_root) = &self.notes_root {
             self.set_loading(
                 IndexStep::ExportNotesRoot,
-                format!("Exporting org notes from {}", display_path(notes_root)),
+                format!(
+                    "Exporting project documents from {}",
+                    display_path(notes_root)
+                ),
                 started_at,
             );
             self.emit_progress(on_progress);
-            return export_org_notes_with_ignore(notes_root, &self.ignore_patterns);
+            return export_source_with_ignore(notes_root, &self.ignore_patterns);
         }
 
         let Some(source_path) = &self.source_path else {
@@ -283,7 +296,26 @@ impl BackgroundIndexer {
             None,
         );
         self.emit_progress(on_progress);
-        let mut conn = connect(&self.db_path)?;
+        let _lock = index_write_lock(&self.db_path)?;
+        let staged = if self.force_rebuild {
+            let directory = self
+                .db_path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            Some(
+                tempfile::Builder::new()
+                    .prefix(".pkms-rag-rebuild-")
+                    .tempfile_in(directory)?,
+            )
+        } else {
+            None
+        };
+        let mut conn = connect(
+            staged
+                .as_ref()
+                .map_or(self.db_path.as_path(), |file| file.path()),
+        )?;
         let summary = ingest_records_with_progress(
             &mut conn,
             records,
@@ -295,6 +327,21 @@ impl BackgroundIndexer {
                 self.emit_progress(on_progress);
             },
         )?;
+        drop(conn);
+        if let Some(staged) = staged {
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let sidecar = sqlite_sidecar_path(&self.db_path, suffix);
+                anyhow::ensure!(
+                    !sidecar.try_exists()?,
+                    "Cannot replace an index with an active SQLite sidecar: {}",
+                    sidecar.display()
+                );
+            }
+            staged.as_file().sync_all()?;
+            staged
+                .persist(&self.db_path)
+                .context("Failed to publish the rebuilt RAG index")?;
+        }
         self.set_summary(&summary, records.len() as u64);
         self.set_complete(records.len() as u64);
         self.emit_progress(on_progress);
@@ -462,6 +509,33 @@ mod tests {
         },
         time::Duration,
     };
+
+    #[test]
+    fn staged_rebuild_preserves_an_open_reader_and_keeps_index_on_failure() {
+        let tempdir = tempfile::tempdir().unwrap();
+        let root = tempdir.path();
+        let path = root.join("rag.sqlite3");
+        let indexer = BackgroundIndexer::new(path.clone(), None, Some(root.to_path_buf()))
+            .with_force_rebuild(true);
+        let provider = HashEmbeddingProvider::default();
+
+        fs::write(root.join("guide.md"), "# Guide\n\nOld landmark.\n").unwrap();
+        indexer.run_sync_with_provider(&provider).unwrap();
+        let reader = crate::RagReadSnapshot::open(path.clone()).unwrap();
+        let old = reader.notes().unwrap().remove(0).content_hash;
+
+        fs::write(root.join("guide.md"), "# Guide\n\nNew landmark.\n").unwrap();
+        indexer.run_sync_with_provider(&provider).unwrap();
+        let published = crate::RagReadSnapshot::open(path.clone()).unwrap();
+        let new = published.notes().unwrap().remove(0).content_hash;
+        assert_ne!(old, new);
+        assert_eq!(reader.notes().unwrap()[0].content_hash, old);
+
+        fs::write(root.join(".pkms-graph.json"), "invalid overlay").unwrap();
+        assert!(indexer.run_sync_with_provider(&provider).is_err());
+        let surviving = crate::RagReadSnapshot::open(path).unwrap();
+        assert_eq!(surviving.notes().unwrap()[0].content_hash, new);
+    }
 
     #[test]
     fn indexer_reports_idle_when_no_source_is_configured() {

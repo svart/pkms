@@ -65,6 +65,7 @@ pub fn chunk_note(input: ChunkNoteInput<'_>) -> Result<Vec<ChunkRecord>> {
     let mut heading_stack: Vec<usize> = Vec::new();
     let mut section = Section::body();
     let mut line_filter = LineFilterState::default();
+    let mut page: Option<&str> = None;
 
     for (line_index, line) in input.raw_content.lines().enumerate() {
         let line_number = line_index + 1;
@@ -81,11 +82,21 @@ pub fn chunk_note(input: ChunkNoteInput<'_>) -> Result<Vec<ChunkRecord>> {
             }
             heading_stack.push(heading_index);
             section = Section::heading(&heading_stack, input.parsed)?;
+            section.heading_path.extend(page.map(str::to_owned));
             line_filter.in_property_drawer = false;
             heading_cursor += 1;
         }
 
+        let in_code = line_filter.in_src_block;
         if should_keep_line(line, &mut line_filter) {
+            if !in_code && let Some(marker) = crate::project::pdf_marker(line) {
+                push_section_chunk(input, &mut chunks, &section)?;
+                section.lines.clear();
+                if page.replace(marker).is_some() {
+                    section.heading_path.pop();
+                }
+                section.heading_path.push(marker.to_owned());
+            }
             section.lines.push(NumberedLine {
                 number: line_number,
                 text: line.to_string(),

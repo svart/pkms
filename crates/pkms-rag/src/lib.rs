@@ -8,10 +8,10 @@ mod indexer;
 mod inference;
 mod models;
 mod ndjson;
-mod org_export;
 mod project;
 mod retrieve;
 mod schema;
+mod source;
 mod storage;
 mod tags;
 mod web;
@@ -20,7 +20,6 @@ pub use api::{
     AppState, DEFAULT_RAG_DB, NoteViewer, NoteViewerMethod, NoteViewerRequest, NoteViewerResponse,
     RagServeOptions, RagServeStarted, router, serve, serve_with_note_viewer,
 };
-pub use chunking::content_hash as org_note_hash;
 pub use embeddings::{
     DEFAULT_EMBEDDING_MAX_BODY_CHARS, DEFAULT_FASTEMBED_BATCH_SIZE, DEFAULT_FASTEMBED_MODEL,
     EmbeddingDevice, EmbeddingExecution, EmbeddingProvider, EmbeddingProviderConfig,
@@ -35,8 +34,8 @@ pub use models::{
     TagRecommendationEvidence, TagRecommendationRequest, TagScope, TagSourceRange,
 };
 pub use ndjson::{NdjsonError, load_ndjson};
-pub use project::{
-    ProjectDocumentInput, ProjectHeadingInput, ProjectSource, project_note_hash, project_note_id,
-};
+pub use project::{project_note_hash, project_note_id};
 pub use storage::{RagIndex, RagReadSnapshot};
 pub use tags::tag_query_text;
+
+pub use source::source_note_id;

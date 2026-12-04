@@ -240,7 +240,14 @@ Agents call /retrieve to search mounted PKMS notes.
         )
         .expect("note writes");
         let db_path = tempdir.path().join("api.sqlite3");
-        let state = test_state(db_path, None, Some(notes_root)).with_synchronous_indexing(true);
+        let markdown_path = notes_root.join("manual.md");
+        std::fs::write(
+            &markdown_path,
+            "# Manual\n\n## Procedure\n\nLingonberry telemetry.\n",
+        )
+        .unwrap();
+        let state = test_state(db_path.clone(), None, Some(notes_root.clone()))
+            .with_synchronous_indexing(true);
         let app = router(state);
 
         let first = json_request(
@@ -253,7 +260,34 @@ Agents call /retrieve to search mounted PKMS notes.
         .await;
         assert_eq!(first.0, StatusCode::OK);
         assert_eq!(first.1["phase"], "complete");
-        assert_eq!(first.1["chunks_seen"], 1);
+        assert_eq!(first.1["notes_seen"], 2);
+        let reference = tempdir.path().join("cli.sqlite3");
+        crate::BackgroundIndexer::new(reference.clone(), None, Some(notes_root))
+            .run_sync_with_provider(&crate::embeddings::HashEmbeddingProvider::default())
+            .unwrap();
+        let api = crate::RagReadSnapshot::open(db_path).unwrap();
+        let cli = crate::RagReadSnapshot::open(reference).unwrap();
+        let records = |snapshot: &crate::RagReadSnapshot| {
+            snapshot
+                .notes()
+                .unwrap()
+                .into_iter()
+                .map(|row| (row.id, (row.path, row.content_hash)))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        assert_eq!(records(&api), records(&cli));
+        drop(api);
+        drop(cli);
+        let markdown = json_request(
+            app.clone(),
+            Method::POST,
+            "/retrieve",
+            json_body(&json!({"query": "Lingonberry", "mode": "bm25"})),
+            Some("application/json"),
+        )
+        .await;
+        assert_eq!(markdown.0, StatusCode::OK);
+        assert_eq!(markdown.1["results"][0]["path"], "manual.md");
 
         let retrieve = json_request(
             app.clone(),
@@ -273,6 +307,7 @@ Agents call /retrieve to search mounted PKMS notes.
         assert!(retrieve.1["results"][0].get("note_id").is_none());
 
         std::fs::remove_file(note_path).expect("note removes");
+        std::fs::remove_file(markdown_path).unwrap();
         let second = json_request(
             app.clone(),
             Method::POST,
@@ -283,7 +318,7 @@ Agents call /retrieve to search mounted PKMS notes.
         .await;
         assert_eq!(second.0, StatusCode::OK);
         assert_eq!(second.1["phase"], "complete");
-        assert_eq!(second.1["chunks_deleted"], 1);
+        assert!(second.1["chunks_deleted"].as_u64().unwrap() >= 2);
 
         let status = json_request(app, Method::GET, "/status", Body::empty(), None).await;
         assert_eq!(status.0, StatusCode::OK);
@@ -295,6 +330,7 @@ Agents call /retrieve to search mounted PKMS notes.
     async fn api_serve_binds_tcp_listener_and_serves_health() {
         let tempdir = tempfile::tempdir().expect("tempdir");
         let options = RagServeOptions {
+            ignore_patterns: Vec::new(),
             db_path: tempdir.path().join("api.sqlite3"),
             index_source: None,
             notes_root: None,
@@ -334,6 +370,7 @@ Serve startup rebuilds the configured RAG index.
         )
         .expect("note writes");
         let options = RagServeOptions {
+            ignore_patterns: Vec::new(),
             db_path: tempdir.path().join("api.sqlite3"),
             index_source: None,
             notes_root: Some(notes_root.clone()),

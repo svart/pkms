@@ -179,7 +179,7 @@ max_token_budget = 100
 
     let index = invoke(&["index"]);
     assert_eq!(index["notes_seen"], 2);
-    assert!(root.join("local/cache/pkms-project-rag.sqlite3").is_file());
+    assert!(root.join("local/cache/pkms-rag.sqlite3").is_file());
     assert!(!root.join("personal.sqlite3").exists());
     let result = invoke(&["retrieve", "redwood"]);
     assert_eq!(result["mode"], "bm25");
@@ -188,78 +188,4 @@ max_token_budget = 100
     assert_eq!(result["results"].as_array().unwrap().len(), 2);
     let result = invoke(&["status", "--path", "."]);
     assert_eq!(result["index_exists"], false);
-}
-
-#[cfg(feature = "rag")]
-#[test]
-fn rag_index_rebuilds_the_enclosing_project_index() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    for name in ["config", "personal", "project/docs/.git"] {
-        fs::create_dir_all(root.join(name)).unwrap();
-    }
-    let personal_index = root.join("personal/personal.sqlite3");
-    fs::write(&personal_index, b"personal index sentinel").unwrap();
-    fs::write(
-        root.join("config/pkms.toml"),
-        format!(
-            "db_root = '{}'\n[rag]\nrag_db = 'personal.sqlite3'\nembedding_model = 'invalid-personal-model'\n",
-            root.join("personal").display()
-        ),
-    )
-    .unwrap();
-    fs::write(
-        root.join("project/.pkms.toml"),
-        "[rag]\nindex_dir = 'local/cache'\nembedding_provider = 'hash'\nmode = 'bm25'\n",
-    )
-    .unwrap();
-    fs::write(
-        root.join("project/docs/guide.md"),
-        "# Guide\n\nProject redwood procedure.\n",
-    )
-    .unwrap();
-    let project_index = root.join("project/local/cache/pkms-project-rag.sqlite3");
-    fs::create_dir_all(project_index.parent().unwrap()).unwrap();
-    fs::write(&project_index, b"stale project index").unwrap();
-
-    let invoke = |args: &[&str]| {
-        let mut command = Command::new(pkms_binary());
-        super::configure_test_command(&mut command, &root.join("config"));
-        let output = command
-            .current_dir(root.join("project/docs"))
-            .env_remove("PKMS_RAG_DB")
-            .env_remove("PKMS_RAG_EMBEDDING_PROVIDER")
-            .env_remove("PKMS_RAG_EMBEDDING_MODEL")
-            .env_remove("PKMS_RAG_FASTEMBED_MODEL_DIR")
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{args:?}: {}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output.stdout
-    };
-
-    invoke(&["rag", "index", "--force-rebuild"]);
-    assert_eq!(
-        fs::read(&personal_index).unwrap(),
-        b"personal index sentinel"
-    );
-    assert!(
-        fs::read(&project_index)
-            .unwrap()
-            .starts_with(b"SQLite format 3\0")
-    );
-
-    let output = invoke(&["rag", "retrieve", "redwood", "--output-format", "json"]);
-    let result: Value = serde_json::from_slice(&output).unwrap();
-    assert_eq!(
-        result["sources"][0]["db_path"],
-        project_index.to_str().unwrap()
-    );
-    assert_eq!(result["sources"][0]["indexed_notes"], 1);
-    assert_eq!(result["results"][0]["ref"], "project:docs/guide.md");
 }

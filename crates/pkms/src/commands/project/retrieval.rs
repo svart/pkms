@@ -2,17 +2,15 @@ use crate::cli::{ProjectCommand, RagIndexArgs, RagRetrieveMode};
 use crate::command_context::CommandContext;
 use crate::commands::rag;
 use crate::config::project::ProjectConfig;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use pkms_org::{DailyNoteScope, ScopeFilter};
 use pkms_rag::{
-    EmbeddingProviderConfig, ProjectDocumentInput, ProjectHeadingInput, ProjectSource, RagIndex,
-    RetrieveMode, RetrieveRequest, RetrieveWeights, provider_from_config,
+    EmbeddingProviderConfig, RagIndex, RetrieveMode, RetrieveRequest, RetrieveWeights,
+    provider_from_config,
 };
 use pkms_web::Project;
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
-
-const INDEX_NAME: &str = "pkms-project-rag.sqlite3";
+use std::path::Path;
 
 pub(in crate::commands) fn run(
     context: &CommandContext<'_>,
@@ -27,7 +25,7 @@ pub(in crate::commands) fn run(
         root.display()
     );
     let config = ProjectConfig::load(root)?.rag;
-    let path = index_path(
+    let path = rag::project_index_path(
         root,
         config
             .index_dir
@@ -90,55 +88,23 @@ pub(in crate::commands) fn run(
         return rag::render_retrieve_response(output, &response);
     }
 
-    let project = Project::scan(root)?;
-    let source = ProjectSource {
-        root: project.root(),
-        documents: project
-            .corpus()
-            .map(|doc| ProjectDocumentInput {
-                path: doc.path,
-                title: doc.title,
-                text: doc.text,
-                headings: doc
-                    .headings
-                    .into_iter()
-                    .map(|heading| ProjectHeadingInput {
-                        title: heading.title,
-                        level: heading.level,
-                        line: heading.line,
-                    })
-                    .collect(),
-            })
-            .collect(),
-    };
     match command {
         ProjectCommand::Index => {
-            let mut provider_config = embedding_config()?;
-            if let Some(args) = index_args {
-                rag::apply_embedding_batch_size(&mut provider_config, args.embedding_batch_size);
-                eprintln!("Indexing project {} at {}", root.display(), path.display());
+            let progress = rag::index_project(context, &config, path, index_args)?;
+            if output.is_structured() {
+                output.print_structured(&progress)
+            } else {
+                rag::render_index_progress(output, &progress)
             }
-            let provider = provider_from_config(&provider_config)?;
-            if index_args.is_some_and(|args| args.force_rebuild) {
-                RagIndex::remove_files(&path)?;
-            }
-            let index = RagIndex::open(path)?;
-            let summary = source.index_with_embedding_max_body_chars(
-                &index,
-                provider.as_ref(),
-                index_args
-                    .and_then(|args| args.embedding_max_body_chars)
-                    .unwrap_or(pkms_rag::DEFAULT_EMBEDDING_MAX_BODY_CHARS),
-            )?;
-            rag::render_ingest_summary(output, &summary)
         }
         ProjectCommand::Status => {
             if !path.is_file() {
+                let documents = Project::scan(root)?.corpus().count();
                 if output.is_structured() {
                     output.print_structured(&serde_json::json!({
                         "db_path": path,
                         "index_exists": false,
-                        "source": {"root": root, "indexable_notes": source.documents.len(), "missing_notes": source.documents.len(), "changed_notes": 0, "orphaned_index_notes": 0},
+                        "source": {"root": root, "indexable_notes": documents, "missing_notes": documents, "changed_notes": 0, "orphaned_index_notes": 0},
                     }))?;
                 } else {
                     println!(
@@ -148,7 +114,7 @@ pub(in crate::commands) fn run(
                 }
                 return Ok(());
             }
-            let status = source.status(&RagIndex::open(path)?)?;
+            let status = RagIndex::open(path)?.status_with_source(root, &[])?;
             if output.is_structured() {
                 output.print_structured(&status)
             } else if let Some(source) = status.source {
@@ -171,40 +137,4 @@ pub(in crate::commands) fn run(
         }
         _ => unreachable!(),
     }
-}
-
-pub(in crate::commands) fn index_path(root: &Path, relative_directory: &Path) -> Result<PathBuf> {
-    use std::path::Component;
-
-    ensure!(
-        !relative_directory.as_os_str().is_empty()
-            && relative_directory
-                .components()
-                .all(|part| matches!(part, Component::Normal(_) | Component::CurDir)),
-        "Project RAG index_dir must be a relative directory within the project"
-    );
-    let mut directory = root.to_path_buf();
-    for component in relative_directory.components() {
-        directory.push(component);
-        reject_symlink(&directory)?;
-    }
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        reject_symlink(&directory.join(format!("{INDEX_NAME}{suffix}")))?;
-    }
-    Ok(directory.join(INDEX_NAME))
-}
-
-fn reject_symlink(path: &Path) -> Result<()> {
-    match path.symlink_metadata() {
-        Ok(metadata) => ensure!(
-            !metadata.is_symlink(),
-            "Project index path cannot be a symbolic link: {}",
-            path.display()
-        ),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(error).with_context(|| format!("Cannot inspect {}", path.display()));
-        }
-    }
-    Ok(())
 }

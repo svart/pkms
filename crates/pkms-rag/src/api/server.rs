@@ -14,6 +14,7 @@ pub struct RagServeOptions {
     pub db_path: PathBuf,
     pub index_source: Option<PathBuf>,
     pub notes_root: Option<PathBuf>,
+    pub ignore_patterns: Vec<String>,
     pub embedding_provider_config: Option<EmbeddingProviderConfig>,
     pub host: String,
     pub port: u16,
@@ -58,7 +59,8 @@ fn serve_with_state(
         opts.index_source.clone(),
         opts.notes_root.clone(),
         embedding_provider_config,
-    );
+    )
+    .with_ignore_patterns(opts.ignore_patterns.clone());
     if let Some(note_viewer) = note_viewer {
         state = state.with_note_viewer(note_viewer);
     }

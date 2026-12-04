@@ -200,9 +200,9 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
         let indexes = indexes["sources"].as_array().unwrap();
         assert_eq!(indexes.len(), 3);
         for (index, path) in indexes.iter().zip([
-            "phd/.data/pkms-project-rag.sqlite3",
+            "phd/.data/pkms-rag.sqlite3",
             "notes/.data/pkms-rag.sqlite3",
-            "all-scenario/.data/pkms-project-rag.sqlite3",
+            "all-scenario/.data/pkms-rag.sqlite3",
         ]) {
             assert_eq!(index["db_path"], root.join(path).to_str().unwrap());
         }

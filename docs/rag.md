@@ -11,7 +11,7 @@ pkms rag retrieve "workflow acceptance" --output-format ndjson |
 
 Each source uses its own index. The personal Org database defaults to
 `.data/pkms-rag.sqlite3` below `db_root` and can override it with
-`[rag].rag_db`. Projects default to `.data/pkms-project-rag.sqlite3` below
+`[rag].rag_db`. Projects default to `.data/pkms-rag.sqlite3` below
 their own root and can set `[rag].index_dir` in their own `.pkms.toml`.
 In the source registry, `[sources.NAME].rag_db` can also select an index
 path. Relative index paths start at the source root.
@@ -113,7 +113,7 @@ umbrella `pkms` binary through the `rag` command namespace.
 
 The current data flow is:
 
-1. `pkms rag index` exports org notes from the resolved `pkms` database root.
+1. `pkms rag index` loads Org and Markdown documents from the resolved project root.
 2. Org notes are exported through `pkms-org` parsing, including note metadata,
    headings, tags, links, aliases, and source locations.
 3. Exported notes are chunked and written as retrieval records.
@@ -123,10 +123,10 @@ The current data flow is:
    titles, paths, heading paths, source line ranges, scores, and text snippets.
 
 `pkms rag ingest` accepts retrieval NDJSON directly. `pkms rag index` exports
-current org notes from the resolved database root, ingests those records, and
+current Org and Markdown documents from the resolved project root, ingests those records, and
 removes stale indexed rows for records no longer present in the database root.
-Use `pkms rag index --force-rebuild` to remove the current SQLite index and
-sidecar files before rebuilding from scratch. `pkms rag serve` starts a
+Use `pkms rag index --force-rebuild` to build a fresh SQLite index alongside
+the current index and publish it after a successful rebuild. `pkms rag serve` starts a
 foreground HTTP server and starts a background rebuild from the source selected
 when the server was launched.
 
@@ -143,9 +143,7 @@ notes remain the authority.
 With a local `.pkms.toml`, `pkms rag index` uses the project's corpus and the
 same SQLite index as `pkms project index`. A project index takes its path from
 `[rag].index_dir` in `.pkms.toml` and defaults to
-`.data/pkms-project-rag.sqlite3`. Use `--db PATH` to select an Org database
-explicitly. Otherwise, outside a marked project, `pkms rag index` exports
-Org notes from the resolved database root.
+`.data/pkms-rag.sqlite3`. Use `--db PATH` to select a root explicitly. Each root uses the same mixed index builder and progress reporting.
 
 Use `pkms rag ingest` when you already have retrieval NDJSON and want to upsert
 it into the selected RAG database:
