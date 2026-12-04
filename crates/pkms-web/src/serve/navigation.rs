@@ -278,44 +278,119 @@ impl Navigation {
                 .indices
                 .insert(document.id.clone(), navigation.nodes.len());
             let base: Arc<str> = project::href(&document.id).into();
+            let relative = document
+                .linked_source
+                .as_ref()
+                .and_then(|source| document.id.strip_prefix(source)?.strip_prefix(':'))
+                .unwrap_or(&document.id);
+            let daily = document.format == Format::Org
+                && Path::new(relative).parent().is_some_and(|path| {
+                    path.components().any(|component| {
+                        matches!(component.as_os_str().to_str(), Some("daily" | "dailies"))
+                    })
+                });
             navigation.nodes.push(GraphNode {
                 id: document.id.clone(),
                 href: base.to_string(),
                 title: document.title.clone(),
                 source: document.linked_source.clone(),
                 parent: None,
-                daily: false,
+                daily,
                 bibliography_only: document.bibliography_only,
                 index_only: document.index_only,
                 unindexed_title: document.unindexed_title.clone(),
             });
+            let note_tags: Arc<[_]> = document
+                .org()
+                .map_or_else(Vec::new, |parsed| {
+                    parsed
+                        .filetags
+                        .iter()
+                        .map(|tag| tag.to_lowercase())
+                        .collect()
+                })
+                .into();
             let mut location = SearchLocation {
                 title: Arc::from(document.title.as_str()),
                 href: Arc::clone(&base),
                 context: Arc::from(document.id.as_str()),
                 source: document.linked_source.as_deref().map(Arc::from),
-                tags: Arc::from([]),
+                tags: Arc::clone(&note_tags),
                 note: Arc::clone(&base),
                 level: None,
             };
-            let searchable = format!("{}\n{}", document.title, document.id);
+            let mut searchable = format!("{}\n{}", document.title, document.id);
+            let mut org_headings = document
+                .org()
+                .into_iter()
+                .flat_map(|parsed| {
+                    parsed
+                        .headings
+                        .iter()
+                        .zip(inherited_heading_tags(&parsed.headings))
+                })
+                .peekable();
+            if let Some(parsed) = document.org() {
+                for alias in &parsed.aliases {
+                    searchable.push('\n');
+                    searchable.push_str(alias);
+                }
+            }
             navigation.add_entry(&location, "Note", &searchable);
             let mut start = 1;
             let mut lines = document.content.lines();
+            let mut parents: Vec<(usize, &str, Option<String>)> = Vec::new();
             for section in &document.sections {
                 let chunk = lines.by_ref().take(section.line.saturating_sub(start));
                 navigation.add_passages(chunk, &location);
                 lines.next();
                 start = section.line + 1;
+                parents.truncate(parents.partition_point(|(level, _, _)| *level < section.level));
                 location.title = Arc::from(section.title.as_str());
                 location.href = section_href(&base, section.line, generation).into();
-                location.context = if document.linked_source.is_some() {
-                    Arc::from(document.id.as_str())
-                } else {
-                    Arc::from(document.title.as_str())
-                };
+                location.context = std::iter::once(document.id.as_str())
+                    .chain(parents.iter().map(|(_, title, _)| *title))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+                    .into();
                 location.level = Some(section.level);
+                let mut graph_id = None;
+                if let Some((heading, inherited)) =
+                    org_headings.next_if(|(heading, _)| heading.line_number == section.line)
+                {
+                    location.tags = note_tags
+                        .iter()
+                        .cloned()
+                        .chain(inherited.iter().map(|tag| tag.to_lowercase()))
+                        .collect::<Vec<_>>()
+                        .into();
+                    if heading.uuid.is_some() {
+                        let id = format!("{}#h-{}", document.id, section.line);
+                        let parent = parents
+                            .iter()
+                            .rev()
+                            .find_map(|(_, _, id)| id.as_deref())
+                            .unwrap_or(&document.id);
+                        navigation
+                            .indices
+                            .insert(id.clone(), navigation.nodes.len());
+                        navigation.nodes.push(GraphNode {
+                            id: id.clone(),
+                            href: location.href.to_string(),
+                            title: section.title.clone(),
+                            source: document.linked_source.clone(),
+                            parent: Some(parent.to_owned()),
+                            daily,
+                            bibliography_only: document.bibliography_only,
+                            index_only: false,
+                            unindexed_title: None,
+                        });
+                        navigation.add_edge(parent, &id, true);
+                        graph_id = Some(id);
+                    }
+                }
                 navigation.add_entry(&location, "Heading", &section.title);
+                parents.push((section.level, &section.title, graph_id));
             }
             if document.format == Format::Text {
                 for (index, line) in lines

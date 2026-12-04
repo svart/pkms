@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fs, path::Path, time::UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use pkms_db::project::{Format, Project};
+use pkms_db::project::{Document, Project};
 use pkms_org::ParsedNote;
 
 use crate::{
@@ -71,11 +71,8 @@ fn scan_source(
     let mut discovered_files = 0;
     for doc in project.corpus() {
         let path = root.join(doc.path);
-        let org = project
-            .document(doc.path)
-            .filter(|entry| entry.format == Format::Org)
-            .map(|_| pkms_org::parser::parse_note(doc.text));
-        let indexed = IndexedNote::from_document(doc.path, doc.title, doc.text, org.as_ref());
+        let org = project.document(doc.path).and_then(Document::org);
+        let indexed = IndexedNote::from_document(doc.path, doc.title, doc.text, org);
         discovered_files += 1;
         if notes.contains_key(&indexed.id) {
             excluded_files += 1;
@@ -88,12 +85,8 @@ fn scan_source(
             continue;
         }
         let title = doc.title.trim();
-        let aliases = org
-            .as_ref()
-            .map_or_else(Vec::new, |note| clean_list(note.aliases.clone()));
-        let tags = org
-            .as_ref()
-            .map_or_else(Vec::new, |note| clean_list(note.filetags.clone()));
+        let aliases = org.map_or_else(Vec::new, |note| clean_list(note.aliases.clone()));
+        let tags = org.map_or_else(Vec::new, |note| clean_list(note.filetags.clone()));
         let updated_at = if purpose == ScanPurpose::Export {
             modified_unix_seconds(&path)?
         } else {
@@ -110,7 +103,7 @@ fn scan_source(
             content_hash: note_hash,
         };
 
-        let chunks = if let Some(parsed) = &org {
+        let chunks = if let Some(parsed) = org {
             chunk_note(ChunkNoteInput {
                 note_id: &note.note_id,
                 path: &note.path,

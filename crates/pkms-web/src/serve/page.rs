@@ -122,8 +122,7 @@ pub(super) fn render_project_html(
     } else {
         format!("<h1>{}</h1>", escape_html(&document.title))
     };
-    if document.format == Format::Org {
-        let parsed = parse_note(&document.content);
+    if let Some(parsed) = document.org() {
         heading.push_str(&render_tag_list("Note tags", &parsed.filetags, "note-tags"));
         if let Some((id, _)) = document.org_ids().find(|(_, line)| line.is_none()) {
             let _ = write!(heading, "<p class=\"uuid\">{}</p>", escape_html(id));

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use ignore::WalkBuilder;
 use pkms_md as markdown;
-use pkms_org::parser::{LINK_RE, parse_note, strip_org_links};
+use pkms_org::parser::{LINK_RE, ParsedNote, parse_note, strip_org_links};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -56,7 +56,7 @@ pub struct Document {
     pub content: String,
     pub sections: Vec<Section>,
     pub source_anchors: BTreeSet<usize>,
-    ids: Vec<(String, Option<usize>)>,
+    org: Option<ParsedNote>,
     declarations: BTreeMap<String, usize>,
     links: HashMap<String, Link>,
     linked_root: Option<PathBuf>,
@@ -369,10 +369,10 @@ impl Project {
     fn resolve_links(&mut self, available: &BTreeSet<&Path>) {
         let mut ids = HashMap::new();
         for document in self.documents.values() {
-            for (id, line) in &document.ids {
-                ids.entry(id.as_str())
+            for (id, line) in document.org_ids() {
+                ids.entry(id)
                     .and_modify(|location| *location = None)
-                    .or_insert(Some((document.id.as_str(), *line)));
+                    .or_insert(Some((document.id.as_str(), line)));
             }
         }
         let mut found = Vec::new();
@@ -545,17 +545,13 @@ impl Document {
         let mut title = None;
         let mut sections = Vec::new();
         let mut declarations = BTreeMap::new();
-        let mut ids = Vec::new();
+        let mut org = None;
         match format {
             Format::Org => {
                 let parsed = parse_note(&content);
-                title = parsed.title;
-                ids.extend(parsed.uuids.into_iter().map(|id| (id.to_string(), None)));
+                title.clone_from(&parsed.title);
                 let lines: Vec<_> = content.lines().collect();
-                for heading in parsed.headings {
-                    if let Some(id) = heading.uuid {
-                        ids.push((id.to_string(), Some(heading.line_number)));
-                    }
+                for heading in &parsed.headings {
                     let following = &lines[heading.line_number..];
                     let anchor = following
                         .iter()
@@ -568,6 +564,7 @@ impl Document {
                         anchor,
                     });
                 }
+                org = Some(parsed);
                 let mut literal_block = false;
                 for (index, line) in lines.into_iter().enumerate() {
                     let trimmed = line.trim();
@@ -625,7 +622,7 @@ impl Document {
             content,
             sections,
             source_anchors: BTreeSet::new(),
-            ids,
+            org,
             declarations,
             links: HashMap::new(),
             linked_root: None,
@@ -825,8 +822,18 @@ fn relative_path(id: &str) -> Option<&Path> {
 }
 
 impl Document {
+    pub fn org(&self) -> Option<&ParsedNote> {
+        self.org.as_ref()
+    }
+
     pub fn org_ids(&self) -> impl Iterator<Item = (&str, Option<usize>)> + '_ {
-        self.ids.iter().map(|(id, line)| (id.as_str(), *line))
+        self.org.iter().flat_map(|parsed| {
+            parsed.uuids.iter().map(|id| (id.as_str(), None)).chain(
+                parsed.headings.iter().filter_map(|heading| {
+                    Some((heading.uuid.as_deref()?, Some(heading.line_number)))
+                }),
+            )
+        })
     }
 
     pub fn resolved_link(&self, target: &str) -> Option<&Link> {

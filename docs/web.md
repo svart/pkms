@@ -84,8 +84,9 @@ The workspace discovers Org and Markdown recursively, including in directories
 without Git. It skips hidden entries, common build directories, and files
 excluded by local `.gitignore` or `.ignore` rules. An in-project symlink to a
 discovered document resolves as an alias of that document. Each visible file
-has one graph node and a stable root-relative address. Search matches paths,
-titles, headings, and text.
+has a graph node and a stable root-relative address. Org headings with IDs
+are connected to their parent in the graph. Search matches paths, titles,
+headings, and text, and supports Org aliases and tag filters.
 
 Relative Markdown and Org links open in the reader with backlinks and support hover previews. Markdown
 heading slugs and explicit heading IDs, Org headline searches (`::*Heading`),

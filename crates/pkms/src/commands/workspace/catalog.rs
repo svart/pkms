@@ -197,18 +197,15 @@ fn read_project<'a>(
         if !source.includes(&path) {
             continue;
         }
-        let org = if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("org"))
-        {
-            if let Some(states) = &source.todo_states {
-                pkms_org::parser::parse_note_with_todo_states(doc.text, states)
-            } else {
-                pkms_org::parser::parse_note(doc.text)
-            }
-        } else {
-            ParsedNote::empty()
-        };
+        let org = project
+            .document(doc.path)
+            .and_then(pkms_db::project::Document::org)
+            .map_or_else(ParsedNote::empty, |parsed| {
+                source.todo_states.as_ref().map_or_else(
+                    || parsed.clone(),
+                    |states| pkms_org::parser::parse_note_with_todo_states(doc.text, states),
+                )
+            });
         documents.push(Document {
             source,
             path,

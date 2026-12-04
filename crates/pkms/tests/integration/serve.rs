@@ -1014,7 +1014,7 @@ fn test_serve_project_documents_and_citations() {
     );
     write(
         "docs/second.org",
-        ":PROPERTIES:\n:ID: publication-id\n:END:\n#+title: Other publication\n#+filetags: :reference:\n\n[[id:section-id][Cross-ID]]\n",
+        ":PROPERTIES:\n:ID: publication-id\n:ROAM_ALIASES: periodical\n:END:\n#+title: Other publication\n#+filetags: :reference:\n\n[[id:section-id][Cross-ID]]\n",
     );
     write(
         "docs/history.md",
@@ -1135,6 +1135,9 @@ fn test_serve_project_documents_and_citations() {
         let graph = http_get(host, "/workspace/graph-data");
         assert!(graph.contains("\"id\":\"docs/section.org\""));
         assert!(graph.contains("\"bibliography_only\":true"));
+        assert!(graph.contains("\"id\":\"docs/section.org#h-5\""));
+        assert!(graph.contains("\"parent\":\"docs/section.org\""));
+
         assert!(graph.contains("\"kind\":\"citation\""));
         assert!(graph.contains("\"kind\":\"bibliography\""));
         let graph: serde_json::Value =
@@ -1154,6 +1157,8 @@ fn test_serve_project_documents_and_citations() {
         let graph = graph.to_string();
         assert!(!graph.contains("excluded.md"));
         assert!(!graph.contains("build/output.md"));
+        let org_metadata = http_get(host, "/workspace/search?q=%23reference%20periodical");
+        assert!(org_metadata.contains("Other publication"));
         let search = http_get(host, "/workspace/search?q=find%20me&scope=Heading");
         assert!(search.contains("file=docs%2Fsection.org&line=5&generation="));
         let context = http_get(host, "/workspace/context?file=docs%2Fsection.org&line=5");
