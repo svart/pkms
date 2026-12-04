@@ -164,7 +164,7 @@ max_token_budget = 100
             .env_remove("PKMS_RAG_EMBEDDING_PROVIDER")
             .env_remove("PKMS_RAG_EMBEDDING_MODEL")
             .env_remove("PKMS_RAG_FASTEMBED_MODEL_DIR")
-            .env("PKMS_DB_ROOT", root.join("personal"))
+            .env("PKMS_PROJECT_ROOT", root.join("personal"))
             .env("PKMS_RAG_DB", root.join("personal.sqlite3"))
             .output()
             .unwrap();

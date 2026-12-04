@@ -6,7 +6,7 @@ fn test_error_note_not_found_json() {
     let db = root.to_str().unwrap().to_string();
     let cases: Vec<Vec<String>> = vec![
         vec![
-            "--db".into(),
+            "--project".into(),
             db.clone(),
             "--output-format".into(),
             "json".into(),
@@ -14,7 +14,7 @@ fn test_error_note_not_found_json() {
             "Nonexistent".into(),
         ],
         vec![
-            "--db".into(),
+            "--project".into(),
             db.clone(),
             "--output-format".into(),
             "json".into(),
@@ -22,7 +22,7 @@ fn test_error_note_not_found_json() {
             "Nonexistent".into(),
         ],
         vec![
-            "--db".into(),
+            "--project".into(),
             db.clone(),
             "--output-format".into(),
             "json".into(),
@@ -42,7 +42,7 @@ fn test_error_note_not_found_json() {
 fn test_error_path_not_found_json() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -53,7 +53,7 @@ fn test_error_path_not_found_json() {
     assert!(!status.success());
     let v = assert_json_error_output(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -70,7 +70,7 @@ fn test_error_path_not_found_json() {
 fn test_empty_db_stats() {
     let (_dir, root) = setup_empty_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -84,7 +84,7 @@ fn test_empty_db_stats() {
 fn test_empty_db_check() {
     let (_dir, root) = setup_empty_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -98,7 +98,7 @@ fn test_empty_db_check() {
 fn test_empty_db_resolve() {
     let (_dir, root) = setup_empty_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -116,7 +116,7 @@ fn test_missing_db_json_error() {
     let output = std::process::Command::new(pkms_binary())
         .args(["--output-format", "json", "stats"])
         .env("XDG_CONFIG_HOME", dir.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -130,7 +130,7 @@ fn test_missing_db_ndjson_error_is_single_line() {
     let output = std::process::Command::new(pkms_binary())
         .args(["--output-format", "ndjson", "stats"])
         .env("XDG_CONFIG_HOME", dir.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -144,7 +144,7 @@ fn test_missing_db_ndjson_error_is_single_line() {
 fn test_command_error_ndjson_is_single_line() {
     let (_dir, root) = setup_db();
     let args = [
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -162,7 +162,7 @@ fn test_command_error_ndjson_is_single_line() {
 fn test_invalid_get_encoding_is_rejected_at_cli_boundary() {
     let (_dir, root) = setup_db();
     let args = [
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -191,7 +191,7 @@ fn test_json_error_exit_code() {
     let db = root.to_str().unwrap().to_string();
     let cases: Vec<Vec<String>> = vec![
         vec![
-            "--db".into(),
+            "--project".into(),
             db.clone(),
             "--output-format".into(),
             "json".into(),
@@ -199,7 +199,7 @@ fn test_json_error_exit_code() {
             "DoesNotExist".into(),
         ],
         vec![
-            "--db".into(),
+            "--project".into(),
             db.clone(),
             "--output-format".into(),
             "json".into(),
@@ -207,7 +207,7 @@ fn test_json_error_exit_code() {
             "DoesNotExist".into(),
         ],
         vec![
-            "--db".into(),
+            "--project".into(),
             db.clone(),
             "--output-format".into(),
             "json".into(),

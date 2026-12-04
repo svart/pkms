@@ -3,7 +3,8 @@ use super::*;
 #[test]
 fn test_validate_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "validate", "Note A"]);
+    let (stdout, _stderr, status) =
+        run(&["--project", root.to_str().unwrap(), "validate", "Note A"]);
     assert!(status.success());
     assert!(stdout.contains("Note A"));
     assert!(stdout.contains("healthy"));
@@ -13,7 +14,7 @@ fn test_validate_human() {
 fn test_validate_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -42,7 +43,7 @@ fn test_validate_accepts_uppercase_title_keyword() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -57,7 +58,7 @@ fn test_validate_accepts_uppercase_title_keyword() {
 fn test_validate_broken_note() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -98,7 +99,7 @@ needle
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -142,7 +143,7 @@ fn test_validate_skips_ssh_file_targets() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -159,7 +160,7 @@ fn test_validate_skips_ssh_file_targets() {
 fn test_validate_note_not_found() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "validate",
         "NonexistentNote",
@@ -177,7 +178,7 @@ fn test_validate_note_not_found() {
 fn test_validate_bad_filetags() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -204,7 +205,7 @@ fn test_validate_bad_filetags() {
 fn test_validate_ignores_missing_agenda_filetag() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -248,7 +249,7 @@ Text
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -297,7 +298,7 @@ fn test_link_to_heading_resolves() {
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -332,7 +333,7 @@ fn test_validate_heading_equals_primary() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -378,7 +379,7 @@ fn test_validate_heading_heading_same_file() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -431,7 +432,7 @@ fn test_validate_primary_equals_heading_other_file() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -487,7 +488,7 @@ fn test_validate_heading_heading_cross_file() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -528,7 +529,7 @@ fn test_validate_self_link_uuid() {
 "#,
     );
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -562,7 +563,7 @@ fn test_validate_self_link_file() {
     )
     .unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -601,7 +602,7 @@ fn test_validate_self_link_heading_uuid_detected() {
 "#,
     );
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -640,7 +641,7 @@ fn test_validate_self_link_file_with_heading_suggestion() {
     )
     .unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -699,7 +700,7 @@ fn test_pdf_links_check_paths_and_pages() {
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, config_home.path());
         let output = command
-            .arg("--db")
+            .arg("--project")
             .arg(db.root())
             .args(["--output-format", "json"])
             .args(args)

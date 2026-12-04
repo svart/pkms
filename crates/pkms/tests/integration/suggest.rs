@@ -20,7 +20,7 @@ fn test_suggest_applies_scope_before_counting_and_limiting() {
     );
 
     let (value, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -42,7 +42,7 @@ fn test_suggest_applies_scope_before_counting_and_limiting() {
 fn test_suggest_human() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "suggest",
         "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
@@ -55,7 +55,7 @@ fn test_suggest_human() {
 fn test_suggest_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -108,14 +108,21 @@ sharedtopic content
     let db = root.to_str().unwrap();
     let target = "78787878-7878-4878-8878-787878787878";
 
-    let (bounded, status) = run_json(&["--db", db, "--output-format", "json", "suggest", target]);
+    let (bounded, status) = run_json(&[
+        "--project",
+        db,
+        "--output-format",
+        "json",
+        "suggest",
+        target,
+    ]);
     assert!(status.success());
     assert_eq!(bounded["total"], 12);
     assert_eq!(bounded["showed"], 10);
     assert_eq!(bounded["suggestions"].as_array().unwrap().len(), 10);
 
     let (unbounded, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -132,7 +139,7 @@ sharedtopic content
 fn test_suggest_rejects_limit_with_all() {
     let (_dir, root) = setup_clean_db();
     let (_stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "suggest",
         "78787878-7878-4878-8878-787878787878",
@@ -146,8 +153,12 @@ fn test_suggest_rejects_limit_with_all() {
 #[test]
 fn test_suggest_note_not_found() {
     let (_dir, root) = setup_db();
-    let (_stdout, _stderr, status) =
-        run(&["--db", root.to_str().unwrap(), "suggest", "Nonexistent"]);
+    let (_stdout, _stderr, status) = run(&[
+        "--project",
+        root.to_str().unwrap(),
+        "suggest",
+        "Nonexistent",
+    ]);
     assert!(!status.success());
 }
 
@@ -155,7 +166,7 @@ fn test_suggest_note_not_found() {
 fn test_suggest_exclude_orphans() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -177,7 +188,7 @@ fn test_suggest_exclude_orphans() {
 fn test_suggest_ndjson() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -217,7 +228,7 @@ Content about special topic
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -269,7 +280,7 @@ Some content
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",

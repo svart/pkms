@@ -73,7 +73,7 @@ contents and backlinks panels by default, plus hover previews for internal note
 links. `--open` opens the startup URL in the default browser; without a browser
 opener the server warns on stderr and keeps serving. Use `--path DIRECTORY`
 for a loopback project workspace with Org and Markdown discovery. Any startup
-target is relative to that directory. Omit `--db` in project mode.
+target is relative to that directory. Omit `--project` in project mode.
 
 `pkms rag` exists only in builds made with the `rag` feature. Use it for local
 retrieval indexing, search, cited retrieval, and the RAG HTTP API/UI.

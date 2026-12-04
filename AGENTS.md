@@ -90,8 +90,8 @@ or behavior has changed.
   files for each invocation.
 - `Config::load_from()` reads optional user config; `Config::resolve()`
   produces a `ResolvedConfig` from that config and captured `RuntimeInputs`.
-- Automatic database selection uses CLI `--db`, then `PKMS_DB_ROOT`, then the
-  nearest `.pkms.toml` directory, then the personal config file's `db_root`.
+- Automatic database selection uses CLI `--project`, then `PKMS_PROJECT_ROOT`, then the
+  nearest `.pkms.toml` directory, then the user config file's `default_project`.
 - Commands read paths from `ResolvedConfig`, usually through
   `resolved_db_root()`, `resolve_new_notes_dir()`, or
   `resolve_ignore_patterns()`.

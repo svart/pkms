@@ -46,7 +46,7 @@ Before any database workflow, verify the active configuration:
 pkms info
 ```
 
-To select a standalone Org database, pass `--db /actual/path`. For reported tool
+To select a standalone Org database, pass `--project /actual/path`. For reported tool
 bugs against the current database, build the repository binary and reproduce
 with `target/debug/pkms` before analysis.
 

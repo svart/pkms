@@ -19,20 +19,20 @@ cargo install --path crates/pkms
 Or run without installing:
 
 ```bash
-cargo run -- --db ~/Documents/org info
+cargo run -- --project ~/Documents/org info
 ```
 
 Create a persistent config:
 
 ```bash
-pkms init-config --db ~/Documents/org
+pkms init-config --project ~/Documents/org
 pkms info
 ```
 
 Minimal `~/.config/pkms.toml`:
 
 ```toml
-db_root = "/home/user/Documents/org"
+default_project = "/home/user/Documents/org"
 new_notes_dir = "roam"
 daily_notes_dir = "roam/daily"
 ignore_patterns = [".attach", "*.bak"]
@@ -45,7 +45,7 @@ open_todo_states = ["TODO", "WAITING", "IN-PROGRESS"]
 closed_todo_states = ["DONE"]
 ```
 
-`--db PATH` overrides the configured `db_root`. `PKMS_DB_ROOT` can also provide
+`--project PATH` overrides the configured `default_project`. `PKMS_PROJECT_ROOT` can also provide
 the database root for a session.
 
 ## Core Examples

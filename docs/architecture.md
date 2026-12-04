@@ -9,7 +9,7 @@ and preserving user note data over background state.
 
 1. `pkms` parses CLI arguments with `clap`.
 2. The command selects its scope. Single-database commands resolve the Org
-   root from `--db`, then `PKMS_DB_ROOT`, then the nearest directory with
+   root from `--project`, then `PKMS_PROJECT_ROOT`, then the nearest directory with
    `.pkms.toml`, then the user config. Supported
    commands can resolve a linked workspace from an explicit name or the
    current directory. Project commands resolve their own root and config.

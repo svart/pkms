@@ -7,7 +7,7 @@ fn test_db_runs_commands_against_its_root() {
 
     assert!(status.success());
     assert_eq!(
-        value["config"]["db_root"].as_str(),
+        value["config"]["project_root"].as_str(),
         Some(db.root().to_str().unwrap())
     );
 }

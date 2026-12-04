@@ -15,21 +15,40 @@ pub fn run(cli: &Cli) -> ExitCode {
     let output = OutputContext {
         format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
     };
-    let project_root = if cli.db.is_none()
-        && cli.workspace.is_none()
-        && runtime.var_os("PKMS_DB_ROOT").is_none()
-        && !matches!(cli.command, Command::InitConfig(_))
-    {
+    if matches!(cli.command, Command::InitConfig) {
+        let root = cli
+            .db
+            .as_deref()
+            .map(|root| config::canonicalize_or_abs(root, runtime.current_dir.as_deref()));
+        return match init_config(root.as_deref(), runtime.config_dir.as_deref(), &output) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => app::command_error(&output, &error),
+        };
+    }
+    let explicit = cli.db.clone().or_else(|| {
+        runtime
+            .var_os("PKMS_PROJECT_ROOT")
+            .map(std::path::PathBuf::from)
+    });
+    let project_root = if cli.workspace.is_some() {
+        None
+    } else if let Some(path) = &explicit {
+        let root = config::canonicalize_or_abs(path, runtime.current_dir.as_deref());
+        root.join(config::project::PROJECT_CONFIG)
+            .is_file()
+            .then_some(root)
+    } else {
         runtime
             .current_dir
             .as_deref()
             .and_then(config::project::find_root)
             .map(std::path::Path::to_path_buf)
-    } else {
-        None
     };
     let mut user_config = None;
-    if cli.workspace.is_some() || commands::workspace::implicit_scope(cli, &runtime) {
+    if cli.workspace.is_some()
+        || ((explicit.is_none() || project_root.is_some())
+            && commands::workspace::implicit_scope(cli))
+    {
         let config = match App::load_user_config(&runtime) {
             Ok(config) => config,
             Err(error) => return app::startup_error(&output, &error),
@@ -66,7 +85,6 @@ pub fn run(cli: &Cli) -> ExitCode {
 fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) -> Result<ExitCode> {
     #[cfg(not(feature = "rag"))]
     let _ = local_project;
-    let ctx = command_ctx.output();
     Ok(match &cli.command {
         Command::Check(args) => {
             commands::check::run(command_ctx, &commands::check::options_from_args(args))?
@@ -87,11 +105,7 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
             &commands::orphans::options_from_args(command_ctx, args),
         ))?,
         Command::Info => success(commands::info::run(command_ctx))?,
-        Command::InitConfig(args) => success(init_config(
-            args.db.as_deref(),
-            command_ctx.config().runtime_inputs().config_dir.as_deref(),
-            ctx,
-        ))?,
+        Command::InitConfig => unreachable!("init-config does not load a project"),
         Command::Resolve(args) => success(commands::resolve::run(
             command_ctx,
             &commands::resolve::options_from_args(command_ctx, args),
@@ -176,8 +190,13 @@ fn init_config(
         anyhow::bail!("Config already exists at {}", config_path.display());
     }
     let content = config::generate_default_config(db);
+    use std::io::Write as _;
     std::fs::create_dir_all(config_path.parent().unwrap())?;
-    std::fs::write(&config_path, &content)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&config_path)?
+        .write_all(content.as_bytes())?;
     if ctx.is_structured() {
         ctx.print_structured(&serde_json::json!({"created": config_path.to_string_lossy()}))?;
     } else {

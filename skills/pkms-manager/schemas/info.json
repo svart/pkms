@@ -8,7 +8,7 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "db_root": { "type": "string" },
+        "project_root": { "type": "string" },
         "new_notes_dir": { "type": "string" },
         "daily_notes_dir": { "type": "string" },
         "ignore_patterns": { "type": "array", "items": { "type": "string" } },
@@ -16,6 +16,7 @@
       }
     },
     "config_path": { "type": "string" },
+    "project_config_path": { "type": "string" },
     "cli_overrides": { "type": "object", "additionalProperties": true }
   },
   "required": ["config"]

@@ -8,9 +8,9 @@ Org notes. Build it with the `web` feature.
 Run from a checkout:
 
 ```bash
-cargo run --features web -- --db ~/Documents/org serve --open
-cargo run --features web -- --db ~/Documents/org serve "Project Alpha"
-cargo run --features web -- --db ~/Documents/org serve docs/project-alpha.md
+cargo run --features web -- --project ~/Documents/org serve --open
+cargo run --features web -- --project ~/Documents/org serve "Project Alpha"
+cargo run --features web -- --project ~/Documents/org serve docs/project-alpha.md
 ```
 
 Or install a binary with the web feature:
@@ -77,7 +77,7 @@ pkms serve --path /path/to/project docs/guide.md --open
 
 Project mode opens on loopback and uses the selected directory without a PKMS
 database configuration. With no starting file it opens the graph. The optional
-starting file is relative to the project root. `--path` and `--db` are mutually
+starting file is relative to the project root. `--path` and `--project` are mutually
 exclusive.
 
 The workspace discovers Org and Markdown recursively, including in directories

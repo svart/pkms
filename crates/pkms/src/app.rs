@@ -35,31 +35,21 @@ impl App {
                 _ => None,
             };
             if let Some(path) = path {
-                anyhow::ensure!(cli.db.is_none(), "--path cannot be used with --db");
+                anyhow::ensure!(cli.db.is_none(), "--path cannot be used with --project");
                 let config = Config::default().resolve(Some(path), runtime)?;
                 return Ok(App { config, output });
             }
         }
-        if let Some(root) = project_root {
-            let local = ProjectConfig::load(root)?;
-            let config = Config {
-                new_notes_dir: local.new_notes_dir,
-                ignore_patterns: local.ignore_patterns,
-                #[cfg(feature = "rag")]
-                rag: Some(crate::config::RagConfig {
-                    rag_db: Some(pkms_rag::DEFAULT_RAG_DB.into()),
-                    ..crate::config::RagConfig::default()
-                }),
-                ..Config::default()
-            }
-            .resolve(Some(root.to_owned()), runtime)?;
-            return Ok(App { config, output });
-        }
-        let config = match user_config {
+        let user = match user_config {
             Some(config) => config,
             None => Self::load_user_config(&runtime)?,
-        }
-        .resolve(cli.db.clone(), runtime)?;
+        };
+        let mut config = user.resolve(
+            cli.db.clone().or_else(|| project_root.map(Path::to_owned)),
+            runtime,
+        )?;
+        let local = ProjectConfig::load(&config.db_root)?;
+        local.apply(&mut config);
         tracing::debug!(output_format = ?output.format, "app initialized");
         Ok(App { config, output })
     }

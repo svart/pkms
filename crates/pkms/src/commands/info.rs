@@ -7,11 +7,17 @@ use serde::Serialize;
 pub struct InfoOutput {
     pub config: ConfigInfo,
     pub config_path: String,
+    pub project_config_path: String,
 }
 
 pub fn build_output(config: &ResolvedConfig) -> InfoOutput {
     let info = config.resolved_info();
     InfoOutput {
+        project_config_path: info
+            .db_root
+            .join(crate::config::project::PROJECT_CONFIG)
+            .display()
+            .to_string(),
         config: info,
         config_path: config
             .runtime_inputs()
@@ -36,7 +42,8 @@ pub fn render_text(output: &InfoOutput) -> String {
                 "not found"
             }
         ),
-        format!("  db_root:      {}", info.db_root.display()),
+        format!("  project root: {}", info.db_root.display()),
+        format!("  project config: {}", output.project_config_path),
         format!("  new_notes:    {}", info.new_notes_dir.display()),
         format!("  daily_notes:  {}", info.daily_notes_dir.display()),
     ];
@@ -94,7 +101,7 @@ mod tests {
         let output = build_output(&config());
         let text = render_text(&output);
         assert!(text.contains("pkms configuration"));
-        assert!(text.contains("  db_root:      /db"));
+        assert!(text.contains("  project root: /db"));
         assert!(text.contains("  ignore:       *.bak"));
     }
 }

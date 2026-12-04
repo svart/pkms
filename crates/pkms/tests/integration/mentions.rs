@@ -75,7 +75,14 @@ fn mentions_incoming_json_names_source_notes() {
 fn mentions_reads_draft_text_from_stdin_dash() {
     let db = mentions_db();
     let root = db.root().to_str().unwrap();
-    let args = ["--db", root, "--output-format", "json", "mentions", "-"];
+    let args = [
+        "--project",
+        root,
+        "--output-format",
+        "json",
+        "mentions",
+        "-",
+    ];
 
     let (stdout, stderr, status) = run_with_stdin(&args, "A draft about rustlang.\n");
 
@@ -96,7 +103,7 @@ fn mentions_incoming_rejects_stdin_dash() {
     let root = db.root().to_str().unwrap();
 
     let (_stdout, stderr, status) =
-        run_with_stdin(&["--db", root, "mentions", "-", "--incoming"], "Rust");
+        run_with_stdin(&["--project", root, "mentions", "-", "--incoming"], "Rust");
 
     assert!(!status.success());
     assert!(stderr.contains("--incoming"), "stderr: {stderr}");
@@ -128,7 +135,7 @@ fn mentions_ndjson_pipes_mentioned_notes_into_get() {
 
     let (stdout, status) = run_pipe_ndjson(
         &[
-            "--db",
+            "--project",
             root,
             "--output-format",
             "ndjson",
@@ -136,7 +143,7 @@ fn mentions_ndjson_pipes_mentioned_notes_into_get() {
             SOURCE,
         ],
         &[
-            "--db",
+            "--project",
             root,
             "--output-format",
             "ndjson",

@@ -10,7 +10,7 @@ fn test_serve_renders_initial_note_and_linked_note() {
     let config_home = setup_test_config_home();
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             "Note A",
@@ -18,7 +18,7 @@ fn test_serve_renders_initial_note_and_linked_note() {
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -118,7 +118,7 @@ Sibling body.
     let config_home = setup_test_config_home();
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             "Note A",
@@ -126,7 +126,7 @@ Sibling body.
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -178,7 +178,7 @@ fn test_serve_accepts_db_relative_note_path() {
     let config_home = setup_test_config_home();
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             "roam/common/20220101000000-note_a.org",
@@ -186,7 +186,7 @@ fn test_serve_accepts_db_relative_note_path() {
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -216,7 +216,7 @@ fn test_serve_accepts_cwd_relative_note_path() {
     let mut child = Command::new(pkms_binary())
         .current_dir(parent)
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             &target,
@@ -224,7 +224,7 @@ fn test_serve_accepts_cwd_relative_note_path() {
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -285,7 +285,7 @@ class ThisIsClass {{}};
 
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             markdown_path.to_str().unwrap(),
@@ -293,7 +293,7 @@ class ThisIsClass {{}};
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -393,7 +393,7 @@ Body with *bold text*.
 
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             db.path().to_str().unwrap(),
             "serve",
             org_path.to_str().unwrap(),
@@ -401,7 +401,7 @@ Body with *bold text*.
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -445,7 +445,7 @@ fn test_serve_ndjson_startup_emits_single_json_line() {
     let config_home = setup_test_config_home();
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "ndjson",
@@ -455,7 +455,7 @@ fn test_serve_ndjson_startup_emits_single_json_line() {
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -507,7 +507,7 @@ fn test_serve_asset_endpoint_only_serves_linked_note_assets() {
 
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             "Alpha",
@@ -516,7 +516,7 @@ fn test_serve_asset_endpoint_only_serves_linked_note_assets() {
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
         .env("HOME", home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -616,7 +616,7 @@ fn test_serve_heading_scoped_attachment() {
 
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             "Alpha",
@@ -624,7 +624,7 @@ fn test_serve_heading_scoped_attachment() {
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -669,7 +669,7 @@ fn test_serve_open_flag_opens_startup_url_in_browser() {
 
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             "Note A",
@@ -680,7 +680,7 @@ fn test_serve_open_flag_opens_startup_url_in_browser() {
         .env("XDG_CONFIG_HOME", config_home.path())
         .env("PATH", bin_dir.path())
         .env("PKMS_TEST_BROWSER_MARKER", &marker)
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -719,7 +719,7 @@ fn test_serve_open_flag_without_browser_opener_keeps_serving() {
 
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "serve",
             "Note A",
@@ -729,7 +729,7 @@ fn test_serve_open_flag_without_browser_opener_keeps_serving() {
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
         .env("PATH", empty_bin.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -882,7 +882,7 @@ fn test_serve_workspace_search_graph_and_refresh() {
     )
     .unwrap();
     let mut child = Command::new(pkms_binary())
-        .args(["--db", root.to_str().unwrap(), "serve", "--port", "0"])
+        .args(["--project", root.to_str().unwrap(), "serve", "--port", "0"])
         .env("XDG_CONFIG_HOME", config_home.path())
         .stdout(Stdio::piped())
         .spawn()
@@ -1055,7 +1055,7 @@ fn test_serve_project_documents_and_citations() {
     let mut child = Command::new(pkms_binary())
         .current_dir(root)
         .args(["serve", "--path", ".", "./README.md", "--port", "0"])
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -1171,12 +1171,12 @@ fn test_serve_project_rejects_db_and_non_loopback_bind() {
     let root = dir.path().to_str().unwrap();
     for (args, message) in [
         (
-            vec!["--db", root, "serve", "--path", root],
-            "--path cannot be used with --db",
+            vec!["--project", root, "serve", "--path", root],
+            "--path cannot be used with --project",
         ),
         (
-            vec!["serve", "--path", root, "--db", root],
-            "--path cannot be used with --db",
+            vec!["serve", "--path", root, "--project", root],
+            "--path cannot be used with --project",
         ),
         (
             vec!["serve", "--path", root, "--host", "0.0.0.0", "--port", "0"],

@@ -7,7 +7,7 @@ fn test_stats_rejects_every_pair_of_modes() {
 
     for (index, left) in modes.iter().enumerate() {
         for right in &modes[index + 1..] {
-            let mut args = vec!["--db", root.to_str().unwrap(), "stats"];
+            let mut args = vec!["--project", root.to_str().unwrap(), "stats"];
             args.extend_from_slice(left);
             args.extend_from_slice(right);
             let (stdout, stderr, status) = run(&args);
@@ -22,7 +22,7 @@ fn test_stats_rejects_every_pair_of_modes() {
 #[test]
 fn test_stats_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "stats"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "stats"]);
     assert!(status.success());
     assert!(stdout.contains("Notes:"));
     assert!(stdout.contains("Links:"));
@@ -32,7 +32,7 @@ fn test_stats_human() {
 fn test_stats_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -47,12 +47,12 @@ fn test_stats_json() {
 fn test_stats_orphans_exclude_dailies() {
     let (_dir, root) = setup_db();
     let db = root.to_str().unwrap();
-    let (stats, status) = run_json(&["--db", db, "--output-format", "json", "stats"]);
+    let (stats, status) = run_json(&["--project", db, "--output-format", "json", "stats"]);
     assert!(status.success());
-    let (orphans, status) = run_json(&["--db", db, "--output-format", "json", "orphans"]);
+    let (orphans, status) = run_json(&["--project", db, "--output-format", "json", "orphans"]);
     assert!(status.success());
     let (orphans_with_dailies, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -71,7 +71,7 @@ fn test_stats_orphans_exclude_dailies() {
 #[test]
 fn test_stats_hubs() {
     let (_dir, root) = setup_db();
-    let (_stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "stats", "--hubs"]);
+    let (_stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "stats", "--hubs"]);
     assert!(status.success());
 }
 
@@ -79,7 +79,7 @@ fn test_stats_hubs() {
 fn test_stats_hubs_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -98,7 +98,7 @@ fn test_stats_hubs_json() {
 #[test]
 fn test_stats_tags() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "stats", "--tags"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "stats", "--tags"]);
     assert!(status.success());
     assert!(stdout.contains("learning") || stdout.contains("emacs"));
 }
@@ -107,7 +107,7 @@ fn test_stats_tags() {
 fn test_stats_tags_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -139,7 +139,7 @@ fn test_stats_tags_counts_file_once_when_heading_ids_exist() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -159,7 +159,7 @@ fn test_stats_tags_counts_file_once_when_heading_ids_exist() {
 #[test]
 fn test_stats_todos_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "stats", "--todos"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "stats", "--todos"]);
     assert!(status.success());
     assert!(
         stdout.contains("TODO Statistics") || stdout.contains("Total TODO headings"),
@@ -171,7 +171,7 @@ fn test_stats_todos_human() {
 fn test_stats_todos_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -203,7 +203,7 @@ fn test_stats_todos_counts_file_once_when_heading_ids_exist() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -238,7 +238,7 @@ closed_todo_states = ["DONE"]
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",

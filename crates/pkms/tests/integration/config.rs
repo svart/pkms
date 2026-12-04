@@ -14,7 +14,7 @@ fn parse_json_stdout(output: &std::process::Output) -> serde_json::Value {
 fn write_config(config_home: &std::path::Path, db_root: &std::path::Path) {
     std::fs::write(
         config_home.join("pkms.toml"),
-        format!("db_root = \"{}\"\n", db_root.display()),
+        format!("default_project = \"{}\"\n", db_root.display()),
     )
     .unwrap();
 }
@@ -28,7 +28,7 @@ fn test_db_root_from_config_file() {
     let output = Command::new(pkms_binary())
         .args(["--output-format", "json", "stats"])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .output()
         .unwrap();
     let v = parse_json_stdout(&output);
@@ -46,7 +46,7 @@ fn test_env_db_root_overrides_config_file() {
     let output = Command::new(pkms_binary())
         .args(["--output-format", "json", "stats"])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env("PKMS_DB_ROOT", &env_root)
+        .env("PKMS_PROJECT_ROOT", &env_root)
         .output()
         .unwrap();
     let v = parse_json_stdout(&output);
@@ -64,14 +64,14 @@ fn test_cli_db_root_overrides_env_and_config_file() {
 
     let output = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             cli_root.to_str().unwrap(),
             "--output-format",
             "json",
             "stats",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env("PKMS_DB_ROOT", &env_root)
+        .env("PKMS_PROJECT_ROOT", &env_root)
         .output()
         .unwrap();
     let v = parse_json_stdout(&output);
@@ -85,16 +85,14 @@ fn test_init_config_ndjson_emits_single_json_line() {
     let config_home = tempfile::tempdir().unwrap();
     let output = Command::new(pkms_binary())
         .args([
-            "--db",
-            root.to_str().unwrap(),
             "--output-format",
             "ndjson",
             "init-config",
-            "--db",
+            "--project",
             root.to_str().unwrap(),
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .output()
         .unwrap();
 
@@ -131,7 +129,7 @@ fn local_config_selects_the_root_for_tasks_and_note_creation() {
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, &config_home);
         if let Some(root) = env_root {
-            command.env("PKMS_DB_ROOT", root);
+            command.env("PKMS_PROJECT_ROOT", root);
         }
         let output = command
             .current_dir(cwd)
@@ -151,7 +149,7 @@ fn local_config_selects_the_root_for_tasks_and_note_creation() {
     assert_eq!(result["items"][0]["title"], "Personal task");
     let result = invoke(
         &subdir,
-        &["--db", personal.to_str().unwrap(), "task", "list"],
+        &["--project", personal.to_str().unwrap(), "task", "list"],
         Some(&project),
     );
     assert_eq!(result["items"][0]["title"], "Personal task");
@@ -163,4 +161,46 @@ fn local_config_selects_the_root_for_tasks_and_note_creation() {
     assert!(path.starts_with(&project));
     assert!(path.is_file());
     assert!(!personal.join("roam").exists());
+}
+
+#[test]
+fn marked_default_and_explicit_projects_share_reads_and_local_agenda() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    let marked = dir.path().join("marked");
+    let other = dir.path().join("other");
+    for path in [&config, &marked, &other] {
+        fs::create_dir(path).unwrap();
+    }
+    write_file(&config, "pkms.toml", "default_project = '../marked'\n");
+    write_file(
+        &marked,
+        ".pkms.toml",
+        "[agenda]\nopen_todo_states = ['NEXT']\n",
+    );
+    write_file(&marked, "manual.md", "# Marked manual\n");
+    write_file(&marked, "tasks.org", "* NEXT Selected task\n");
+    let invoke = |args: &[&str]| {
+        let mut command = Command::new(pkms_binary());
+        configure_test_command(&mut command, &config);
+        parse_json_stdout(
+            &command
+                .current_dir(&other)
+                .args(["--output-format", "json"])
+                .args(args)
+                .output()
+                .unwrap(),
+        )
+    };
+    for args in [
+        vec!["query", "Marked manual"],
+        vec!["--project", "../marked", "query", "Marked manual"],
+    ] {
+        let output = invoke(&args);
+        let rows = output["results"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0]["ref"].as_str().unwrap().ends_with(":manual.md"));
+    }
+    let output = invoke(&["--project", "../marked", "task", "list"]);
+    assert_eq!(output["items"][0]["title"], "Selected task");
 }

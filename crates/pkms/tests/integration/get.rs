@@ -3,8 +3,13 @@ use super::*;
 #[test]
 fn test_get_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) =
-        run(&["--db", root.to_str().unwrap(), "get", "Note A", "--links"]);
+    let (stdout, _stderr, status) = run(&[
+        "--project",
+        root.to_str().unwrap(),
+        "get",
+        "Note A",
+        "--links",
+    ]);
     assert!(status.success());
     assert!(stdout.contains("Note A"));
     assert!(stdout.contains("Note B"));
@@ -14,7 +19,7 @@ fn test_get_human() {
 fn test_get_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -31,7 +36,7 @@ fn test_get_json() {
 fn test_get_no_content() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "get",
         "Note A",
@@ -44,7 +49,8 @@ fn test_get_no_content() {
 #[test]
 fn test_get_note_not_found() {
     let (_dir, root) = setup_db();
-    let (_stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "get", "Nonexistent"]);
+    let (_stdout, _stderr, status) =
+        run(&["--project", root.to_str().unwrap(), "get", "Nonexistent"]);
     assert!(!status.success());
 }
 
@@ -74,7 +80,7 @@ Some content
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -118,7 +124,7 @@ closed_todo_states = ["DONE"]
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -162,7 +168,7 @@ fn test_get_headings_text_with_uuids() {
     .unwrap();
 
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         db,
         "get",
         "Get Text Heading UUID",
@@ -202,7 +208,7 @@ Gamma body.
     .unwrap();
 
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         db,
         "get",
         "Get Heading Filter Text",
@@ -244,7 +250,7 @@ Gamma body.
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -282,7 +288,7 @@ Body.
     .unwrap();
 
     let (_stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         db,
         "get",
         "Get Heading Filter Missing",

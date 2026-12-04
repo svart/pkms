@@ -13,7 +13,7 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
     fs::create_dir_all(root.join("all-scenario/nested/.git")).unwrap();
     fs::write(
         root.join("config/pkms.toml"),
-        "db_root = \"../notes\"\nignore_patterns = [\"ignored-*\"]\n[links]\nphd = \"../phd\"\nall-scenario = \"../all-scenario\"\n",
+        "default_project = \"../notes\"\nignore_patterns = [\"ignored-*\"]\n[links]\nphd = \"../phd\"\nall-scenario = \"../all-scenario\"\n",
     )
     .unwrap();
     fs::write(
@@ -956,7 +956,7 @@ home = "missing"
         String::from_utf8(out.stdout).unwrap()
     };
     run(&[
-        "--db",
+        "--project",
         notes.to_str().unwrap(),
         "rag",
         "index",

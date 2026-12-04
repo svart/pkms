@@ -4,7 +4,7 @@ use super::*;
 fn test_fix_dry_run() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "fix",
         "uuid",
@@ -19,7 +19,7 @@ fn test_fix_dry_run() {
 fn test_fix_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -37,7 +37,7 @@ fn test_fix_json() {
 fn test_fix_invalid_uuid_json_error() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -55,7 +55,7 @@ fn test_fix_invalid_uuid_json_error() {
 fn test_fix_broken_not_found() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "fix",
         "uuid",
@@ -70,7 +70,7 @@ fn test_fix_broken_not_found() {
 fn test_fix_apply_human_output() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "fix",
         "uuid",
@@ -93,7 +93,7 @@ fn test_fix_apply_human_output() {
 fn test_fix_apply_json_output() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -153,7 +153,7 @@ fn test_fix_apply_honors_ignore_patterns() {
 
     let (stdout, _stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -208,7 +208,7 @@ fn test_fix_attach_dry_run_json_reports_repair_without_moving() {
     fs::write(&misplaced, b"report").unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -260,7 +260,7 @@ fn test_fix_attach_apply_moves_file_to_heading_attach_dir() {
         .join(target);
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -314,7 +314,7 @@ fn test_fix_attach_skips_ambiguous_matches() {
     fs::write(&second, b"two").unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",

@@ -87,7 +87,7 @@ Use `pkms serve` to read notes and project documents and explore their links
 in a local browser.
 
 ```bash
-cargo run --features web -- --db ~/Documents/org serve "Project Alpha"
+cargo run --features web -- --project ~/Documents/org serve "Project Alpha"
 pkms serve <uuid-or-title> --port 0
 pkms serve <uuid-or-title> --open
 pkms serve --path . --open

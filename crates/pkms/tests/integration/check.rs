@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn test_check_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "check"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "check"]);
     assert!(!status.success());
     assert!(stdout.contains("Notes:"), "stdout: {}", stdout);
     assert!(stdout.contains("Broken Note"), "stdout: {}", stdout);
@@ -13,7 +13,7 @@ fn test_check_human() {
 fn test_check_json() {
     let (_dir, root) = setup_db();
     let db = root.to_str().unwrap();
-    let (v, status) = run_json(&["--db", db, "--output-format", "json", "check"]);
+    let (v, status) = run_json(&["--project", db, "--output-format", "json", "check"]);
     assert!(!status.success());
     assert!(v.get("stats").is_some());
     assert_eq!(v["healthy"], false);
@@ -38,7 +38,7 @@ fn test_check_json() {
         .unwrap_or(0);
     assert!(dups >= 1, "expected duplicate UUIDs");
 
-    let (orphans, status) = run_json(&["--db", db, "--output-format", "json", "orphans"]);
+    let (orphans, status) = run_json(&["--project", db, "--output-format", "json", "orphans"]);
     assert!(status.success());
     assert_eq!(v["stats"]["orphan_notes"], orphans["count"]);
 }
@@ -63,7 +63,7 @@ fn test_check_filetags_reports_file_once_when_heading_ids_exist() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -94,7 +94,7 @@ SCHEDULED: <2026-06-04 Thu>
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -129,7 +129,7 @@ fn test_check_ignores_links_inside_uppercase_source_blocks() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -147,7 +147,8 @@ fn test_check_ignores_links_inside_uppercase_source_blocks() {
 #[test]
 fn test_check_file_links_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "check", "--file-links"]);
+    let (stdout, _stderr, status) =
+        run(&["--project", root.to_str().unwrap(), "check", "--file-links"]);
     assert!(!status.success());
     assert!(stdout.contains("Broken files:"));
     assert!(stdout.contains("File Link Note"));
@@ -177,7 +178,7 @@ fn test_check_remote_file_links_requires_ssh_feature() {
     );
 
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "check",
         "--remote-file-links",
@@ -210,7 +211,7 @@ fn test_check_remote_file_links_reports_unsupported_targets() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -271,7 +272,7 @@ fn test_check_remote_file_links_live_ssh() {
     );
 
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -311,7 +312,7 @@ fn test_check_file_links_skips_ssh_targets_without_remote_flag() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -328,7 +329,7 @@ fn test_check_file_links_skips_ssh_targets_without_remote_flag() {
 fn test_check_file_links_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -378,7 +379,7 @@ file://{}
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -419,7 +420,7 @@ fn test_check_file_links_accepts_line_numbers_and_implicit_file_prefix() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -459,7 +460,7 @@ fn test_check_file_links_deterministic_order() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -506,7 +507,7 @@ fn test_check_file_links_deterministic_order() {
 fn test_check_attachment_links_human() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "check",
         "--attachment-links",
@@ -520,7 +521,7 @@ fn test_check_attachment_links_human() {
 fn test_check_attachment_links_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -579,7 +580,7 @@ fn test_check_attachment_links_deterministic_order() {
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -626,7 +627,7 @@ fn test_check_attachment_links_deterministic_order() {
 fn test_check_file_and_attachment_links_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -649,7 +650,7 @@ fn test_check_file_and_attachment_links_json() {
 fn test_check_id_links_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -687,7 +688,7 @@ fn test_check_heading_equals_primary() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -729,7 +730,7 @@ fn test_check_heading_heading_same_file() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -776,7 +777,7 @@ fn test_check_primary_equals_heading_other_file() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -828,7 +829,7 @@ fn test_check_heading_heading_cross_file() {
 "#,
     );
     let (v, _status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -863,7 +864,7 @@ fn test_check_self_link_uuid() {
 "#,
     );
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -897,7 +898,7 @@ fn test_check_self_link_file() {
     )
     .unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -932,7 +933,7 @@ fn test_check_self_link_heading_self_link_detected() {
 "#,
     );
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -977,7 +978,7 @@ fn test_check_self_link_file_with_headings_suggestion() {
     )
     .unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1024,7 +1025,7 @@ fn test_check_self_link_no_false_positive() {
 "#,
     );
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1055,7 +1056,7 @@ fn test_check_self_link_implicit_with_all_checks() {
 "#,
     );
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1107,7 +1108,14 @@ fn test_heading_uuid_duplicate_detection() {
     )
     .unwrap();
 
-    let (v, status) = run_json(&["--db", db, "--output-format", "json", "check", "--id-links"]);
+    let (v, status) = run_json(&[
+        "--project",
+        db,
+        "--output-format",
+        "json",
+        "check",
+        "--id-links",
+    ]);
     assert!(!status.success(), "check should report issues");
     let dups = v["duplicates"]["duplicate_uuids"].as_array().unwrap();
     let clash = dups
@@ -1134,7 +1142,7 @@ fn test_check_self_link_human_output() {
 [[id:aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa]]
 "#,
     );
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "check"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "check"]);
     assert!(!status.success());
     assert!(
         stdout.contains("Self-referencing links"),

@@ -46,13 +46,13 @@ Install or run with the feature enabled:
 
 ```bash
 cargo install --path crates/pkms --features rag
-cargo run --features rag -- --db ~/Documents/org rag status
+cargo run --features rag -- --project ~/Documents/org rag status
 ```
 
 Use the configured `pkms` database root:
 
 ```bash
-pkms init-config --db ~/Documents/org
+pkms init-config --project ~/Documents/org
 pkms rag index
 pkms rag status
 pkms rag retrieve "agenda inspect tasks" --limit 5 --mode hybrid
@@ -143,7 +143,7 @@ notes remain the authority.
 With a local `.pkms.toml`, `pkms rag index` uses the project's corpus and the
 same SQLite index as `pkms project index`. A project index takes its path from
 `[rag].index_dir` in `.pkms.toml` and defaults to
-`.data/pkms-rag.sqlite3`. Use `--db PATH` to select a root explicitly. Each root uses the same mixed index builder and progress reporting.
+`.data/pkms-rag.sqlite3`. Use `--project PATH` to select a root explicitly. Each root uses the same mixed index builder and progress reporting.
 
 Use `pkms rag ingest` when you already have retrieval NDJSON and want to upsert
 it into the selected RAG database:

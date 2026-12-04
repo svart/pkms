@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use std::path::Path;
 use std::path::PathBuf;
 
-pub(super) const PROJECT_CONFIG: &str = ".pkms.toml";
+pub(crate) const PROJECT_CONFIG: &str = ".pkms.toml";
 
 pub(crate) fn find_root(cwd: &Path) -> Option<&Path> {
     cwd.ancestors()
@@ -22,6 +22,10 @@ pub(crate) fn resolve_root(explicit: Option<&Path>, cwd: Option<&Path>) -> Resul
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectConfig {
     pub(crate) new_notes_dir: Option<PathBuf>,
+    pub(crate) daily_notes_dir: Option<PathBuf>,
+    pub(crate) agenda: Option<super::AgendaConfig>,
+    pub(crate) tasks: Option<super::TaskConfig>,
+    pub(crate) columns: Option<super::ColumnsConfig>,
     pub(crate) ignore_patterns: Option<Vec<String>>,
     pub(crate) links: Option<super::workspace::Links>,
     #[cfg(feature = "rag")]
@@ -33,6 +37,15 @@ pub(crate) struct ProjectConfig {
 }
 
 impl ProjectConfig {
+    pub(crate) fn apply(self, config: &mut super::ResolvedConfig) {
+        config.new_notes_dir = self.new_notes_dir.or(config.new_notes_dir.take());
+        config.daily_notes_dir = self.daily_notes_dir.or(config.daily_notes_dir.take());
+        config.ignore_patterns = self.ignore_patterns.or(config.ignore_patterns.take());
+        config.agenda = self.agenda.or(config.agenda.take());
+        config.tasks = self.tasks.or(config.tasks.take());
+        config.columns = self.columns.or(config.columns.take());
+    }
+
     pub(crate) fn load(root: &Path) -> Result<Self> {
         let config = root.join(PROJECT_CONFIG);
         match std::fs::read_to_string(&config) {

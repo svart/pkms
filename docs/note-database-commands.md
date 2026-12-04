@@ -12,12 +12,12 @@ For the complete flag list, use [Command Reference](commands.md) or
 Point `pkms` at a database with one of these:
 
 ```bash
-pkms --db ~/Documents/org info
-PKMS_DB_ROOT=~/Documents/org pkms info
-pkms init-config --db ~/Documents/org
+pkms --project ~/Documents/org info
+PKMS_PROJECT_ROOT=~/Documents/org pkms info
+pkms init-config --project ~/Documents/org
 ```
 
-`--db` wins over `PKMS_DB_ROOT`, which wins over `db_root` in
+`--project` wins over `PKMS_PROJECT_ROOT`, which wins over `default_project` in
 `~/.config/pkms.toml`.
 
 ## Check Database Health

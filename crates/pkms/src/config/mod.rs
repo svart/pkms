@@ -18,6 +18,7 @@ pub use paths::canonicalize_or_abs;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(rename = "default_project")]
     pub db_root: Option<PathBuf>,
     pub new_notes_dir: Option<PathBuf>,
     pub daily_notes_dir: Option<PathBuf>,
@@ -113,24 +114,37 @@ impl Config {
         cli_db: Option<PathBuf>,
         runtime: RuntimeInputs,
     ) -> Result<ResolvedConfig> {
-        let (db_root, db_root_source) = if let Some(db_root) = cli_db {
-            (db_root, "cli")
-        } else if let Some(db_root) = runtime.var_os("PKMS_DB_ROOT").map(PathBuf::from) {
-            (db_root, "env")
-        } else if let Some(db_root) = self.db_root.clone() {
-            (db_root, "config")
-        } else {
-            anyhow::bail!(
-                "No database root specified. Provide --db PATH, set PKMS_DB_ROOT env var, \
-                 or set db_root in ~/.config/pkms.toml"
-            );
-        };
-        // An overriding db root must not inherit absolute note dirs that point into
-        // another database; `Some` holds the config db root being overridden.
-        let overridden_root = self
+        let default = self
             .db_root
             .as_deref()
-            .filter(|_| db_root_source != "config");
+            .map(|path| -> Result<PathBuf> {
+                if let Ok(relative) = path.strip_prefix("~") {
+                    Ok(runtime
+                        .home_dir
+                        .as_deref()
+                        .context("Cannot expand '~' without a home directory")?
+                        .join(relative))
+                } else {
+                    Ok(runtime
+                        .config_dir
+                        .as_deref()
+                        .map_or_else(|| path.to_owned(), |base| base.join(path)))
+                }
+            })
+            .transpose()?;
+        let (db_root, db_root_source) = if let Some(db_root) = cli_db {
+            (db_root, "cli")
+        } else if let Some(db_root) = runtime.var_os("PKMS_PROJECT_ROOT").map(PathBuf::from) {
+            (db_root, "env")
+        } else if let Some(db_root) = &default {
+            (db_root.clone(), "config")
+        } else {
+            anyhow::bail!(
+                "No project root specified. Provide --project PATH, set PKMS_PROJECT_ROOT env var, \
+                 or set default_project in ~/.config/pkms.toml"
+            );
+        };
+        let overridden_root = default.as_deref().filter(|_| db_root_source != "config");
         let resolved = ResolvedConfig {
             db_root: canonicalize_or_abs(&db_root, runtime.current_dir.as_deref()),
             new_notes_dir: rebase_notes_dir(self.new_notes_dir, overridden_root),
@@ -374,6 +388,7 @@ impl ResolvedConfig {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ConfigInfo {
+    #[serde(rename = "project_root")]
     pub db_root: PathBuf,
     pub new_notes_dir: PathBuf,
     pub daily_notes_dir: PathBuf,
@@ -397,7 +412,7 @@ mod tests {
             db_root: Some(PathBuf::from("/config/db")),
             ..Config::default()
         };
-        let runtime = RuntimeInputs::from_values(&[("PKMS_DB_ROOT", "/env/db")]);
+        let runtime = RuntimeInputs::from_values(&[("PKMS_PROJECT_ROOT", "/env/db")]);
 
         let cli = config()
             .resolve(Some(PathBuf::from("/cli/db")), runtime.clone())
@@ -418,7 +433,7 @@ mod tests {
             daily_notes_dir: Some(PathBuf::from("/config/db/roam/daily")),
             ..Config::default()
         };
-        let env = RuntimeInputs::from_values(&[("PKMS_DB_ROOT", "/env/db")]);
+        let env = RuntimeInputs::from_values(&[("PKMS_PROJECT_ROOT", "/env/db")]);
 
         let cli = config()
             .resolve(Some(PathBuf::from("/cli/db")), RuntimeInputs::default())
@@ -626,13 +641,13 @@ mod tests {
     #[test]
     fn test_generate_default_config_with_root() {
         let output = generate_default_config(Some(Path::new("/my/notes")));
-        assert!(output.contains(r#"db_root = "/my/notes""#));
+        assert!(output.contains(r#"default_project = "/my/notes""#));
     }
 
     #[test]
     fn test_generate_default_config_without_root() {
         let output = generate_default_config(None);
-        assert!(output.contains("# db_root ="));
+        assert!(output.contains("# default_project ="));
     }
 
     #[test]
@@ -658,7 +673,7 @@ mod tests {
     #[test]
     fn test_config_load_valid_file() {
         let content = r#"
-db_root = "/test/db"
+default_project = "/test/db"
 new_notes_dir = "notes"
 daily_notes_dir = "daily"
 ignore_patterns = [".attach"]
@@ -711,7 +726,7 @@ fastembed_model_dir = "models/bge-small"
     fn test_agenda_config_rejects_unknown_fields() {
         assert_unknown_config_field_rejected(
             r#"
-db_root = "/test/db"
+default_project = "/test/db"
 
 [agenda]
 open_todo_states = ["TODO"]
@@ -725,7 +740,7 @@ typo = true
     fn test_task_config_rejects_unknown_fields() {
         assert_unknown_config_field_rejected(
             r#"
-db_root = "/test/db"
+default_project = "/test/db"
 
 [tasks]
 inbox = "Inbox"
@@ -739,7 +754,7 @@ unk = "value"
     fn test_rag_config_rejects_unknown_fields() {
         assert_unknown_config_field_rejected(
             r#"
-db_root = "/test/db"
+default_project = "/test/db"
 
 [rag]
 rag_db = ".data/rag.sqlite3"
@@ -792,7 +807,7 @@ rag_database = "typo.sqlite3"
     fn test_global_columns_config_parses() {
         let config: Config = toml::from_str(
             r#"
-db_root = "/test/db"
+default_project = "/test/db"
 columns = ["Id", "Heading"]
 "#,
         )
@@ -810,7 +825,7 @@ columns = ["Id", "Heading"]
     fn test_source_view_columns_config_parses() {
         let config: Config = toml::from_str(
             r#"
-db_root = "/test/db"
+default_project = "/test/db"
 
 [columns.pkms]
 tasks = ["Id", "Heading"]

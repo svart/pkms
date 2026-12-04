@@ -95,7 +95,7 @@ fn test_task_calendar_marks_every_day_in_scheduled_and_deadline_ranges() {
     configure_test_command(&mut command, config_home.path());
     let output = command
         .args([
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "task",
             "calendar",
@@ -146,7 +146,7 @@ fn test_task_calendar_marks_unscheduled_task_on_daily_file_date() {
     configure_test_command(&mut command, config_home.path());
     let output = command
         .args([
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "task",
             "calendar",
@@ -199,7 +199,7 @@ fn test_task_add_help_shows_modifiers() {
 fn test_task_list_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -237,7 +237,7 @@ fn test_task_list_default_json_uses_source_neutral_items() {
 #[test]
 fn test_task_list_text() {
     let (_dir, root) = setup_db();
-    let (stdout, stderr, status) = run(&["--db", root.to_str().unwrap(), "task", "list"]);
+    let (stdout, stderr, status) = run(&["--project", root.to_str().unwrap(), "task", "list"]);
     assert!(status.success(), "task list failed:\n{stdout}\n{stderr}");
     assert!(stdout.contains("Total:"));
     assert!(stdout.contains("High priority task"));
@@ -272,7 +272,7 @@ fn test_task_list_formats_inline_markup_when_terminal_formatting_is_forced() {
     configure_test_command(&mut command, config_home.path());
     let output = command
         .args([
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "task",
             "list",
@@ -301,7 +301,7 @@ fn test_task_list_formats_inline_markup_when_terminal_formatting_is_forced() {
 fn test_task_list_limit_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -319,7 +319,7 @@ fn test_task_list_limit_json() {
 fn test_task_agenda_limit_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -338,7 +338,7 @@ fn test_task_agenda_limit_json() {
 fn test_task_list_group_state_json() {
     let (_dir, root) = setup_db();
     let (task, task_status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -362,7 +362,7 @@ fn test_task_list_group_state_json() {
 fn test_task_list_group_text_uses_boxed_section_delimiters() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "list",
@@ -383,7 +383,7 @@ fn test_task_list_group_text_uses_boxed_section_delimiters() {
 fn test_task_list_rejects_unknown_group_field() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -412,7 +412,7 @@ fn test_task_sort_and_group_validation_keeps_missing_db_precedence() {
         vec!["task", "list", "--group", "unknown"],
         vec!["task", "agenda", "--sort", "unknown"],
     ] {
-        let mut args = vec!["--db", missing, "--output-format", "json"];
+        let mut args = vec!["--project", missing, "--output-format", "json"];
         args.extend(command_args);
 
         let (stdout, _stderr, status) = run(&args);
@@ -436,7 +436,7 @@ fn test_task_list_from_stdin_scopes_to_resolved_note() {
     let (_dir, root) = setup_db();
     let (task_stdout, task_stderr, task_status) = run_pipe(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "resolve",
             "--title",
@@ -445,7 +445,7 @@ fn test_task_list_from_stdin_scopes_to_resolved_note() {
             "ndjson",
         ],
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -475,7 +475,7 @@ fn test_task_list_from_stdin_scopes_to_resolved_note() {
 fn test_task_list_pkms_text_uses_bare_source_ids() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "list",
@@ -501,7 +501,7 @@ fn test_task_list_pkms_text_uses_bare_source_ids() {
 fn test_task_agenda_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -543,7 +543,7 @@ SCHEDULED: <2026-05-29 Fri>
 #[test]
 fn test_task_agenda_text() {
     let (_dir, root) = setup_db();
-    let (stdout, stderr, status) = run(&["--db", root.to_str().unwrap(), "task", "agenda"]);
+    let (stdout, stderr, status) = run(&["--project", root.to_str().unwrap(), "task", "agenda"]);
     assert!(status.success(), "task agenda failed:\n{stdout}\n{stderr}");
     assert!(stdout.contains("High priority task"));
     assert!(stdout.contains("task(s)"));
@@ -767,7 +767,7 @@ SCHEDULED: <{today}>
     )
     .unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -788,7 +788,7 @@ SCHEDULED: <{today}>
 fn test_task_agenda_week_returns_source_neutral_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -838,8 +838,8 @@ SCHEDULED: <{later}>
         ("overdue", "date:overdue"),
         ("upcoming", "date:upcoming"),
     ] {
-        let date_args = ["--db", root, "task", "agenda", date_filter];
-        let shortcut_args = ["--db", root, "task", "agenda", shortcut];
+        let date_args = ["--project", root, "task", "agenda", date_filter];
+        let shortcut_args = ["--project", root, "task", "agenda", shortcut];
         let (expected_stdout, expected_stderr, expected_status) = run(&date_args);
         let (actual_stdout, actual_stderr, actual_status) = run(&shortcut_args);
         assert!(
@@ -854,7 +854,7 @@ SCHEDULED: <{later}>
         assert_eq!(actual_stderr, expected_stderr, "shortcut {shortcut}");
 
         let date_json_args = [
-            "--db",
+            "--project",
             root,
             "--output-format",
             "json",
@@ -863,7 +863,7 @@ SCHEDULED: <{later}>
             date_filter,
         ];
         let shortcut_json_args = [
-            "--db",
+            "--project",
             root,
             "--output-format",
             "json",
@@ -886,7 +886,7 @@ SCHEDULED: <{later}>
 fn test_task_agenda_week_honors_columns() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "agenda",
@@ -914,7 +914,13 @@ fn test_task_agenda_week_honors_columns() {
 fn test_task_list_uses_pkms_task_columns_config() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run_with_config(
-        &["--db", root.to_str().unwrap(), "task", "list", "prio:none"],
+        &[
+            "--project",
+            root.to_str().unwrap(),
+            "task",
+            "list",
+            "prio:none",
+        ],
         r#"
 [columns.pkms]
 tasks = ["Id", "Heading"]
@@ -933,7 +939,13 @@ tasks = ["Id", "Heading"]
 fn test_task_agenda_uses_pkms_agenda_columns_config() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run_with_config(
-        &["--db", root.to_str().unwrap(), "task", "agenda", "week"],
+        &[
+            "--project",
+            root.to_str().unwrap(),
+            "task",
+            "agenda",
+            "week",
+        ],
         r#"
 [columns.pkms]
 agenda = ["Id", "Date", "Heading"]
@@ -954,7 +966,7 @@ fn test_task_columns_can_adjust_current_default_set() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "task",
             "list",
@@ -975,7 +987,7 @@ tasks = ["Id", "Heading"]
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "task",
             "list",
@@ -999,7 +1011,7 @@ tasks = ["Id", "Project", "Heading"]
 fn test_task_columns_report_ambiguous_or_invalid_columns() {
     let (_dir, root) = setup_db();
     let (_stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "list",
@@ -1010,7 +1022,7 @@ fn test_task_columns_report_ambiguous_or_invalid_columns() {
     assert!(stderr.contains("cannot mix"), "stderr:\n{stderr}");
 
     let (_stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "list",
@@ -1041,7 +1053,7 @@ SCHEDULED: <{today}>
     )
     .unwrap();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -1078,7 +1090,7 @@ SCHEDULED: <{later}>
     )
     .unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1103,7 +1115,7 @@ SCHEDULED: <{later}>
 fn test_task_overdue_accepts_limit_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1122,7 +1134,7 @@ fn test_task_list_projects_pkms_uses_project_properties() {
     let (_dir, root) = setup_db();
     add_pkms_project_metadata_note(&root);
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1141,7 +1153,7 @@ fn test_task_list_tags_pkms_uses_filetags_and_heading_tags() {
     let (_dir, root) = setup_db();
     add_pkms_project_metadata_note(&root);
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1172,7 +1184,7 @@ fn test_pkms_task_inherits_note_and_parent_heading_tags() {
     );
 
     let (list, status) = run_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -1193,7 +1205,7 @@ fn test_pkms_task_inherits_note_and_parent_heading_tags() {
 
     let child_id = child["source_id"].as_str().unwrap().to_string();
     let (show, status) = run_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -1212,7 +1224,7 @@ fn test_pkms_task_inherits_note_and_parent_heading_tags() {
 fn test_task_list_accepts_state_tags_type_and_prio_filters() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1253,7 +1265,7 @@ closed_todo_states = ["DONE", "DROPPED"]
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "--output-format",
             "json",
@@ -1269,7 +1281,7 @@ closed_todo_states = ["DONE", "DROPPED"]
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "--output-format",
             "json",
@@ -1307,7 +1319,7 @@ fn test_task_list_accepts_comma_separated_prio_filter() {
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1331,7 +1343,7 @@ fn test_task_list_accepts_project_filter() {
     let (_dir, root) = setup_db();
     add_pkms_project_metadata_note(&root);
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1349,7 +1361,7 @@ fn test_task_list_accepts_project_exclusion_filter() {
     let (_dir, root) = setup_db();
     add_pkms_project_metadata_note(&root);
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1368,7 +1380,7 @@ fn test_task_list_accepts_project_exclusion_filter() {
 fn test_task_list_accepts_tag_alias_and_exclusion_filter() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1387,7 +1399,7 @@ fn test_task_list_accepts_tag_alias_and_exclusion_filter() {
 fn test_task_list_accepts_scope_after_and_before_filters() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1406,7 +1418,7 @@ fn test_task_list_accepts_scope_after_and_before_filters() {
 fn test_task_list_source_neutral_sort_supports_file_sort_field() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1427,7 +1439,7 @@ fn test_task_list_source_neutral_sort_supports_file_sort_field() {
 fn test_task_list_pkms_default_rejects_unknown_sort_field() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1451,7 +1463,7 @@ fn test_task_list_pkms_default_rejects_unknown_sort_field() {
 fn test_task_list_rejects_unknown_sort_field() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1476,7 +1488,7 @@ fn test_task_list_rejects_unknown_sort_field() {
 fn test_task_list_pkms_default_rejects_empty_sort_field() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1574,7 +1586,7 @@ fn test_task_list_group_sorts_tasks_inside_each_group() {
 fn test_task_agenda_source_neutral_sort_supports_date_sort_fields() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1593,7 +1605,7 @@ fn test_task_agenda_source_neutral_sort_supports_date_sort_fields() {
 fn test_task_agenda_pkms_default_rejects_unknown_sort_field() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1637,7 +1649,7 @@ SCHEDULED: <{upcoming}>
     .unwrap();
 
     let (today_tasks, today_status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1649,7 +1661,7 @@ SCHEDULED: <{upcoming}>
     assert!(task_titles(&today_tasks).contains(&"Filter today task".to_string()));
 
     let (upcoming_tasks, upcoming_status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1663,7 +1675,7 @@ SCHEDULED: <{upcoming}>
     assert!(!upcoming_titles.contains(&"Filter today task".to_string()));
 
     let (week_tasks, week_status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1696,7 +1708,7 @@ SCHEDULED: <{upcoming}>
     .unwrap();
 
     let (exact_tasks, exact_status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1711,7 +1723,7 @@ SCHEDULED: <{upcoming}>
     assert!(!exact_titles.contains(&"Parent task".to_string()));
 
     let (overdue_tasks, overdue_status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1723,7 +1735,7 @@ SCHEDULED: <{upcoming}>
     assert!(task_titles(&overdue_tasks).contains(&"High priority task".to_string()));
 
     let (upcoming_tasks, upcoming_status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1759,7 +1771,7 @@ SCHEDULED: <{upcoming}>
     .unwrap();
 
     let (tasks, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1882,7 +1894,7 @@ SCHEDULED: <{later_date}>
 fn test_task_metadata_rejects_non_source_filters() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -1907,7 +1919,7 @@ fn test_task_list_metadata_text_omits_id_column() {
     let (_dir, root) = setup_db();
     add_pkms_project_metadata_note(&root);
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "list",
@@ -1953,7 +1965,7 @@ SCHEDULED: <2026-06-01 Mon>
 
 fn pkms_task_id_for_title(root: &std::path::Path, title: &str) -> String {
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2004,7 +2016,7 @@ fn assert_metadata_row(v: &serde_json::Value, source: &str, name: &str) {
 fn test_task_list_ndjson() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -2179,7 +2191,7 @@ DEADLINE: <2024-01-01 Mon>
 fn test_task_show_accepts_numeric_id() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2199,7 +2211,7 @@ fn test_task_show_includes_desc_body_from_added_final_task() {
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root,
             "task",
             "add",
@@ -2211,7 +2223,8 @@ fn test_task_show_includes_desc_body_from_added_final_task() {
     );
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
 
-    let (stdout, stderr, status) = run_with_config(&["--db", root, "task", "show", "1"], &config);
+    let (stdout, stderr, status) =
+        run_with_config(&["--project", root, "task", "show", "1"], &config);
     assert!(status.success(), "task show failed:\n{stdout}\n{stderr}");
     assert!(
         stdout.contains(
@@ -2220,7 +2233,15 @@ fn test_task_show_includes_desc_body_from_added_final_task() {
         "stdout:\n{stdout}"
     );
 
-    let args = ["--db", root, "--output-format", "json", "task", "show", "1"];
+    let args = [
+        "--project",
+        root,
+        "--output-format",
+        "json",
+        "task",
+        "show",
+        "1",
+    ];
     let (stdout, stderr, status) = run_with_config(&args, &config);
     assert!(
         status.success(),
@@ -2247,7 +2268,13 @@ fn test_task_show_formats_inline_markup_when_terminal_formatting_is_forced() {
     let mut command = std::process::Command::new(pkms_binary());
     configure_test_command(&mut command, config_home.path());
     let output = command
-        .args(["--db", db.root().to_str().unwrap(), "task", "1", "show"])
+        .args([
+            "--project",
+            db.root().to_str().unwrap(),
+            "task",
+            "1",
+            "show",
+        ])
         .env("CLICOLOR_FORCE", "1")
         .output()
         .unwrap();
@@ -2343,7 +2370,7 @@ fn test_task_show_includes_non_task_parent_headings() {
 fn test_task_open_accepts_pkms_id_form() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "1",
@@ -2359,7 +2386,7 @@ fn test_task_open_accepts_pkms_id_form() {
 fn test_task_state_dry_run_does_not_edit_file() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2386,7 +2413,7 @@ fn test_task_state_dry_run_does_not_edit_file() {
 fn test_task_state_text_starts_with_task_title() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         "1",
@@ -2408,7 +2435,7 @@ fn test_task_state_text_starts_with_task_title() {
 fn test_task_state_writes_canonical_config_spelling() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2432,7 +2459,7 @@ fn test_task_state_writes_canonical_config_spelling() {
 fn test_task_done_writes_closed_state() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2614,7 +2641,7 @@ fn test_task_json_stdout_stays_parseable_when_task_ids_change() {
 fn test_task_state_rejects_unknown_state() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2633,7 +2660,7 @@ fn test_task_mod_pkms_accepts_state_modifier() {
     let (_dir, root) = setup_db();
     let task_id = pkms_task_id_for_title(&root, "High priority task");
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2659,7 +2686,7 @@ fn test_task_mod_pkms_accepts_state_modifier() {
 fn test_task_mod_pkms_sets_and_clears_scheduled_date() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2674,7 +2701,7 @@ fn test_task_mod_pkms_sets_and_clears_scheduled_date() {
     assert_eq!(v["item"]["scheduled"]["date"], "2026-07-01");
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2724,7 +2751,7 @@ fn test_task_mod_planning_line_shift_does_not_warn_when_task_ids_stay_stable() {
 fn test_task_mod_pkms_sets_deadline_date() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -2765,7 +2792,7 @@ fn test_task_mod_pkms_assumes_today_for_time_without_date() {
 fn test_task_mod_pkms_accepts_add_style_metadata_modifiers() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3025,7 +3052,7 @@ SCHEDULED: <{today}>
     )
     .unwrap();
     let (list, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3042,7 +3069,7 @@ SCHEDULED: <{today}>
         .map(str::to_string)
         .unwrap();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         &id,
@@ -3061,7 +3088,7 @@ fn test_task_mod_pkms_no_changes_prints_message_and_exits_nonzero() {
     let (_dir, root) = setup_db();
     let task_id = pkms_task_id_for_title(&root, "High priority task");
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "task",
         &task_id,
@@ -3079,7 +3106,7 @@ fn test_task_mod_pkms_no_changes_prints_message_and_exits_nonzero() {
 fn test_task_mod_rejects_implicit_title_text() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3100,7 +3127,7 @@ fn test_task_mod_rejects_implicit_title_text() {
 fn test_task_mod_rejects_unknown_modifier() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3136,7 +3163,7 @@ SCHEDULED: <2026-05-24 Sun 09:30 +1w -1d>
     )
     .unwrap();
     let (list, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3153,7 +3180,7 @@ SCHEDULED: <2026-05-24 Sun 09:30 +1w -1d>
         .map(str::to_string)
         .unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3187,7 +3214,7 @@ SCHEDULED: <2026-05-24 Sun 09:30 +1w -1d>
     )
     .unwrap();
     let (list, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3205,7 +3232,7 @@ SCHEDULED: <2026-05-24 Sun 09:30 +1w -1d>
         .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3225,7 +3252,7 @@ SCHEDULED: <2026-05-24 Sun 09:30 +1w -1d>
 fn test_task_postpone_pkms_non_recurring_task_fails() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3244,7 +3271,7 @@ fn test_task_postpone_pkms_non_recurring_task_fails() {
 fn test_task_postpone_rejects_date_alias() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3269,7 +3296,7 @@ fn test_task_postpone_rejects_date_alias() {
 fn test_task_inbox_pkms_requires_configured_inbox() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -3302,7 +3329,7 @@ fn test_task_inbox_pkms_uses_configured_note() {
     let config = format!("{TEST_CONFIG}\n[tasks]\ninbox = \"Inbox\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3338,7 +3365,7 @@ fn test_task_add_defaults_to_pkms_inbox() {
     let config = format!("{TEST_CONFIG}\n[tasks]\ninbox = \"Capture Inbox\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3380,7 +3407,7 @@ fn test_task_add_pkms_accepts_state_modifier() {
     let config = format!("{TEST_CONFIG}\n[tasks]\ninbox = \"Capture Inbox\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3418,7 +3445,7 @@ fn test_task_add_pkms_accepts_scheduled_and_deadline_times() {
     let config = format!("{TEST_CONFIG}\n[tasks]\ninbox = \"Capture Inbox\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3452,7 +3479,7 @@ fn test_task_add_pkms_assumes_today_for_times_without_dates() {
     let config = format!("{TEST_CONFIG}\n[tasks]\ninbox = \"Inbox\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "--output-format",
             "json",
@@ -3500,7 +3527,7 @@ fn test_task_add_pkms_accepts_modifiers_and_note_target() {
     let tomorrow = org_date(1);
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3667,7 +3694,7 @@ fn test_task_add_pkms_accepts_weekday_and_word_prefix_dates() {
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3690,7 +3717,7 @@ fn test_task_add_pkms_accepts_weekday_and_word_prefix_dates() {
 
     let (stdout, _stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3740,7 +3767,7 @@ Existing plan
     let config = format!("{TEST_CONFIG}\n[tasks]\ninbox = \"daily\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3775,7 +3802,7 @@ fn test_task_add_daily_inbox_uses_configured_daily_notes_dir() {
     );
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3849,7 +3876,7 @@ fn test_task_add_daily_inbox_prefers_configured_daily_notes_dir_over_other_daily
         format!("daily_notes_dir = \"roam/dailies\"\n{TEST_CONFIG}\n[tasks]\ninbox = \"daily\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -3894,7 +3921,7 @@ fn test_task_inbox_daily_lists_only_today_inbox_section() {
     let config = format!("{TEST_CONFIG}\n[tasks]\ninbox = \"daily\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",

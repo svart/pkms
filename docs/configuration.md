@@ -16,7 +16,7 @@ with either a top-level `columns = [...]` list or the source-specific
 `[columns.*]` sections shown below.
 
 ```toml
-db_root = "/home/user/Documents/org"
+default_project = "/home/user/Documents/org"
 new_notes_dir = "roam"
 daily_notes_dir = "roam/daily"
 ignore_patterns = [".attach", "*.bak"]
@@ -41,25 +41,29 @@ embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 fastembed_model_dir = "models/paraphrase-multilingual-MiniLM-L12-v2"
 ```
 
-Generate a starter file with `pkms init-config`, or write a `db_root` value at
-generation time with `pkms init-config --db PATH`.
+Generate a starter file with `pkms init-config`, or write a `default_project` value at
+generation time with `pkms init-config --project PATH`.
 
 ## Database And Note Paths
 
 These options identify the org-roam database and the directories used for new
-notes and daily notes. Relative directory values are resolved under `db_root`.
+notes and daily notes. Relative directory values are resolved under the chosen project root.
+The default project path itself is relative to the user config file. The
+root's `.pkms.toml` can set `new_notes_dir`, `daily_notes_dir`, and
+`ignore_patterns`, and supplies its own `[agenda]`, `[tasks]`, and
+`[columns]` settings when present.
 
 | Configuration option | Environment variable | CLI flag | Notes |
 |---|---|---|---|
-| `db_root` | `PKMS_DB_ROOT` | global `--db PATH` | Automatic database selection uses `--db`, then `PKMS_DB_ROOT`, then the nearest `.pkms.toml` directory, then the personal `db_root`. |
+| `default_project` | `PKMS_PROJECT_ROOT` | global `--project PATH` | Automatic database selection uses `--project`, then `PKMS_PROJECT_ROOT`, then the nearest `.pkms.toml` directory, then the configured `default_project`. |
 | `new_notes_dir` | - | - | Directory for `pkms new --create`. Defaults to `roam`. |
 | `daily_notes_dir` | - | - | Directory for daily notes when `[tasks].inbox = "daily"`. Defaults to `new_notes_dir`. |
 | `ignore_patterns` | - | - | Glob-style patterns skipped during recursive `.org` discovery. |
 
 Relative `new_notes_dir` and `daily_notes_dir` values resolve against the
-effective db root. When `--db` or `PKMS_DB_ROOT` overrides the config `db_root`,
-absolute values inside the config `db_root` are re-rooted onto the selected
-database (`/notes/roam` becomes `<--db>/roam`), and absolute values outside it
+effective db root. When `--project` or `PKMS_PROJECT_ROOT` overrides the configured default,
+absolute values inside the configured default root are re-rooted onto the selected
+database (`/notes/roam` becomes `<--project>/roam`), and absolute values outside it
 fall back to the defaults, so an explicit database never receives new notes
 in another one.
 
@@ -131,7 +135,7 @@ remains parseable for text, JSON, and NDJSON consumers.
 Examples:
 
 ```bash
-PKMS_LOG=debug pkms --db ~/Documents/org task agenda
+PKMS_LOG=debug pkms --project ~/Documents/org task agenda
 PKMS_LOG=pkms::config=debug pkms info
 PKMS_LOG_FORMAT=json PKMS_LOG=debug pkms --output-format json info
 ```
@@ -157,7 +161,7 @@ Put the personal database's outgoing links in `~/.config/pkms.toml`.
 Each entry maps a source name to a local workspace directory.
 
 ```toml
-db_root = "/home/user/Documents/org"
+default_project = "/home/user/Documents/org"
 
 [links]
 phd = "~/work/phd"
@@ -198,8 +202,8 @@ table enables the personal workspace. Run `pkms info` to see the effective
 sources and the chain by which PKMS reached each one.
 
 Use `--workspace pkms` or `--workspace NAME` with a name from the user links
-to select a workspace explicitly. `--db`, `PKMS_DB_ROOT`, and `serve --path`
-bypass automatic workspace selection. For example, use `pkms --db PATH check`
+to select a workspace explicitly. `--project`, `PKMS_PROJECT_ROOT`, and `serve --path`
+bypass automatic workspace selection. For example, use `pkms --project PATH check`
 to check only that Org database. Indexing and mutations operate on a single
 owning source.
 

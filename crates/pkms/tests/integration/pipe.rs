@@ -5,9 +5,16 @@ fn test_pipe_query_to_get() {
     let (_dir, root) = setup_db();
     let db = root.to_str().unwrap();
     let (stdout, status) = run_pipe_ndjson(
-        &["--db", db, "--output-format", "ndjson", "query", "Note"],
         &[
-            "--db",
+            "--project",
+            db,
+            "--output-format",
+            "ndjson",
+            "query",
+            "Note",
+        ],
+        &[
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -32,7 +39,7 @@ fn test_pipe_resolve_to_get() {
     let db = root.to_str().unwrap();
     let (stdout, status) = run_pipe_ndjson(
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -41,7 +48,7 @@ fn test_pipe_resolve_to_get() {
             "Note",
         ],
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -65,9 +72,9 @@ fn test_pipe_orphans_to_get() {
     let (_dir, root) = setup_db();
     let db = root.to_str().unwrap();
     let (stdout, status) = run_pipe_ndjson(
-        &["--db", db, "--output-format", "ndjson", "orphans"],
+        &["--project", db, "--output-format", "ndjson", "orphans"],
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -92,7 +99,7 @@ fn test_pipe_resolve_to_suggest() {
     let db = root.to_str().unwrap();
     let (stdout, status) = run_pipe_ndjson(
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -101,7 +108,7 @@ fn test_pipe_resolve_to_suggest() {
             "Note",
         ],
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -136,7 +143,7 @@ fn test_pipe_resolve_to_validate() {
     let db = root.to_str().unwrap();
     let (stdout, status) = run_pipe_ndjson(
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -145,7 +152,7 @@ fn test_pipe_resolve_to_validate() {
             "Note",
         ],
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -178,7 +185,7 @@ fn test_pipe_resolve_to_task_list() {
     let db = root.to_str().unwrap();
     let (stdout, status) = run_pipe_ndjson(
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -187,7 +194,7 @@ fn test_pipe_resolve_to_task_list() {
             "Agenda Item",
         ],
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -216,7 +223,7 @@ fn test_pipe_suggest_to_get() {
     let db = root.to_str().unwrap();
     let (stdout, status) = run_pipe_ndjson(
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",
@@ -226,7 +233,7 @@ fn test_pipe_suggest_to_get() {
             "1",
         ],
         &[
-            "--db",
+            "--project",
             db,
             "--output-format",
             "ndjson",

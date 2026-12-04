@@ -15,7 +15,7 @@ fn test_resolve_applies_shared_scope_filters() {
     );
 
     let (value, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -38,8 +38,13 @@ fn test_resolve_applies_shared_scope_filters() {
 #[test]
 fn test_resolve_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) =
-        run(&["--db", root.to_str().unwrap(), "resolve", "--title", "Note"]);
+    let (stdout, _stderr, status) = run(&[
+        "--project",
+        root.to_str().unwrap(),
+        "resolve",
+        "--title",
+        "Note",
+    ]);
     assert!(status.success());
     assert!(stdout.contains("Note A") || stdout.contains("Total:"));
 }
@@ -48,7 +53,7 @@ fn test_resolve_human() {
 fn test_resolve_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -68,7 +73,7 @@ fn test_resolve_json() {
 fn test_resolve_ndjson() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -87,7 +92,7 @@ fn test_resolve_ndjson() {
 fn test_resolve_query() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -135,7 +140,7 @@ closed_todo_states = ["DONE"]
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -165,7 +170,7 @@ closed_todo_states = ["DONE"]
 fn test_resolve_fields_human() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "resolve",
         "--title",
@@ -181,7 +186,7 @@ fn test_resolve_fields_human() {
 fn test_resolve_fields_ndjson() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -204,7 +209,7 @@ fn test_resolve_fields_ndjson() {
 fn test_resolve_tags_matches_category() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -249,7 +254,7 @@ fn test_resolve_heading_uuid() {
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -306,7 +311,7 @@ fn test_resolve_title_match_modes() {
     let db = root.to_str().unwrap();
 
     let (value, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -326,7 +331,7 @@ fn test_resolve_title_match_modes() {
     );
 
     let (value, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -340,7 +345,7 @@ fn test_resolve_title_match_modes() {
     assert!(!titles_and_kinds(&value).contains(&("Paragraph".into(), "substring".into())));
 
     let (value, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -359,7 +364,7 @@ fn test_resolve_repeated_titles_ndjson_tags_each_query() {
     write_graph_notes(&root);
 
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",

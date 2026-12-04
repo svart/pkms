@@ -65,7 +65,7 @@ fn setup_test_config_home() -> tempfile::TempDir {
 fn configure_test_command(command: &mut Command, config_home: &Path) {
     command
         .env("XDG_CONFIG_HOME", config_home)
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .env_remove("PKMS_LOG")
         .env_remove("PKMS_LOG_FORMAT")
         .env_remove("PKMS_LOG_HTTP");
@@ -655,14 +655,14 @@ impl TestDb {
     }
 
     pub fn run(&self, args: &[&str]) -> (String, String, ExitStatus) {
-        let mut command_args = vec!["--db", self.root.to_str().unwrap()];
+        let mut command_args = vec!["--project", self.root.to_str().unwrap()];
         command_args.extend_from_slice(args);
         run(&command_args)
     }
 
     pub fn run_json(&self, args: &[&str]) -> (serde_json::Value, ExitStatus) {
         let mut command_args = vec![
-            "--db",
+            "--project",
             self.root.to_str().unwrap(),
             "--output-format",
             "json",

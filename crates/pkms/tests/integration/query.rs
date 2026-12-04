@@ -35,7 +35,7 @@ fn test_query_applies_shared_scope_filters_before_limits() {
     }
 
     let (value, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -59,7 +59,7 @@ fn test_query_applies_shared_scope_filters_before_limits() {
     );
 
     let (future, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -78,7 +78,7 @@ fn test_scope_rejects_conflicting_daily_modes_and_invalid_dates() {
     let db = root.to_str().unwrap();
 
     let (_, _, conflict) = run(&[
-        "--db",
+        "--project",
         db,
         "query",
         "needle",
@@ -88,7 +88,7 @@ fn test_scope_rejects_conflicting_daily_modes_and_invalid_dates() {
     assert!(!conflict.success());
 
     let (_, _, invalid_date) = run(&[
-        "--db",
+        "--project",
         db,
         "query",
         "needle",
@@ -130,7 +130,7 @@ closed_todo_states = ["DONE"]
 
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -155,7 +155,7 @@ closed_todo_states = ["DONE"]
 #[test]
 fn test_query_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "query", "Note"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "query", "Note"]);
     assert!(status.success());
     assert!(stdout.contains("Note A"));
 }
@@ -164,7 +164,7 @@ fn test_query_human() {
 fn test_query_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -197,7 +197,7 @@ needle five
     );
 
     let (bounded, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -216,7 +216,7 @@ needle five
     );
 
     let (limited, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -236,7 +236,7 @@ needle five
     );
 
     let (unbounded, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -261,7 +261,7 @@ fn test_query_rejects_conflicting_or_zero_match_limits() {
     let db = root.to_str().unwrap();
 
     let (_stdout, _stderr, conflict) = run(&[
-        "--db",
+        "--project",
         db,
         "query",
         "needle",
@@ -271,8 +271,14 @@ fn test_query_rejects_conflicting_or_zero_match_limits() {
     ]);
     assert!(!conflict.success());
 
-    let (_stdout, _stderr, zero) =
-        run(&["--db", db, "query", "needle", "--max-matches-per-note", "0"]);
+    let (_stdout, _stderr, zero) = run(&[
+        "--project",
+        db,
+        "query",
+        "needle",
+        "--max-matches-per-note",
+        "0",
+    ]);
     assert!(!zero.success());
 }
 
@@ -280,7 +286,7 @@ fn test_query_rejects_conflicting_or_zero_match_limits() {
 fn test_query_missing_terms_json_error() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -295,7 +301,7 @@ fn test_query_missing_terms_json_error() {
 fn test_query_ndjson() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -313,7 +319,7 @@ fn test_query_ndjson() {
 fn test_query_scope_tags() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "query",
         "learning",
@@ -328,7 +334,7 @@ fn test_query_scope_tags() {
 fn test_query_limit() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -349,7 +355,7 @@ fn test_query_limit() {
 fn test_query_content_only() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "query",
         "Content",
@@ -384,7 +390,7 @@ This body has unique-primary-content-needle.
     );
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -411,7 +417,7 @@ This body has unique-primary-content-needle.
 fn test_query_title_only() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -433,7 +439,7 @@ fn test_query_title_only() {
 fn test_query_no_results() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "query",
         "zzzzzzzzzznonexistent",
@@ -449,7 +455,7 @@ fn test_query_no_results() {
 fn test_query_content_merge() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -486,7 +492,7 @@ fn test_query_content_text_truncation() {
         ),
     );
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "query",
         "secret",

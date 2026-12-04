@@ -10,15 +10,18 @@ pub(super) fn default_closed_todo_states() -> Vec<String> {
 
 pub fn generate_default_config(db_root: Option<&Path>) -> String {
     let root_line = match db_root {
-        Some(p) => format!(r#"db_root = "{}""#, p.display()),
-        None => r#"# db_root = "/path/to/your/org/directory""#.to_string(),
+        Some(p) => format!(
+            "default_project = {}",
+            toml::Value::String(p.to_string_lossy().into_owned())
+        ),
+        None => r#"# default_project = "/path/to/your/project""#.to_string(),
     };
 
     format!(
         r#"# pkms configuration
 {root_line}
 
-# Directory where new notes are created (relative to db_root or absolute)
+# Directory where new notes are created (relative to the project root or absolute)
 # new_notes_dir = "roam"
 
 # Directory where daily notes are created (defaults to new_notes_dir)
@@ -46,7 +49,7 @@ pub fn generate_default_config(db_root: Option<&Path>) -> String {
 # open_todo_states = ["TODO"]
 # closed_todo_states = ["DONE"]
 
-# RAG retrieval index configuration. Relative paths are resolved under db_root.
+# RAG retrieval index configuration. Relative paths are resolved under the project root.
 # [rag]
 # rag_db = ".data/pkms-rag.sqlite3"
 # embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"

@@ -779,8 +779,10 @@ def main():
             (root / f"{i}.org").write_text(note(i, f"Fixture {i}", body))
         (root / "daily").mkdir()
         (root / "daily" / "fixture.org").write_text(note(501, "Daily fixture"))
-        app = subprocess.Popen([args.binary.resolve(), "--db", root, "serve", "--port", "0"],
-                               stdout=subprocess.PIPE, text=True)
+        app = subprocess.Popen(
+            [args.binary.resolve(), "--project", root, "serve", "--port", "0"],
+            stdout=subprocess.PIPE, text=True, env={**os.environ, "XDG_CONFIG_HOME": str(root)},
+        )
         with socket.socket() as free_port:
             free_port.bind(("127.0.0.1", 0))
             port = free_port.getsockname()[1]

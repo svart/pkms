@@ -40,7 +40,7 @@ pub(crate) fn resolve_linked(
             .personal_root
             .clone()
             .map(|root| (PERSONAL.to_owned(), root))
-            .context("Set db_root in pkms.toml to use the personal workspace")
+            .context("Set default_project in pkms.toml to use the personal workspace")
     };
     let start = if let Some(name) = requested {
         if name == PERSONAL && config.links.is_some() {
@@ -73,7 +73,12 @@ pub(crate) fn resolve_linked(
         }
         if local.is_some() {
             local
-        } else if config.links.is_some() {
+        } else if config.links.is_some()
+            || graph
+                .personal_root
+                .as_deref()
+                .is_some_and(|root| root.join(crate::config::project::PROJECT_CONFIG).is_file())
+        {
             Some(select_personal()?)
         } else {
             None
@@ -147,7 +152,7 @@ impl LinkedConfig<'_> {
                 ..source
             };
             if source.unavailable.is_none() {
-                let (links, base) = if personal {
+                let (links, base) = if personal && local.links.is_none() {
                     (self.config.links.clone(), self.config_dir)
                 } else {
                     (local.links, source.root.as_path())

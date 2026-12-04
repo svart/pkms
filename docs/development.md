@@ -17,7 +17,7 @@ from the current checkout first:
 
 ```bash
 cargo build
-target/debug/pkms --db <db-root> <command>
+target/debug/pkms --project <db-root> <command>
 ```
 
 Do not rely on an installed `pkms` binary unless the report is specifically

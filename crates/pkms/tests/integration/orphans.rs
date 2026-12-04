@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn test_orphans_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "orphans"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "orphans"]);
     assert!(status.success());
     assert!(stdout.contains("Orphan Note"));
 }
@@ -12,7 +12,7 @@ fn test_orphans_human() {
 fn test_orphans_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -41,7 +41,7 @@ fn test_orphans_json() {
 fn test_orphans_excludes_dailies_by_default() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -65,7 +65,7 @@ fn test_orphans_excludes_dailies_by_default() {
 fn test_orphans_with_dailies_includes_daily_notes() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -106,7 +106,7 @@ fn test_orphans_applies_shared_tag_and_path_filters() {
     );
 
     let (value, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -125,7 +125,7 @@ fn test_orphans_applies_shared_tag_and_path_filters() {
 fn test_orphans_ndjson() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "ndjson",

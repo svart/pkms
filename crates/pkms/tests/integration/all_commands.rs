@@ -40,7 +40,7 @@ fn test_all_commands_json() {
     let cases: Vec<(Vec<String>, bool)> = vec![
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -50,7 +50,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -60,7 +60,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -70,7 +70,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -83,7 +83,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -94,7 +94,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -105,7 +105,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -115,7 +115,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -127,7 +127,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -138,7 +138,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -150,7 +150,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -161,7 +161,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -173,7 +173,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -184,7 +184,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -195,7 +195,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -208,7 +208,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -219,7 +219,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -230,7 +230,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -241,7 +241,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -252,7 +252,7 @@ fn test_all_commands_json() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "json".into(),
@@ -286,7 +286,7 @@ fn test_non_stream_commands_ndjson_emit_single_json_line() {
     let cases: Vec<(Vec<String>, bool)> = vec![
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "ndjson".into(),
@@ -296,7 +296,7 @@ fn test_non_stream_commands_ndjson_emit_single_json_line() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "ndjson".into(),
@@ -306,7 +306,7 @@ fn test_non_stream_commands_ndjson_emit_single_json_line() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "ndjson".into(),
@@ -318,7 +318,7 @@ fn test_non_stream_commands_ndjson_emit_single_json_line() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "ndjson".into(),
@@ -329,7 +329,7 @@ fn test_non_stream_commands_ndjson_emit_single_json_line() {
         ),
         (
             vec![
-                "--db".into(),
+                "--project".into(),
                 db.clone(),
                 "--output-format".into(),
                 "ndjson".into(),

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn test_info_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "info"]);
+    let (stdout, _stderr, status) = run(&["--project", root.to_str().unwrap(), "info"]);
     assert!(status.success());
     assert!(stdout.contains("db_root") || stdout.contains("config"));
 }
@@ -12,7 +12,7 @@ fn test_info_human() {
 fn test_info_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",

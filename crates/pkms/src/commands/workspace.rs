@@ -22,10 +22,7 @@ mod retrieval;
 #[cfg(feature = "web")]
 mod web;
 
-pub(crate) fn implicit_scope(cli: &Cli, runtime: &RuntimeInputs) -> bool {
-    if cli.db.is_some() || runtime.var_os("PKMS_DB_ROOT").is_some() {
-        return false;
-    }
+pub(crate) fn implicit_scope(cli: &Cli) -> bool {
     match &cli.command {
         Command::Info
         | Command::Query(_)

@@ -3,8 +3,13 @@ use super::*;
 #[test]
 fn test_path_human() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) =
-        run(&["--db", root.to_str().unwrap(), "path", "Note A", "Note C"]);
+    let (stdout, _stderr, status) = run(&[
+        "--project",
+        root.to_str().unwrap(),
+        "path",
+        "Note A",
+        "Note C",
+    ]);
     assert!(status.success());
     assert!(stdout.contains("2 hop"));
 }
@@ -13,7 +18,7 @@ fn test_path_human() {
 fn test_path_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -32,7 +37,7 @@ fn test_path_json() {
 fn test_path_not_found() {
     let (_dir, root) = setup_db();
     let (_stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "path",
         "Nonexistent",

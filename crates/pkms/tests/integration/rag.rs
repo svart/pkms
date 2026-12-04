@@ -32,7 +32,7 @@ fn test_rag_index_rejects_unknown_embedding_device() {
             "PKMS_RAG_FASTEMBED_MODEL_DIR",
             db.root().join("missing-model"),
         )
-        .args(["rag", "index", "--db"])
+        .args(["rag", "index", "--project"])
         .arg(db.root())
         .arg("--rag-db")
         .arg(db.root().join("rag.sqlite3"))
@@ -54,7 +54,7 @@ fn test_rag_index_reports_required_gpu_failure() {
         .env("PKMS_RAG_EMBEDDING_DEVICE", "gpu")
         .env("PKMS_RAG_EMBEDDING_PROVIDER", "fastembed")
         .env("PKMS_RAG_OPENVINO_PLUGIN", db.root().join("missing-plugin"))
-        .args(["rag", "index", "--db"])
+        .args(["rag", "index", "--project"])
         .arg(db.root())
         .arg("--rag-db")
         .arg(db.root().join("rag.sqlite3"))
@@ -103,7 +103,7 @@ fn test_rag_search_and_retrieve_apply_shared_scope_filters() {
     }
     let rag_db = db.root().join("rag.sqlite3");
     let (_, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -114,7 +114,7 @@ fn test_rag_search_and_retrieve_apply_shared_scope_filters() {
 
     for command in ["search", "retrieve"] {
         let (value, status) = run_hash_json(&[
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "--output-format",
             "json",
@@ -158,7 +158,7 @@ fn test_tag_suggestions_apply_shared_scope_filters() {
     );
     let rag_db = db.root().join("rag.sqlite3");
     let (_, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -168,7 +168,7 @@ fn test_tag_suggestions_apply_shared_scope_filters() {
     assert!(status.success(), "index failed: {stderr}");
 
     let (value, status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -201,7 +201,7 @@ fn test_rag_status_json_empty_index() {
     let db = TestDb::clean();
     let rag_db = db.root().join("rag.sqlite3");
     let (value, status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -233,7 +233,7 @@ fn test_rag_status_reports_source_index_completeness() {
     db.write_roam("excluded.org", "#+title: Missing note ID\n\nBody.\n");
     let rag_db = db.root().join("rag.sqlite3");
     let (_, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -243,7 +243,7 @@ fn test_rag_status_reports_source_index_completeness() {
     assert!(status.success(), "index failed: {stderr}");
 
     let (indexed, status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -256,7 +256,7 @@ fn test_rag_status_reports_source_index_completeness() {
     let last_indexed_at = indexed["last_indexed_at"].as_i64().unwrap();
     let indexed_at = chrono::DateTime::from_timestamp(last_indexed_at, 0).unwrap();
     let (stdout, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "text",
@@ -282,7 +282,7 @@ fn test_rag_status_reports_source_index_completeness() {
         ":PROPERTIES:\n:ID:       26262626-2626-4626-8626-262626262626\n:END:\n#+title: Missing From Index\n\nNew body.\n",
     );
     let (drifted, status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -312,7 +312,7 @@ fn test_rag_status_reports_notes_changed_since_index() {
     );
     let rag_db = db.root().join("rag.sqlite3");
     let (_, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -321,7 +321,7 @@ fn test_rag_status_reports_notes_changed_since_index() {
     ]);
     assert!(status.success(), "index failed: {stderr}");
     let status_args = [
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -359,7 +359,7 @@ fn test_rag_index_and_status_share_configured_ignore_patterns() {
     );
     let rag_db = db.root().join("rag.sqlite3");
     let config = format!(
-        "db_root = \"{}\"\nignore_patterns = [\"ignored\"]\n\n[rag]\nrag_db = \"{}\"\n\n{TEST_CONFIG}",
+        "default_project = \"{}\"\nignore_patterns = [\"ignored\"]\n\n[rag]\nrag_db = \"{}\"\n\n{TEST_CONFIG}",
         db.root().display(),
         rag_db.display()
     );
@@ -382,7 +382,7 @@ fn test_rag_ingest_search_and_retrieve_json() {
     let fixture = rag_fixture();
 
     let (ingest, ingest_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -397,7 +397,7 @@ fn test_rag_ingest_search_and_retrieve_json() {
     assert_eq!(ingest["embeddings_computed"], 2);
 
     let (search, search_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -420,7 +420,7 @@ fn test_rag_ingest_search_and_retrieve_json() {
     assert!(search["results"][0].get("note_id").is_none());
 
     let (retrieve, retrieve_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -447,7 +447,7 @@ fn test_rag_retrieve_text_uses_readable_chunk_layout() {
     let fixture = rag_fixture();
 
     let (_, ingest_stderr, ingest_status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "ingest",
@@ -458,7 +458,7 @@ fn test_rag_retrieve_text_uses_readable_chunk_layout() {
     assert!(ingest_status.success(), "ingest failed: {ingest_stderr}");
 
     let (stdout, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "retrieve",
@@ -519,7 +519,7 @@ Semantic retrieval workflow for local notes.
     );
     let rag_db = db.root().join("rag.sqlite3");
     let (_, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -530,7 +530,7 @@ Semantic retrieval workflow for local notes.
 
     let before = std::fs::read_to_string(&target_path).unwrap();
     let (preview, preview_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -547,7 +547,7 @@ Semantic retrieval workflow for local notes.
     assert_eq!(std::fs::read_to_string(&target_path).unwrap(), before);
 
     let ndjson_args = [
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "ndjson",
@@ -568,7 +568,7 @@ Semantic retrieval workflow for local notes.
     assert!(records[0].get("suggestions").is_none());
 
     let (applied, apply_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -615,7 +615,7 @@ Discuss the local retrieval workflow.
     );
     let rag_db = db.root().join("rag.sqlite3");
     let (_, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -625,7 +625,7 @@ Discuss the local retrieval workflow.
     assert!(status.success(), "index failed: {stderr}");
 
     let (output, tag_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -667,7 +667,7 @@ Body.
     );
     let rag_db = db.root().join("empty.sqlite3");
     let (stdout, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "tags",
         "suggest",
@@ -680,7 +680,7 @@ Body.
     assert!(stderr.contains("run `pkms rag index` first"));
 
     let (_, stderr, status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "tags",
         "suggest",
@@ -708,7 +708,7 @@ Agents call retrieve to search mounted PKMS notes.
     let rag_db = db.root().join("rag.sqlite3");
 
     let (index_stdout, index_stderr, index_status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -723,7 +723,7 @@ Agents call retrieve to search mounted PKMS notes.
     assert!(index_stdout.contains("Chunks: 1 seen"));
 
     let (search, search_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -758,7 +758,7 @@ Distributed mesh planning and execution notes.
     let rag_db = db.root().join("rag.sqlite3");
 
     let (index_stdout, index_stderr, index_status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -772,7 +772,7 @@ Distributed mesh planning and execution notes.
 
     let (task_stdout, task_stderr, task_status) = run_pipe(
         &[
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "rag",
             "search",
@@ -783,7 +783,7 @@ Distributed mesh planning and execution notes.
             "ndjson",
         ],
         &[
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "--output-format",
             "json",
@@ -822,7 +822,7 @@ The database root feeds the progress-reporting RAG index.
     let rag_db = db.root().join("rag.sqlite3");
     let config = format!(
         r#"
-db_root = "{}"
+default_project = "{}"
 
 [rag]
 rag_db = "{}"
@@ -863,7 +863,7 @@ The configured database root feeds the RAG index.
     let rag_db = db.root().join("configured-rag.sqlite3");
     let config = format!(
         r#"
-db_root = "{}"
+default_project = "{}"
 
 [rag]
 rag_db = "{}"
@@ -917,7 +917,7 @@ The RAG force rebuild path starts from an empty SQLite index.
     let rag_db = db.root().join("rag.sqlite3");
 
     let (first_stdout, first_stderr, first_status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -930,7 +930,7 @@ The RAG force rebuild path starts from an empty SQLite index.
     );
 
     let (second_stdout, second_stderr, second_status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -945,7 +945,7 @@ The RAG force rebuild path starts from an empty SQLite index.
     assert!(second_stdout.contains("Embeddings: 0 computed, 0 skipped"));
 
     let (force_stdout, force_stderr, force_status) = run_hash(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "rag",
         "index",
@@ -961,7 +961,7 @@ The RAG force rebuild path starts from an empty SQLite index.
     assert!(force_stdout.contains("Embeddings: 1 computed, 0 skipped"));
 
     let (search, search_status) = run_hash_json(&[
-        "--db",
+        "--project",
         db.root().to_str().unwrap(),
         "--output-format",
         "json",
@@ -999,7 +999,7 @@ RAG result titles open the rendered note viewer.
     let config_home = setup_test_config_home();
     let mut child = Command::new(pkms_binary())
         .args([
-            "--db",
+            "--project",
             db.root().to_str().unwrap(),
             "rag",
             "serve",
@@ -1009,7 +1009,7 @@ RAG result titles open the rendered note viewer.
             "0",
         ])
         .env("XDG_CONFIG_HOME", config_home.path())
-        .env_remove("PKMS_DB_ROOT")
+        .env_remove("PKMS_PROJECT_ROOT")
         .env_remove("PKMS_RAG_DB")
         .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
         .stdout(Stdio::piped())
@@ -1127,7 +1127,7 @@ fn rag_index_rebuilds_the_enclosing_project_index() {
     fs::write(
         root.join("config/pkms.toml"),
         format!(
-            "db_root = '{}'\n[rag]\nrag_db = 'personal.sqlite3'\nembedding_model = 'invalid-personal-model'\n",
+            "default_project = '{}'\n[rag]\nrag_db = 'personal.sqlite3'\nembedding_model = 'invalid-personal-model'\n",
             root.join("personal").display()
         ),
     )

@@ -3,7 +3,8 @@ use super::*;
 #[test]
 fn test_new_dry_run() {
     let (_dir, root) = setup_db();
-    let (stdout, _stderr, status) = run(&["--db", root.to_str().unwrap(), "new", "Test Title"]);
+    let (stdout, _stderr, status) =
+        run(&["--project", root.to_str().unwrap(), "new", "Test Title"]);
     assert!(status.success());
     assert!(stdout.contains("Test Title"));
     assert!(stdout.contains("dry-run"));
@@ -13,7 +14,7 @@ fn test_new_dry_run() {
 fn test_new_create() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "new",
         "Fresh Note",
@@ -27,7 +28,7 @@ fn test_new_create() {
 fn test_new_json() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -44,7 +45,7 @@ fn test_new_json() {
 fn test_new_with_tags() {
     let (_dir, root) = setup_db();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -68,7 +69,7 @@ fn test_new_with_multi_word_aliases() {
     let (_dir, root) = setup_db();
     let db = root.to_str().unwrap();
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -86,7 +87,7 @@ fn test_new_with_multi_word_aliases() {
     assert!(content.contains(r#":ROAM_ALIASES: "Alias One" "Alias Two""#));
 
     let (resolved, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -127,7 +128,7 @@ Some content
     .unwrap();
 
     let (stdout, _stderr, status) = run(&[
-        "--db",
+        "--project",
         db,
         "new",
         "Test Heading Note",
@@ -163,7 +164,7 @@ Some content
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -204,7 +205,7 @@ Some content
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -246,7 +247,7 @@ Some content
     .unwrap();
 
     let (v, status) = run_json(&[
-        "--db",
+        "--project",
         db,
         "--output-format",
         "json",
@@ -276,7 +277,7 @@ fn test_new_with_body_from_file() {
     let body_path = dir.path().join("body.org");
     fs::write(&body_path, "\n* Section\nBody text").unwrap();
     let (stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "--output-format",
         "json",
@@ -303,7 +304,7 @@ fn test_new_with_body_from_stdin() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run_with_stdin(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -329,7 +330,7 @@ fn test_new_body_requires_create() {
     let (_dir, root) = setup_db();
     let (_stdout, stderr, status) = run_with_stdin(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "new",
             "No Create",
@@ -347,7 +348,7 @@ fn test_new_body_conflicts_with_heading() {
     let (_dir, root) = setup_db();
     let (_stdout, stderr, status) = run_with_stdin(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "new",
             "Some Note",
@@ -368,7 +369,7 @@ fn test_new_body_missing_file_creates_nothing() {
     let (dir, root) = setup_db();
     let missing = dir.path().join("missing.org");
     let (_stdout, stderr, status) = run(&[
-        "--db",
+        "--project",
         root.to_str().unwrap(),
         "new",
         "Missing Body",
@@ -389,7 +390,7 @@ fn test_new_rejects_invalid_tags_and_creates_nothing() {
     for tag in ["foo bar", "foo:bar"] {
         let (_dir, root) = setup_db();
         let (_stdout, stderr, status) = run(&[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "new",
             "Bad Tag",
@@ -419,10 +420,11 @@ fn test_new_with_db_override_ignores_config_absolute_new_notes_dir() {
     let (_config_dir, config_root) = setup_db();
     let (_dir, root) = setup_db();
     let config_root = config_root.to_str().unwrap();
-    let config = format!("db_root = \"{config_root}\"\nnew_notes_dir = \"{config_root}/roam\"\n");
+    let config =
+        format!("default_project = \"{config_root}\"\nnew_notes_dir = \"{config_root}/roam\"\n");
     let (stdout, stderr, status) = run_with_config(
         &[
-            "--db",
+            "--project",
             root.to_str().unwrap(),
             "--output-format",
             "json",
@@ -438,7 +440,7 @@ fn test_new_with_db_override_ignores_config_absolute_new_notes_dir() {
     let path = std::path::PathBuf::from(v["path"].as_str().unwrap());
     assert!(
         path.starts_with(root.join("roam")),
-        "note written outside --db: {}",
+        "note written outside --project: {}",
         path.display()
     );
     assert!(!contains_file_with(

@@ -11,7 +11,7 @@ database maintenance workflows, see
 
 | Flag | Description |
 |------|-------------|
-| `--db PATH` | Path to org-roam database root. Overrides config. |
+| `--project PATH` | Path to org-roam database root. Overrides config. |
 | `--workspace NAME` | Select the home source and recursive imports of a configured workspace. |
 | `--output-format FMT` | `text`, `json`, or `ndjson`. |
 
@@ -477,5 +477,5 @@ without a date uses today.
 ```bash
 pkms info
 pkms init-config
-pkms init-config --db ~/Documents/org
+pkms init-config --project ~/Documents/org
 ```

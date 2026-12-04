@@ -93,9 +93,9 @@ pub struct ScopeArgs {
 pub struct Cli {
     #[arg(
         global = true,
-        long,
+        long = "project",
         value_name = "PATH",
-        help = "Path to org-roam database root (overrides config)"
+        help = "Path to the project root (overrides discovery)"
     )]
     pub db: Option<PathBuf>,
 
@@ -148,7 +148,7 @@ pub enum Command {
     #[command(about = "Show current pkms configuration")]
     Info,
     #[command(about = "Generate default config file at ~/.config/pkms.toml")]
-    InitConfig(InitConfigArgs),
+    InitConfig,
     #[command(about = "List, inspect, and update tasks across configured sources")]
     Task(TaskArgs),
     #[command(about = "List tags by usage or suggest tags for a note or task")]
@@ -183,7 +183,7 @@ impl Command {
             Command::Open(_) => "open",
             Command::Query(_) => "query",
             Command::Info => "info",
-            Command::InitConfig(_) => "init-config",
+            Command::InitConfig => "init-config",
             Command::Task(_) => "task",
             Command::Tags(_) => "tags",
             #[cfg(feature = "rag")]
@@ -807,12 +807,6 @@ pub struct ServeArgs {
     pub port: u16,
     #[arg(long, help = "Open the served URL in the default browser")]
     pub open: bool,
-}
-
-#[derive(Debug, Args)]
-pub struct InitConfigArgs {
-    #[arg(short, long, help = "Database root path to write into config")]
-    pub db: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
