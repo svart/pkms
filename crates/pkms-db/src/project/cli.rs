@@ -1,4 +1,4 @@
-use super::{Diagnostic, Document, Link, Project, RelationKind, inventory_scoped, stable_id};
+use super::{Diagnostic, Document, Link, Project, RelationKind, inventory_with_rules, stable_id};
 use anyhow::{Context, Result, ensure};
 use pkms_org::link_check::LocalFileLinkChecker;
 use serde::Serialize;
@@ -61,6 +61,14 @@ impl Project {
     }
 
     pub fn scan_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<Self> {
+        Self::scan_with_rules(root, prefixes, &[])
+    }
+
+    pub fn scan_with_rules(
+        root: &Path,
+        prefixes: &[PathBuf],
+        ignore_patterns: &[String],
+    ) -> Result<Self> {
         let root = root
             .canonicalize()
             .with_context(|| format!("Cannot open project {}", root.display()))?;
@@ -69,7 +77,10 @@ impl Project {
             "Project root is not a directory: {}",
             root.display()
         );
-        Self::load(&root, &inventory_scoped(&root, prefixes)?)
+        Self::load(
+            &root,
+            &inventory_with_rules(&root, prefixes, ignore_patterns)?,
+        )
     }
 
     pub fn root(&self) -> &Path {

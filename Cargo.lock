@@ -2929,6 +2929,7 @@ version = "2.5.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "glob",
  "ignore",
  "pkms-md",
  "pkms-org",

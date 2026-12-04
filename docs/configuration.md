@@ -182,6 +182,12 @@ A project with no outgoing links can omit the table. Links to the personal
 `db_root` use the settings in `pkms.toml`; projects keep their RAG settings
 in their own `.pkms.toml`. Linked CLI reads, including `check` and
 `validate`, scan Markdown and Org in project sources with the default build.
+The same linked inventory also scans Markdown in the configured personal
+root. Discovery honors ignore files inside each root and the root's
+`ignore_patterns` filename globs. A local `.pkms.toml` can set those globs
+for its owning root. For the configured personal root, the user config
+provides the globs when the local config omits them.
+
 The viewer and the separate `project` command still use the `web` feature.
 
 For [supported commands](commands.md#linked-workspaces), PKMS selects the

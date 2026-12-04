@@ -15,6 +15,7 @@ ssh = ["dep:russh", "dep:russh-sftp", "dep:tokio"]
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+glob = "0.3"
 ignore = "0.4"
 pkms-md = { path = "../pkms-md" }
 pkms-org = { path = "../pkms-org" }

@@ -107,14 +107,6 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                     if project_asset(catalog, doc, &declared).is_some() {
                         continue;
                     }
-                    if doc.source.kind == crate::config::workspace::SourceKind::Org
-                        && let Some(path) = path.as_deref()
-                        && !paths.contains_key(path)
-                        && let Some(asset) = local_asset(doc, path, raw)
-                    {
-                        edges.push(asset_edge(doc, line, declared, asset));
-                        continue;
-                    }
                     let target = path
                         .as_deref()
                         .and_then(|path| paths.get(path).copied())
@@ -159,25 +151,6 @@ fn asset_edge<'a>(doc: &'a Document<'a>, line: usize, target: String, asset: Ass
         issue: None,
         asset: Some(asset),
         ..declared_edge(doc, line, target, Err("asset unavailable"))
-    }
-}
-
-fn local_asset(doc: &Document<'_>, path: &Path, raw: &str) -> Option<Asset> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    if path.starts_with(&doc.source.root)
-        && doc.source.includes(path)
-        && path.is_file()
-        && matches!(
-            extension.as_str(),
-            "pdf" | "png" | "jpeg" | "jpg" | "gif" | "svg" | "webp" | "avif" | "json"
-        )
-    {
-        Some(Asset {
-            path: path.to_owned(),
-            fragment: (extension == "pdf").then(|| pdf_fragment(raw)).flatten(),
-        })
-    } else {
-        None
     }
 }
 
@@ -358,57 +331,14 @@ fn section_line(
     section: &str,
     org_search: bool,
 ) -> Option<usize> {
-    if let Some(project) = catalog.projects.get(doc.source.name.as_str()) {
-        return project.section_line(
+    catalog
+        .projects
+        .get(doc.source.name.as_str())?
+        .section_line(
             doc.path.strip_prefix(&doc.source.root).ok()?.to_str()?,
             section,
             org_search,
-        );
-    }
-    if org_search
-        && let Some(pattern) = section
-            .strip_prefix('/')
-            .and_then(|text| text.strip_suffix('/'))
-    {
-        return pkms_org::parser::find_regexp_line(&doc.text, pattern);
-    }
-    if org_search && let Ok(line) = section.parse::<usize>() {
-        return doc.text.lines().nth(line.checked_sub(1)?).map(|_| line);
-    }
-    let heading = section.trim_start_matches(['*', '#']);
-    if !org_search || section.starts_with('#') {
-        let locations = doc.text.lines().enumerate().filter_map(|(index, line)| {
-            let (property, value) = line.trim().strip_prefix(':')?.split_once(':')?;
-            (property.eq_ignore_ascii_case("CUSTOM_ID") && value.trim() == heading)
-                .then_some(index + 1)
-        });
-        for line in locations {
-            if let Some(owner) = doc
-                .org
-                .headings
-                .iter()
-                .rev()
-                .find(|entry| entry.line_number <= line)
-            {
-                return Some(owner.line_number);
-            }
-        }
-    }
-    if let Some(found) = doc
-        .org
-        .headings
-        .iter()
-        .find(|candidate| candidate.title == heading)
-    {
-        return Some(found.line_number);
-    }
-    if !org_search || section.starts_with('*') {
-        return None;
-    }
-    doc.text
-        .lines()
-        .position(|line| line.contains(section))
-        .map(|line| line + 1)
+        )
 }
 
 pub(super) fn shortest_path<'a>(

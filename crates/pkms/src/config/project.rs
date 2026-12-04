@@ -22,6 +22,7 @@ pub(crate) fn resolve_root(explicit: Option<&Path>, cwd: Option<&Path>) -> Resul
 #[derive(serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectConfig {
+    pub(crate) ignore_patterns: Option<Vec<String>>,
     pub(crate) links: Option<super::workspace::Links>,
     #[cfg(all(feature = "web", feature = "rag"))]
     #[serde(default)]

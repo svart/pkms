@@ -2,7 +2,7 @@ use super::{configure_test_command, pkms_binary};
 use serde_json::Value;
 use std::{fs, process::Command};
 
-#[cfg(all(unix, feature = "web"))]
+#[cfg(unix)]
 #[test]
 fn workspace_links_use_local_configs_and_visit_each_directory_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -13,7 +13,7 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
     fs::create_dir_all(root.join("all-scenario/nested/.git")).unwrap();
     fs::write(
         root.join("config/pkms.toml"),
-        "db_root = \"../notes\"\n[links]\nphd = \"../phd\"\nall-scenario = \"../all-scenario\"\n",
+        "db_root = \"../notes\"\nignore_patterns = [\"ignored-*\"]\n[links]\nphd = \"../phd\"\nall-scenario = \"../all-scenario\"\n",
     )
     .unwrap();
     fs::write(
@@ -73,6 +73,61 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
     assert_eq!(results["total_results"], 3);
     let results = run("all-scenario", &["query", "--title", "Shared result"]);
     assert_eq!(results["total_results"], 1);
+
+    let repeated_id = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+    for name in ["notes", "phd"] {
+        fs::write(
+            root.join(name).join("owner.org"),
+            format!(":PROPERTIES:\n:ID: {repeated_id}\n:END:\n#+title: Owner in {name}\n"),
+        )
+        .unwrap();
+        fs::write(
+            root.join(name).join("related.org"),
+            format!("#+title: Related in {name}\n\n[[id:{repeated_id}]]\n"),
+        )
+        .unwrap();
+    }
+    fs::write(
+        root.join("notes/handbook.md"),
+        "# Personal handbook\n\n[Scenario guide](../all-scenario/scenario.md#example)\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("notes/ignored-handbook.md"),
+        "# Personal handbook draft\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("all-scenario/scenario.md"),
+        "# Scenario\n\n## Example\n\n[Personal handbook](../notes/handbook.md)\n",
+    )
+    .unwrap();
+
+    let results = run("notes", &["query", "--title", "Personal handbook"]);
+    assert_eq!(results["total_results"], 1);
+    assert_eq!(results["results"][0]["ref"], "pkms:handbook.md");
+    let clean = run("notes", &["check", "--file-links", "--id-links"]);
+    assert_eq!(clean["healthy"], true);
+    for (name, source) in [("notes", "pkms"), ("phd", "phd")] {
+        let doc = run(
+            "notes",
+            &["get", &format!("{source}:related.org"), "--links"],
+        );
+        let target = &doc["links"][0]["target"];
+        assert_eq!(target["source"], source);
+        assert_eq!(target["title"], format!("Owner in {name}"));
+        assert_eq!(target["uuid"], repeated_id);
+    }
+    let handbook = run("notes", &["get", "pkms:handbook.md", "--links"]);
+    assert_eq!(
+        handbook["links"][0]["target"]["ref"],
+        "all-scenario:scenario.md"
+    );
+    assert_eq!(handbook["links"][0]["target"]["line"], 3);
+    assert_eq!(
+        handbook["backlinks"][0]["source"]["ref"],
+        "all-scenario:scenario.md"
+    );
 
     #[cfg(feature = "rag")]
     {

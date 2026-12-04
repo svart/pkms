@@ -143,7 +143,19 @@ pub fn inventory(root: &Path) -> Result<NoteInventory> {
 }
 
 pub fn inventory_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<NoteInventory> {
+    inventory_with_rules(root, prefixes, &[])
+}
+
+fn inventory_with_rules(
+    root: &Path,
+    prefixes: &[PathBuf],
+    ignore_patterns: &[String],
+) -> Result<NoteInventory> {
     let mut files = Vec::new();
+    let ignore_patterns = ignore_patterns
+        .iter()
+        .filter_map(|pattern| glob::Pattern::new(pattern).ok())
+        .collect::<Vec<_>>();
     let selected_root = root.to_path_buf();
     let prefixes = prefixes.to_vec();
     for entry in WalkBuilder::new(root)
@@ -156,7 +168,10 @@ pub fn inventory_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<NoteInvento
                 return true;
             }
             let directory = entry.file_type().is_some_and(|kind| kind.is_dir());
-            if directory && is_build_directory(&entry.file_name().to_string_lossy()) {
+            let name = entry.file_name().to_string_lossy();
+            if (directory && is_build_directory(&name))
+                || ignore_patterns.iter().any(|pattern| pattern.matches(&name))
+            {
                 return false;
             }
             let relative = entry

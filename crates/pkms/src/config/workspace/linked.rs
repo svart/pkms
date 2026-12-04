@@ -118,17 +118,24 @@ impl LinkedConfig<'_> {
                 "Workspace '{}' reaches multiple directories named '{alias}'",
                 workspace.name
             );
+            let local = if root.is_dir() {
+                ProjectConfig::load(&root)?
+            } else {
+                ProjectConfig::default()
+            };
             let source = WorkspaceSource::resolve(
                 alias,
                 &SourceConfig {
                     root,
                     kind,
                     include_paths: Vec::new(),
-                    ignore_patterns: if personal {
-                        self.config.ignore_patterns.clone().unwrap_or_default()
-                    } else {
-                        Vec::new()
-                    },
+                    ignore_patterns: local.ignore_patterns.unwrap_or_else(|| {
+                        if personal {
+                            self.config.ignore_patterns.clone().unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        }
+                    }),
                     rag_db: None,
                 },
                 via.clone(),
@@ -143,10 +150,7 @@ impl LinkedConfig<'_> {
                 let (links, base) = if personal {
                     (self.config.links.clone(), self.config_dir)
                 } else {
-                    (
-                        ProjectConfig::load(&source.root)?.links,
-                        source.root.as_path(),
-                    )
+                    (local.links, source.root.as_path())
                 };
                 if let Some(links) = links {
                     if via.len() == 1 {

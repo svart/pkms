@@ -1,6 +1,7 @@
-use crate::config::workspace::{SourceKind, Workspace, WorkspaceSource};
+use crate::config::workspace::{Workspace, WorkspaceSource};
 use anyhow::{Context, Result, bail, ensure};
-use pkms_org::{Corpus, parser::ParsedNote};
+use pkms_db::project::Project;
+use pkms_org::parser::ParsedNote;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +77,7 @@ impl Document<'_> {
 
 pub(super) struct Catalog<'a> {
     pub documents: Vec<Document<'a>>,
-    pub projects: std::collections::BTreeMap<&'a str, pkms_db::project::Project>,
+    pub projects: std::collections::BTreeMap<&'a str, Project>,
 }
 
 #[derive(Serialize)]
@@ -139,52 +140,7 @@ pub(super) fn load_where(
         if let Some(error) = &source.unavailable {
             bail!("Source '{}' unavailable: {error}", source.name);
         }
-        let start = documents.len();
-        match source.kind {
-            SourceKind::Org => {
-                let corpus = Corpus::scan(&source.root, &source.ignore_patterns)
-                    .with_context(|| format!("Cannot scan source '{}'", source.name))?;
-                for file in corpus.results() {
-                    if !source.includes(&file.path) {
-                        continue;
-                    }
-                    let text = file.raw_content.clone().with_context(|| {
-                        format!(
-                            "Cannot read {}: {}",
-                            file.path.display(),
-                            file.parse_error.as_deref().unwrap_or_default()
-                        )
-                    })?;
-                    documents.push(Document {
-                        source,
-                        path: file.path.clone(),
-                        title: file.parsed.title.clone().unwrap_or_else(|| {
-                            file.path
-                                .file_stem()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .into_owned()
-                        }),
-                        text,
-                        org: file.parsed.clone(),
-                    });
-                }
-            }
-            SourceKind::Project => {
-                projects.insert(source.name.as_str(), read_project(source, &mut documents)?);
-            }
-        }
-        // Keep each source's alias and Org ID namespace available even when
-        // search later presents only one occurrence of the same physical file.
-        for document in &mut documents[start..] {
-            let path = document.path.canonicalize()?;
-            ensure!(
-                path.starts_with(&source.root),
-                "Document is outside source '{}'",
-                source.name
-            );
-            document.path = path;
-        }
+        projects.insert(source.name.as_str(), read_project(source, &mut documents)?);
     }
     Ok(Catalog {
         documents,
@@ -195,9 +151,10 @@ pub(super) fn load_where(
 fn read_project<'a>(
     source: &'a WorkspaceSource,
     documents: &mut Vec<Document<'a>>,
-) -> Result<pkms_db::project::Project> {
-    let project = pkms_db::project::Project::scan_scoped(&source.root, &source.include_paths)
-        .with_context(|| format!("Cannot scan project source '{}'", source.name))?;
+) -> Result<Project> {
+    let project =
+        Project::scan_with_rules(&source.root, &source.include_paths, &source.ignore_patterns)
+            .with_context(|| format!("Cannot scan project source '{}'", source.name))?;
     for doc in project.corpus() {
         let path = source.root.join(doc.path);
         if !source.includes(&path) {
