@@ -505,3 +505,39 @@ fn test_query_content_text_truncation() {
         "should mention truncated count or show lines, got: {stdout}"
     );
 }
+
+#[test]
+fn query_reports_matching_paths_and_pdf_passage_coordinates() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("reference.pdf"), b"%PDF-1.0\n").unwrap();
+    fs::write(
+        root.join("field-record.org"),
+        "#+title: Transcript\n\n* Calibration\n[[pdf:reference.pdf::7][Page]]\n\nA unique control phrase.\n",
+    )
+    .unwrap();
+    let query = |term| {
+        let (output, status) = run_json(&[
+            "--project",
+            root.to_str().unwrap(),
+            "query",
+            term,
+            "--output-format",
+            "json",
+        ]);
+        assert!(status.success(), "{output}");
+        output
+    };
+    let path_hit = query("field-record.org");
+    assert_eq!(path_hit["results"][0]["matches"][0], "path");
+
+    let result = query("unique control phrase");
+    let passage = &result["results"][0]["content_matches"][0];
+    assert_eq!(passage["line"], 6);
+    assert_eq!(passage["heading"], "Calibration");
+    assert_eq!(passage["pdf"]["page"], 7);
+    assert_eq!(
+        passage["pdf"]["path"],
+        root.join("reference.pdf").to_str().unwrap()
+    );
+}

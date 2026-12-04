@@ -53,6 +53,12 @@ and task mutations against their owning source.
 See [workspace configuration](configuration.md#linked-workspaces) and
 [workspace output](json-output.md#linked-workspace-output).
 
+Use `check --path-prefix <path>` to check findings originating under one file or
+directory while keeping the full catalog available to resolve targets. Its
+structured output includes PDF page coverage and unreadable page counts.
+Literal `query` includes matching paths and returns the heading and PDF page
+citation with each content match when available.
+
 ## Health
 
 ```bash

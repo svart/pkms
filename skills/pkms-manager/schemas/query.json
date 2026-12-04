@@ -23,7 +23,26 @@
         "filetags": { "type": "array", "items": { "type": "string" } },
         "score": { "type": "number" },
         "matches": { "type": "array", "items": { "type": "string" } },
-        "content_matches": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+        "content_matches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": { "type": "integer", "minimum": 1 },
+              "text": { "type": "string" },
+              "heading": { "type": "string" },
+              "pdf": {
+                "type": "object",
+                "properties": {
+                  "path": { "type": "string" },
+                  "page": { "type": "integer", "minimum": 1 }
+                },
+                "required": ["path", "page"]
+              }
+            },
+            "required": ["line", "text"]
+          }
+        },
         "content_matches_total": { "type": "integer" }
       },
       "required": ["ref", "source", "line", "title", "score", "content_matches_total"]

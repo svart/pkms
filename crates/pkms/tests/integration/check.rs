@@ -1216,3 +1216,35 @@ fn test_check_mixed_local_project_without_web() {
     assert_eq!(issues[0]["target"], "guide.md#repeat-2");
     assert_eq!(issues[0]["message"], "section missing");
 }
+
+#[test]
+fn scoped_check_resolves_targets_outside_the_selected_prefix_and_reports_pdf_coverage() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("docs")).unwrap();
+    fs::write(root.join("unrelated.md"), "[Missing](missing.md)\n").unwrap();
+    fs::write(root.join("target.md"), "# Destination\n").unwrap();
+    fs::write(root.join("unreadable.pdf"), b"%PDF-1.0\n").unwrap();
+    fs::write(
+        root.join("docs/manual.md"),
+        "[Destination](../target.md#destination)\n[Page](../unreadable.pdf#page=1)\n",
+    )
+    .unwrap();
+
+    let (result, status) = run_json(&[
+        "--project",
+        root.to_str().unwrap(),
+        "check",
+        "--path-prefix",
+        "docs",
+        "--output-format",
+        "json",
+    ]);
+    assert!(status.success(), "{result}");
+    assert_eq!(result["issues"], serde_json::json!([]));
+    assert_eq!(result["pdf"]["pages_checked"], 0);
+    assert_eq!(
+        result["pdf"]["unchecked"][0],
+        root.join("unreadable.pdf").to_str().unwrap()
+    );
+}

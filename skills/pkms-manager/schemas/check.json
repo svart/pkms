@@ -5,6 +5,16 @@
   "additionalProperties": true,
   "properties": {
     "db_root": { "type": "string" },
+    "issues": { "type": "array", "items": { "type": "object" } },
+    "inventory_issues": { "type": "array", "items": { "type": "object" } },
+    "pdf": {
+      "type": "object",
+      "properties": {
+        "pages_checked": { "type": "integer", "minimum": 0 },
+        "unchecked": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["pages_checked", "unchecked"]
+    },
     "stats": { "type": "object", "additionalProperties": true },
     "duplicates": { "type": "object", "additionalProperties": true },
     "broken_links": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
@@ -30,7 +40,7 @@
     "filetags_issues": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
     "self_links": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
     "overlinks": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-    "cross_links": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+    "cross_links": { "type": ["array", "object", "null"], "items": { "type": "object", "additionalProperties": true } },
     "healthy": { "type": "boolean" }
   },
   "required": ["healthy"]

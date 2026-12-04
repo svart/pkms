@@ -450,6 +450,13 @@ pub struct RagServeArgs {
 
 #[derive(Debug, Args)]
 pub struct CheckArgs {
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with = "remote_file_links",
+        help = "Check links originating under this path"
+    )]
+    pub path_prefix: Option<PathBuf>,
     #[arg(long, help = "Show database statistics")]
     pub stats: bool,
     #[arg(long, help = "Check that file: link targets exist on disk")]

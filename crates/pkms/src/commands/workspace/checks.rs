@@ -47,15 +47,23 @@ impl Selection {
     }
 }
 
+#[derive(Default, Serialize)]
+struct PdfCoverage<'a> {
+    pages_checked: usize,
+    unchecked: BTreeSet<&'a Path>,
+}
+
 fn collect_issues<'a>(
     catalog: &'a Catalog<'a>,
-    edges: &[links::Edge<'a>],
+    edges: &'a [links::Edge<'a>],
     selection: &Selection,
-) -> Vec<Issue<'a>> {
+    in_scope: &impl Fn(&Destination<'_>) -> bool,
+) -> (Vec<Issue<'a>>, PdfCoverage<'a>) {
     let mut issues = Vec::new();
     let mut counts = BTreeMap::new();
     let pdf_checker = pkms_org::link_check::LocalFileLinkChecker::default();
-    for edge in edges {
+    let mut pdf = PdfCoverage::default();
+    for edge in edges.iter().filter(|edge| in_scope(&edge.source)) {
         let target = &edge.declared_target;
         let (kind, selected) = if target.starts_with("id:") {
             ("id_link", selection.ids)
@@ -75,16 +83,28 @@ fn collect_issues<'a>(
         }
         if selected
             && let Some(asset) = &edge.asset
-            && let Some(page) = asset
+            && asset
+                .path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        {
+            let page = asset
                 .fragment
                 .as_deref()
                 .and_then(|value| value.strip_prefix("page="))
-                .and_then(pkms_org::link_check::pdf_page_number)
-            && pdf_checker
-                .pdf_page_count(&asset.path)
-                .is_some_and(|pages| page > pages)
-        {
-            issues.push(report(kind, "PDF page is outside the document"));
+                .and_then(pkms_org::link_check::pdf_page_number);
+            if let Some(page) = page {
+                if let Some(pages) = pdf_checker.pdf_page_count(&asset.path) {
+                    pdf.pages_checked += 1;
+                    if page > pages {
+                        issues.push(report(kind, "PDF page is outside the document"));
+                    }
+                } else {
+                    pdf.unchecked.insert(&asset.path);
+                }
+            } else if target.contains("#page=") || target.contains("::") {
+                issues.push(report(kind, "invalid PDF page"));
+            }
         }
         if edge.kind == "link"
             && let Some(destination) = &edge.target
@@ -143,6 +163,7 @@ fn collect_issues<'a>(
             message: "Org ID has more than one declaration in the owning source".to_owned(),
         }));
     }
+    issues.retain(|issue| in_scope(&issue.location));
     issues.sort_by(|a, b| {
         (&a.location.reference, a.location.line, a.kind, &a.target).cmp(&(
             &b.location.reference,
@@ -151,7 +172,7 @@ fn collect_issues<'a>(
             &b.target,
         ))
     });
-    issues
+    (issues, pdf)
 }
 
 pub(super) fn check(
@@ -186,7 +207,35 @@ pub(super) fn check(
     } else {
         Selection::all()
     };
-    let issues = collect_issues(&catalog, &edges, &selection);
+    let matches_path = |source: &str, path: &Path| {
+        args.path_prefix.as_deref().is_none_or(|prefix| {
+            let path = if prefix.is_absolute() {
+                path
+            } else {
+                workspace
+                    .sources
+                    .iter()
+                    .find(|entry| entry.name == source)
+                    .and_then(|entry| path.strip_prefix(&entry.root).ok())
+                    .unwrap_or(path)
+            };
+            path.starts_with(prefix.strip_prefix(".").unwrap_or(prefix))
+        })
+    };
+    let (issues, pdf) = collect_issues(&catalog, &edges, &selection, &|location| {
+        matches_path(location.source, location.path)
+    });
+    let mut inventory_issues = Vec::new();
+    if selection.files {
+        for (&source, project) in &catalog.projects {
+            for issue in &project.diagnostics {
+                if issue.line.is_none() && matches_path(source, &project.root().join(&issue.source))
+                {
+                    inventory_issues.push((source, issue));
+                }
+            }
+        }
+    }
     let cross_links = if let Some(pair) = &args.cross_links {
         let a = catalog::resolve(workspace, &catalog, &pair[0])?.document;
         let b = catalog::resolve(workspace, &catalog, &pair[1])?.document;
@@ -207,11 +256,14 @@ pub(super) fn check(
         None
     };
     let stats = (!explicit || args.stats).then(|| analytics::summary(&catalog, &edges));
-    let healthy = issues.is_empty();
+    let healthy = issues.is_empty() && inventory_issues.is_empty();
     if output.is_structured() {
         output.print_structured(&serde_json::json!({
             "workspace": workspace.name, "healthy": healthy, "issues": issues, "stats": stats,
-            "cross_links": cross_links,
+            "cross_links": cross_links, "pdf": pdf,
+            "inventory_issues": inventory_issues.iter().map(|(source, issue)| serde_json::json!({
+                "source": source, "path": issue.source, "target": issue.target, "message": issue.reason
+            })).collect::<Vec<_>>(),
         }))?;
     } else {
         if let Some(stats) = stats {
@@ -232,7 +284,20 @@ pub(super) fn check(
         for issue in &issues {
             print_issue(issue);
         }
-        println!("{} issue(s) in {}", issues.len(), workspace.name);
+        for (source, issue) in &inventory_issues {
+            println!(
+                "{source}:{} → {} ({})",
+                issue.source, issue.target, issue.reason
+            );
+        }
+        for path in &pdf.unchecked {
+            println!("Unchecked PDF page count: {}", path.display());
+        }
+        println!(
+            "{} issue(s) in {}",
+            issues.len() + inventory_issues.len(),
+            workspace.name
+        );
     }
     Ok(if healthy {
         ExitCode::SUCCESS
@@ -258,7 +323,7 @@ pub(super) fn validate(
     let targets = super::read_targets(args.target.as_deref(), args.from_stdin)?;
     let catalog = catalog::load(workspace)?;
     let edges = links::collect(&catalog, home);
-    let issues = collect_issues(&catalog, &edges, &Selection::all());
+    let (issues, _) = collect_issues(&catalog, &edges, &Selection::all(), &|_| true);
     let reports = targets
         .iter()
         .map(|(target, _)| {

@@ -23,6 +23,9 @@ mod retrieval;
 mod web;
 
 pub(crate) fn catalog_scope(command: &Command) -> bool {
+    if matches!(command, Command::Check(args) if args.path_prefix.is_some()) {
+        return true;
+    }
     #[cfg(feature = "web")]
     if matches!(command, Command::Serve(_)) {
         return true;
@@ -238,6 +241,56 @@ struct Hit<'a> {
 struct ContentMatch<'a> {
     line: usize,
     text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heading: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pdf: Option<PdfMatch<'a>>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct PdfMatch<'a> {
+    path: &'a Path,
+    page: usize,
+}
+
+fn content_matches<'a>(
+    doc: &'a catalog::Document<'_>,
+    project: &'a pkms_db::project::Project,
+    term: &str,
+    limit: usize,
+) -> (Vec<ContentMatch<'a>>, usize) {
+    let relative = doc.path.strip_prefix(&doc.source.root).unwrap_or(&doc.path);
+    let path = relative.to_str().unwrap_or_default();
+    let mut headings = project.headings(path).peekable();
+    let mut heading = None;
+    let mut pdf = None;
+    let mut matches = Vec::new();
+    let mut total = 0;
+    for (index, text) in doc.text.lines().enumerate() {
+        let line = index + 1;
+        if let Some(section) = headings.next_if(|section| section.line == line) {
+            heading = Some(section.title);
+        }
+        let trimmed = text.trim();
+        if trimmed.starts_with("[[pdf:") && trimmed.ends_with("]]") {
+            pdf = project
+                .pdf_marker_location(path, trimmed)
+                .filter(|(path, _)| doc.source.includes(path))
+                .map(|(path, page)| PdfMatch { path, page });
+        }
+        if text.to_lowercase().contains(term) {
+            total += 1;
+            if matches.len() < limit {
+                matches.push(ContentMatch {
+                    line,
+                    text,
+                    heading,
+                    pdf,
+                });
+            }
+        }
+    }
+    (matches, total)
 }
 
 fn query(
@@ -316,29 +369,30 @@ fn query(
                 }
             }
         }
-        let mut content_matches = Vec::new();
-        let mut content_matches_total = 0;
-        if !restricted || args.content {
+        if !restricted
+            && doc
+                .path
+                .strip_prefix(&doc.source.root)
+                .is_ok_and(|path| path.to_string_lossy().to_lowercase().contains(&term))
+        {
+            matches.push("path");
+            score += 5;
+        }
+        let (content_matches, content_matches_total) = if !restricted || args.content {
             let limit = if args.all_matches {
                 usize::MAX
             } else {
                 args.max_matches_per_note.unwrap_or(3)
             };
-            for (index, text) in doc
-                .text
-                .lines()
-                .enumerate()
-                .filter(|(_, line)| line.to_lowercase().contains(&term))
-            {
-                content_matches_total += 1;
-                if content_matches.len() < limit {
-                    content_matches.push(ContentMatch {
-                        line: index + 1,
-                        text,
-                    });
-                }
-            }
-        }
+            content_matches(
+                doc,
+                &catalog.projects[doc.source.name.as_str()],
+                &term,
+                limit,
+            )
+        } else {
+            (Vec::new(), 0)
+        };
         let matching_headings: Vec<_> = if args.title {
             catalog::headings(doc, &catalog)
                 .into_iter()
@@ -406,6 +460,9 @@ fn query(
             let remaining = hit.content_matches_total - hit.content_matches.len();
             for found in hit.content_matches {
                 println!("  {}  {}", found.line, found.text);
+                if let Some(pdf) = found.pdf {
+                    println!("    {}#page={}", pdf.path.display(), pdf.page);
+                }
             }
             if remaining > 0 {
                 println!("  ... and {remaining} more");
