@@ -242,6 +242,7 @@ fn test_serve_renders_markdown_without_org_only_ui() {
     let _server_guard = lock_server_test();
     let db = tempfile::tempdir().unwrap();
     let root = db.path().to_path_buf();
+    std::fs::write(root.join("private.md"), "# Project content\n").unwrap();
     let files = tempfile::tempdir().unwrap();
     let config_home = setup_test_config_home();
     let docs = files.path().join("docs");
@@ -360,6 +361,12 @@ class ThisIsClass {{}};
     );
     assert!(undeclared_file.contains("HTTP/1.1 404 Not Found"));
     assert!(!undeclared_file.contains("undeclared file"));
+
+    let other_file = http_get(host_port, "/?file=private.md");
+    assert!(other_file.contains("HTTP/1.1 404 Not Found"));
+    assert!(!other_file.contains("Project content"));
+    let workspace = http_get(host_port, "/workspace/sources");
+    assert!(workspace.contains("HTTP/1.1 404 Not Found"));
 
     child.kill().unwrap();
     let _ = child.wait();

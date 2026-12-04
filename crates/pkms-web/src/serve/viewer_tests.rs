@@ -27,6 +27,39 @@ fn noop_open_target(
     Ok(())
 }
 
+struct OrgFixtureViewer {
+    config: WebConfig,
+    graph: Graph,
+}
+
+impl OrgFixtureViewer {
+    fn new(config: WebConfig) -> Result<Self> {
+        let graph = Graph::load_from(
+            &config.org.scan_config(),
+            &config.org.link_resolution_context(),
+        )?;
+        Ok(Self { config, graph })
+    }
+
+    fn respond(&self, request: &ViewerRequest) -> Result<ViewerResponse> {
+        let state = ServeState {
+            config: &self.config,
+            graph: &self.graph,
+            workspace: None,
+            initial_target: None,
+            open_target: noop_open_target,
+            default_editor: "true",
+        };
+        Ok(http::response_for_viewer_request(
+            &state,
+            request.method,
+            &request.path,
+            request.query.as_deref(),
+        )?
+        .into())
+    }
+}
+
 #[test]
 fn note_viewer_reuses_pkms_serve_routes() {
     let dir = tempfile::tempdir().unwrap();
@@ -56,10 +89,10 @@ Preview body.
 "#,
     )
     .unwrap();
-    let viewer = NoteViewer::new(web_config(root), noop_open_target, "true").unwrap();
+    let viewer = OrgFixtureViewer::new(web_config(root)).unwrap();
 
     let page = viewer
-        .respond(ViewerRequest {
+        .respond(&ViewerRequest {
             method: ViewerMethod::Get,
             path: "/".to_string(),
             query: Some("id=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string()),
@@ -74,7 +107,7 @@ Preview body.
     assert!(page_body.contains("data-preview-url=\"/preview\""));
 
     let preview = viewer
-        .respond(ViewerRequest {
+        .respond(&ViewerRequest {
             method: ViewerMethod::Get,
             path: "/preview".to_string(),
             query: Some("id=bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb".to_string()),
@@ -94,11 +127,11 @@ fn note_viewer_rejects_external_paths_without_a_matching_startup_target() {
     let root = dir.path().join("db");
     fs::create_dir_all(&root).unwrap();
     fs::write(dir.path().join("outside.md"), "# Outside\n").unwrap();
-    let viewer = NoteViewer::new(web_config(root), noop_open_target, "true").unwrap();
+    let viewer = OrgFixtureViewer::new(web_config(root)).unwrap();
 
     for path in ["/", "/open"] {
         let response = viewer
-            .respond(ViewerRequest {
+            .respond(&ViewerRequest {
                 method: if path == "/" {
                     ViewerMethod::Get
                 } else {
@@ -182,10 +215,10 @@ true
 "#,
     )
     .unwrap();
-    let viewer = NoteViewer::new(web_config(root), noop_open_target, "true").unwrap();
+    let viewer = OrgFixtureViewer::new(web_config(root)).unwrap();
 
     let page = viewer
-        .respond(ViewerRequest {
+        .respond(&ViewerRequest {
             method: ViewerMethod::Get,
             path: "/".to_string(),
             query: Some("id=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string()),
@@ -239,10 +272,10 @@ Heading body.
     config.org.home_dir = Some(dir.path().to_path_buf());
     config.open_todo_states = vec!["TODO".into(), "WAITING".into(), "PROBLEM".into()];
     config.closed_todo_states = vec!["DONE".into(), "CANCELED".into()];
-    let viewer = NoteViewer::new(config, noop_open_target, "true").unwrap();
+    let viewer = OrgFixtureViewer::new(config).unwrap();
 
     let page = viewer
-        .respond(ViewerRequest {
+        .respond(&ViewerRequest {
             method: ViewerMethod::Get,
             path: "/".to_string(),
             query: Some("id=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string()),

@@ -160,53 +160,43 @@ pub(super) fn serve(
     let mut target = None;
     let mut initial_line = None;
     if let Some(requested) = args.target.as_deref() {
-        let catalog = catalog::load(workspace)?;
         let alternate = canonical_startup_path(root, runtime.current_dir.as_deref(), requested);
-        let location = catalog::resolve(workspace, &catalog, requested).or_else(|error| {
+        if let Some(path) = alternate.as_deref().filter(|path| {
+            !workspace
+                .sources
+                .iter()
+                .any(|source| path.starts_with(&source.root))
+                && path.extension().is_some_and(|ext| {
+                    ["org", "md", "markdown"]
+                        .iter()
+                        .any(|kind| ext.eq_ignore_ascii_case(kind))
+                })
+        }) {
+            return pkms_web::serve_file(
+                &config,
+                &ServeOptions {
+                    target: Some(path.to_string_lossy().into_owned()),
+                    host: args.host.clone(),
+                    port: args.port,
+                },
+                editor::open_target,
+                editor::DEFAULT_EDITOR,
+                |starting| announce_start(output, args.open, starting),
+            );
+        }
+        let catalog = catalog::load(workspace)?;
+        let selection = catalog::resolve(workspace, &catalog, requested).or_else(|error| {
             let Some(alternate) = alternate.as_deref().and_then(Path::to_str) else {
                 return Err(error);
             };
             catalog::resolve(workspace, &catalog, alternate).map_err(|_| error)
-        });
-        let (reference, line) = match location {
-            Ok(selection) => {
-                let doc = selection.document;
-                let primary = analytics::unique_documents(&catalog)
-                    .find(|entry| entry.path == doc.path)
-                    .unwrap_or(doc);
-                (
-                    primary.destination(selection.line, None).reference,
-                    selection.line,
-                )
-            }
-            Err(error) => {
-                // An explicitly opened file outside the selected sources has its own reader.
-                let Some(path) = alternate.filter(|path| {
-                    !workspace
-                        .sources
-                        .iter()
-                        .any(|source| path.starts_with(&source.root))
-                        && path.extension().is_some_and(|ext| {
-                            ["org", "md", "markdown"]
-                                .iter()
-                                .any(|kind| ext.eq_ignore_ascii_case(kind))
-                        })
-                }) else {
-                    return Err(error);
-                };
-                return pkms_web::serve(
-                    &config,
-                    &ServeOptions {
-                        target: Some(path.to_string_lossy().into_owned()),
-                        host: args.host.clone(),
-                        port: args.port,
-                    },
-                    editor::open_target,
-                    editor::DEFAULT_EDITOR,
-                    |starting| announce_start(output, args.open, starting),
-                );
-            }
-        };
+        })?;
+        let doc = selection.document;
+        let primary = analytics::unique_documents(&catalog)
+            .find(|entry| entry.path == doc.path)
+            .unwrap_or(doc);
+        let reference = primary.destination(selection.line, None).reference;
+        let line = selection.line;
         target = Some(reference);
         initial_line = (line > 1).then_some(line);
     }

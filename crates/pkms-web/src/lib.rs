@@ -36,10 +36,6 @@ pub struct WebConfig {
 }
 
 impl WebConfig {
-    fn load_graph(&self) -> Result<Graph> {
-        Graph::load_from(&self.org.scan_config(), &self.org.link_resolution_context())
-    }
-
     #[cfg(test)]
     fn load_corpus(&self) -> Result<pkms_org::Corpus> {
         pkms_org::Corpus::load_from(&self.org.scan_config())
@@ -73,6 +69,7 @@ pub type OpenTargetFn = fn(&Graph, &str, &str, Option<usize>) -> Result<()>;
 
 #[derive(Debug, Clone)]
 pub(crate) enum InitialTarget {
+    #[cfg(test)]
     Org(pkms_org::domain::NoteId),
     File(FileTarget),
     Project(String),
@@ -124,7 +121,7 @@ impl From<HttpResponse> for ViewerResponse {
 
 pub struct NoteViewer {
     config: WebConfig,
-    view: Option<Box<dyn LinkedView + Send>>,
+    view: Box<dyn LinkedView + Send>,
     snapshot: Mutex<ViewerSnapshot>,
     open_target: OpenTargetFn,
     default_editor: String,
@@ -137,33 +134,18 @@ struct ViewerSnapshot {
 }
 
 impl NoteViewer {
-    #[cfg(test)]
-    fn new(
-        config: WebConfig,
-        open_target: OpenTargetFn,
-        default_editor: impl Into<String>,
-    ) -> Result<Self> {
-        Self::with_view(config, open_target, default_editor.into(), None)
-    }
-
     pub fn for_project(
         config: WebConfig,
         open_target: OpenTargetFn,
         default_editor: impl Into<String>,
         view: Box<dyn LinkedView + Send>,
     ) -> Result<Self> {
-        Self::with_view(config, open_target, default_editor.into(), Some(view))
-    }
-
-    fn with_view(
-        config: WebConfig,
-        open_target: OpenTargetFn,
-        default_editor: String,
-        view: Option<Box<dyn LinkedView + Send>>,
-    ) -> Result<Self> {
-        let linked = view.as_deref().map(|view| view as &dyn LinkedView);
-        let inventory = linked.and_then(|view| view.inventory().ok());
-        let generation = Arc::new(Generation::load(&config, epoch_millis(), linked)?);
+        let inventory = view.inventory().ok();
+        let generation = Arc::new(Generation::load(
+            &config,
+            epoch_millis(),
+            Some(view.as_ref()),
+        )?);
         Ok(Self {
             config,
             view,
@@ -173,20 +155,22 @@ impl NoteViewer {
                 checked_at: Instant::now(),
             }),
             open_target,
-            default_editor,
+            default_editor: default_editor.into(),
         })
     }
 
     fn current_generation(&self, refresh: bool) -> Result<Arc<Generation>> {
         let mut snapshot = self.snapshot.lock().expect("viewer snapshot lock");
-        if let Some(view) = self.view.as_deref()
-            && (refresh || snapshot.checked_at.elapsed() >= Duration::from_secs(1))
-        {
+        if refresh || snapshot.checked_at.elapsed() >= Duration::from_secs(1) {
             snapshot.checked_at = Instant::now();
-            let inventory = view.inventory()?;
+            let inventory = self.view.inventory()?;
             if refresh || snapshot.inventory.as_ref() != Some(&inventory) {
                 let id = epoch_millis().max(snapshot.generation.id + 1);
-                snapshot.generation = Arc::new(Generation::load(&self.config, id, Some(view))?);
+                snapshot.generation = Arc::new(Generation::load(
+                    &self.config,
+                    id,
+                    Some(self.view.as_ref()),
+                )?);
                 snapshot.inventory = Some(inventory);
             }
         }
@@ -220,7 +204,7 @@ impl NoteViewer {
         let state = ServeState {
             config: &self.config,
             graph: &generation.graph,
-            workspace: self.view.is_some().then_some(generation.as_ref()),
+            workspace: Some(generation.as_ref()),
             initial_target: None,
             open_target: self.open_target,
             default_editor: &self.default_editor,
@@ -229,13 +213,14 @@ impl NoteViewer {
     }
 }
 
-pub fn serve(
+pub fn serve_file(
     config: &WebConfig,
     opts: &ServeOptions,
     open_target: OpenTargetFn,
     default_editor: &str,
     started: impl FnOnce(&ServeStarted) -> Result<()>,
 ) -> Result<()> {
+    anyhow::ensure!(opts.target.is_some(), "Specify a file to preview");
     serve_view(config, opts, open_target, default_editor, None, started)
 }
 
@@ -273,43 +258,38 @@ fn serve_view(
     linked: Option<&dyn LinkedView>,
     started: impl FnOnce(&ServeStarted) -> Result<()>,
 ) -> Result<()> {
-    let inventory = scan_inventory(config, linked);
-    let initial = Arc::new(Generation::load(config, epoch_millis(), linked)?);
-    let graph = &initial.graph;
     let initial_target = opts
         .target
         .as_deref()
         .map(|target| {
-            if let Some(project) = &initial.project {
-                let document = project
-                    .document(target)
-                    .with_context(|| format!("Project document not found: {target}"))?;
-                Ok(InitialTarget::Project(document.id.clone()))
-            } else if http::is_supported_file_path(Path::new(target)) {
-                match graph.find_node(target) {
-                    Some(node) => Ok(InitialTarget::Org(node.uuid.clone())),
-                    None => http::resolve_file_target(config, target).map(InitialTarget::File),
-                }
+            if linked.is_some() {
+                Ok(InitialTarget::Project(target.to_owned()))
             } else {
-                Ok(InitialTarget::Org(
-                    graph.resolve_target(target)?.uuid.clone(),
-                ))
+                http::resolve_file_target(config, target).map(InitialTarget::File)
             }
         })
         .transpose()?;
+    let inventory = linked.and_then(|view| view.inventory().ok());
+    let initial = Arc::new(Generation::load(config, epoch_millis(), linked)?);
+    if let Some(InitialTarget::Project(id)) = &initial_target {
+        anyhow::ensure!(
+            initial
+                .project
+                .as_ref()
+                .and_then(|project| project.document(id))
+                .is_some(),
+            "Project document not found: {id}"
+        );
+    }
     let listener = TcpListener::bind((opts.host.as_str(), opts.port))
         .with_context(|| format!("Failed to bind {}:{}", opts.host, opts.port))?;
     let addr = listener.local_addr()?;
-    let local_workspace = addr.ip().is_loopback();
     anyhow::ensure!(
-        linked.is_none() || local_workspace,
+        linked.is_none() || addr.ip().is_loopback(),
         "Project viewing requires a loopback bind"
     );
-    anyhow::ensure!(
-        local_workspace || initial_target.is_some(),
-        "Starting the workspace without a target requires a loopback bind"
-    );
     let startup_path = match &initial_target {
+        #[cfg(test)]
         Some(InitialTarget::Org(uuid)) => format!("/?id={}", serve::inline::percent_encode(uuid)),
         Some(InitialTarget::File(target)) => format!(
             "/?file={}",
@@ -323,7 +303,6 @@ fn serve_view(
 
     let state = ServerState {
         generation: RwLock::new(Arc::clone(&initial)),
-        local_workspace,
         linked,
         refresh: Mutex::new(()),
         config,
@@ -336,7 +315,6 @@ fn serve_view(
         host: addr.ip().to_string(),
         port: addr.port(),
         uuid: match &state.initial_target {
-            Some(InitialTarget::Org(uuid)) => uuid.to_string(),
             Some(InitialTarget::Project(id)) => initial
                 .project
                 .as_ref()
@@ -358,9 +336,9 @@ fn serve_view(
 
     std::thread::scope(|scope| {
         let (_watch_lifetime, shutdown) = mpsc::channel::<()>();
-        let live = &state;
-        scope.spawn(move || live.watch_notes(inventory.ok(), &shutdown));
-        if local_workspace {
+        if let Some(view) = linked {
+            let live = &state;
+            scope.spawn(move || live.watch_notes(view, inventory, &shutdown));
             scope.spawn(move || {
                 initial.navigation();
             });
@@ -402,17 +380,9 @@ pub(crate) struct Generation {
 
 impl Generation {
     fn load(config: &WebConfig, id: u64, linked: Option<&dyn LinkedView>) -> Result<Self> {
-        let (graph, project) = if let Some(view) = linked {
-            (
-                Graph::from_corpus(&pkms_org::Corpus::default()),
-                Some(view.load()?),
-            )
-        } else {
-            (config.load_graph()?, None)
-        };
         Ok(Self {
-            graph,
-            project,
+            graph: Graph::from_corpus(&pkms_org::Corpus::default()),
+            project: linked.map(LinkedView::load).transpose()?,
             index: OnceLock::new(),
             root: config
                 .resolved_db_root()
@@ -434,7 +404,6 @@ impl Generation {
 
 pub(crate) struct ServerState<'a> {
     generation: RwLock<Arc<Generation>>,
-    local_workspace: bool,
     linked: Option<&'a dyn LinkedView>,
     refresh: Mutex<()>,
     config: &'a WebConfig,
@@ -445,23 +414,29 @@ pub(crate) struct ServerState<'a> {
 
 impl ServerState<'_> {
     fn refresh(&self) -> Result<bool> {
+        let Some(view) = self.linked else {
+            return Ok(false);
+        };
         let Ok(_refresh) = self.refresh.try_lock() else {
             return Ok(false);
         };
         let current = self.generation.read().expect("viewer generation lock").id;
-        let next = Generation::load(self.config, epoch_millis().max(current + 1), self.linked)?;
-        if self.local_workspace {
-            next.navigation();
-        }
+        let next = Generation::load(self.config, epoch_millis().max(current + 1), Some(view))?;
+        next.navigation();
         *self.generation.write().expect("viewer generation lock") = Arc::new(next);
         Ok(true)
     }
 
-    fn watch_notes(&self, mut previous: Option<NoteInventory>, shutdown: &mpsc::Receiver<()>) {
+    fn watch_notes(
+        &self,
+        view: &dyn LinkedView,
+        mut previous: Option<NoteInventory>,
+        shutdown: &mpsc::Receiver<()>,
+    ) {
         while let Err(mpsc::RecvTimeoutError::Timeout) =
             shutdown.recv_timeout(Duration::from_secs(1))
         {
-            let Ok(current) = scan_inventory(self.config, self.linked) else {
+            let Ok(current) = view.inventory() else {
                 continue;
             };
             if previous.as_ref() != Some(&current) {
@@ -476,21 +451,6 @@ impl ServerState<'_> {
 }
 
 pub use pkms_db::project::NoteInventory;
-
-fn scan_inventory(config: &WebConfig, linked: Option<&dyn LinkedView>) -> Result<NoteInventory> {
-    if let Some(view) = linked {
-        return view.inventory();
-    }
-    let root = config.resolved_db_root();
-    let ignore_patterns = &config.org.ignore_patterns;
-    pkms_org::discovery::discover_files(root, ignore_patterns)?
-        .into_iter()
-        .map(|path| {
-            let metadata = std::fs::metadata(&path)?;
-            Ok((path, metadata.modified()?, metadata.len()))
-        })
-        .collect()
-}
 
 fn epoch_millis() -> u64 {
     SystemTime::now()

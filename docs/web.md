@@ -262,9 +262,10 @@ and briefly reheats the layout so changes can settle in place. Reader
 navigation preserves the loaded graph in the same document. The canvas backing
 buffer and active physics worker are released while reading.
 
-Project and linked workspaces require loopback. A non-loopback standalone
-viewer requires an explicit start target and serves the reader.
-The navigation workspace and editor launch are available on loopback.
+Project and linked-project viewers require loopback. Passing an explicit Org
+or Markdown file outside the selected projects opens a standalone reader for
+that file. Its navigation is limited to the document and its declared assets.
+The editor launch requires loopback.
 
 CLI parsing and the editor callback live in the umbrella `pkms` crate. HTTP
 routing, note rendering, static assets, previews, KaTeX, Syntect, and page

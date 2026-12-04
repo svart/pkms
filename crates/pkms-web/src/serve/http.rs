@@ -157,7 +157,7 @@ pub(crate) fn handle_connection(mut stream: TcpStream, server: &ServerState<'_>)
     let state = ServeState {
         config: server.config,
         graph: &generation.graph,
-        workspace: server.local_workspace.then_some(generation.as_ref()),
+        workspace: server.linked.map(|_| generation.as_ref()),
         initial_target: server.initial_target.as_ref(),
         open_target: server.open_target,
         default_editor: server.default_editor,
@@ -169,15 +169,17 @@ pub(crate) fn handle_connection(mut stream: TcpStream, server: &ServerState<'_>)
         headers.host == expected || (address.ip().is_loopback() && headers.host == localhost);
     let editor_or_refresh = request.method == HttpMethod::Post
         && matches!(request.path, "/open" | "/workspace/refresh");
-    let local_post = server.local_workspace
-        && address.ip().is_loopback()
+    let local_post = address.ip().is_loopback()
         && trusted_host
         && headers.origin.strip_prefix("http://") == Some(headers.host.as_str())
         && (headers.site.is_empty() || headers.site == "same-origin");
     let response =
         if (address.ip().is_loopback() && !trusted_host) || (editor_or_refresh && !local_post) {
             HttpResponse::status(403, "The request requires the local PKMS origin")
-        } else if request.method == HttpMethod::Post && request.path == "/workspace/refresh" {
+        } else if request.method == HttpMethod::Post
+            && request.path == "/workspace/refresh"
+            && server.linked.is_some()
+        {
             match server.refresh() {
                 Ok(true) => HttpResponse::text("Notes refreshed".into()),
                 Ok(false) => HttpResponse::status(409, "A refresh is already running"),
@@ -552,6 +554,7 @@ fn render_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpRe
         return render_file_response(state, &target);
     }
     match state.initial_target {
+        #[cfg(test)]
         Some(InitialTarget::Org(uuid)) => render_org_response(state, uuid.as_str(), query),
         Some(InitialTarget::File(target)) => render_file_response(state, target),
         Some(InitialTarget::Project(_)) => Ok(HttpResponse::not_found("Project unavailable")),
@@ -982,13 +985,14 @@ pub(crate) fn resolve_file_target(config: &WebConfig, requested: &str) -> Result
 
 fn resolve_file_request(state: &ServeState<'_>, requested: &str) -> Option<FileTarget> {
     let target = resolve_file_target(state.config, requested).ok()?;
-    let under_db_root = std::fs::canonicalize(state.config.resolved_db_root())
-        .is_ok_and(|root| target.path.starts_with(root));
-    let is_initial_file = matches!(
-        state.initial_target,
-        Some(InitialTarget::File(initial)) if initial.path == target.path
-    );
-    (under_db_root || is_initial_file).then_some(target)
+    if let Some(InitialTarget::File(initial)) = state.initial_target {
+        return (initial.path == target.path).then_some(target);
+    }
+    #[cfg(test)]
+    if state.workspace.is_none() && target.path.starts_with(state.config.resolved_db_root()) {
+        return Some(target);
+    }
+    None
 }
 
 fn file_target_from_path(config: &WebConfig, candidate: &Path) -> Result<FileTarget> {
@@ -1014,10 +1018,6 @@ fn file_target_from_path(config: &WebConfig, candidate: &Path) -> Result<FileTar
         request_path,
         format,
     })
-}
-
-pub(crate) fn is_supported_file_path(path: &Path) -> bool {
-    file_format(path).is_some()
 }
 
 fn file_format(path: &Path) -> Option<FileFormat> {
