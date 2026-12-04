@@ -310,6 +310,7 @@ pub struct ScoreBreakdown {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchResult {
     pub chunk_id: String,
+    #[serde(default, skip_serializing_if = "internal_note_key")]
     pub uuid: String,
     pub title: String,
     pub path: String,
@@ -321,6 +322,10 @@ pub struct SearchResult {
     pub end_line: u32,
     pub text: String,
     pub scores: ScoreBreakdown,
+}
+
+fn internal_note_key(id: &str) -> bool {
+    id.is_empty() || id.starts_with("project:sha256:")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

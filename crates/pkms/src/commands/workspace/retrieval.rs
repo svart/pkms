@@ -361,7 +361,7 @@ fn read_source<'a>(
             let doc = current[relative
                 .to_str()
                 .expect("Matched path came from the catalog")];
-            let reference = doc.destination(1, None).reference;
+            let reference = passage_reference(doc, catalog, &passage.result);
             passage.result.path = doc.path.to_string_lossy().into_owned();
             Hit {
                 reference,
@@ -441,6 +441,21 @@ fn lexical_fallback<'a>(
         })
         .take(limit.saturating_mul(4))
         .collect()
+}
+
+fn passage_reference(
+    doc: &Document<'_>,
+    catalog: &catalog::Catalog<'_>,
+    result: &SearchResult,
+) -> String {
+    if result.heading_level > 0
+        && let Some(heading) = catalog::headings(doc, catalog)
+            .into_iter()
+            .rfind(|heading| heading.line_number <= result.start_line as usize)
+    {
+        return catalog::section_destination(doc, &heading).reference;
+    }
+    doc.destination(1, None).reference
 }
 
 fn pdf_location<'a>(

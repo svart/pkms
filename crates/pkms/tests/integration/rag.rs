@@ -385,6 +385,7 @@ fn test_rag_project_reads_drop_stale_markdown_and_keep_current_passages() {
         let results = json["results"].as_array().unwrap();
         assert_eq!(results.len(), 1, "{json}");
         assert_eq!(results[0]["path"], "roam/stable.md");
+        assert!(results[0].get("uuid").is_none());
     }
 
     let (_, stderr, status) = run("index", &["--force-rebuild"]);
@@ -1249,7 +1250,10 @@ fn rag_index_rebuilds_the_enclosing_project_index() {
     );
     assert_eq!(result["sources"][0]["indexed_notes"], 2);
     let rows = result["results"].as_array().unwrap();
-    assert!(rows.iter().any(|row| row["ref"] == "project:docs/guide.md"));
+    assert!(
+        rows.iter()
+            .any(|row| row["ref"] == "project:docs/guide.md#guide")
+    );
     assert!(
         rows.iter()
             .any(|row| row["ref"] == "project:docs/note.org" && row["tags"][0] == "native")

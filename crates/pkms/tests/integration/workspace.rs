@@ -878,7 +878,7 @@ home = "imported"
     );
 }
 
-#[cfg(all(feature = "web", feature = "rag"))]
+#[cfg(feature = "rag")]
 #[test]
 fn workspace_retrieval_uses_fresh_visible_passages_from_independent_indexes() {
     use std::{io::Write, process::Stdio};
@@ -890,7 +890,7 @@ fn workspace_retrieval_uses_fresh_visible_passages_from_independent_indexes() {
     fs::write(notes.join("route.org"), ":PROPERTIES:\n:ID: route\n:END:\n#+title: Org routing\n\n* Route\nAster routing in the notebook.\n").unwrap();
     fs::write(
         project.join("docs/route.md"),
-        "# Project routing\n\nAster routing in the project.\n",
+        "# Project routing\n\n## Delivery\n\nAster routing in the project.\n",
     )
     .unwrap();
     fs::write(
@@ -963,7 +963,7 @@ home = "missing"
         "--rag-db",
         notes.join(".data/pkms-rag.sqlite3").to_str().unwrap(),
     ]);
-    run(&["project", "--path", project.to_str().unwrap(), "index"]);
+    run(&["--project", project.to_str().unwrap(), "rag", "index"]);
     let query = |budget| {
         serde_json::from_str::<Value>(&run(&[
             "--workspace",
@@ -1014,6 +1014,8 @@ home = "missing"
     assert_eq!(paper["results"][0]["pdf"]["page"], 5);
     assert_eq!(paper["results"][0]["ref"], "project:docs/paper.org");
     let selected = rows.iter().find(|row| row["source"] == "project").unwrap();
+    assert_eq!(selected["ref"], "project:docs/route.md#delivery");
+    assert!(selected.get("uuid").is_none());
     let mut get = command()
         .args([
             "--workspace",
@@ -1031,8 +1033,35 @@ home = "missing"
     let output = get.wait_with_output().unwrap();
     assert!(output.status.success());
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(result["ref"], "project:docs/route.md");
+    assert_eq!(result["ref"], "project:docs/route.md#delivery");
     assert_eq!(result["line"], selected["start_line"]);
+    assert!(
+        result["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("## Delivery")
+    );
+    let mut open = command()
+        .args([
+            "--workspace",
+            "home",
+            "open",
+            "--from-stdin",
+            "--editor",
+            "true",
+            "--output-format",
+            "json",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(open.stdin.take().unwrap(), "{selected}").unwrap();
+    let output = open.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let opened: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(opened["ref"], selected["ref"]);
+    assert_eq!(opened["line"], selected["start_line"]);
     fs::write(
         project.join("docs/route.md"),
         "# Project routing\n\nRewritten passage.\n",

@@ -257,9 +257,12 @@ pkms rag serve --host 127.0.0.1 --port 7337
 `pkms rag search` uses SQLite FTS. `pkms rag retrieve` supports `hybrid`,
 `bm25`, and `dense` modes. Text output separates results with blank lines; JSON
 returns the full response object, and NDJSON emits one result per line for search
-and retrieval. Each search/retrieve result includes `uuid`, the source note UUID,
-so RAG output can feed pipeline consumers such as `get`, `validate`, and
-`task list`. Each text retrieval result prints its source path and line range,
+and retrieval. Each result includes the source path and line range, plus a
+`uuid` for documents with an Org ID. Linked retrieval includes a
+project-qualified `ref` with the section anchor when the passage belongs to
+a section. Pipe either format into `get` or `open` to navigate to a passage.
+Pipe Org results with UUIDs into `task list` to find tasks in those notes.
+Each text retrieval result prints its source path and line range,
 score and match reason, title, then snippet on separate lines.
 
 Search, retrieval, and tag recommendations accept the shared note scope flags:

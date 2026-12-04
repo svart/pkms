@@ -536,11 +536,13 @@ fn read_targets(target: Option<&str>, from_stdin: bool) -> Result<Vec<(String, O
                 let target = record
                     .get("ref")
                     .or_else(|| record.get("uuid"))
+                    .or_else(|| record.get("path"))
                     .and_then(|value| value.as_str())
                     .map(str::to_owned)
-                    .context("Expected an NDJSON record with a ref or uuid")?;
+                    .context("Expected an NDJSON record with a ref, uuid, or path")?;
                 let line = record
                     .get("line")
+                    .or_else(|| record.get("start_line"))
                     .and_then(serde_json::Value::as_u64)
                     .and_then(|line| usize::try_from(line).ok())
                     .filter(|line| *line > 0);
