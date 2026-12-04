@@ -17,8 +17,11 @@ database maintenance workflows, see
 
 ## Linked workspaces
 
-With `[links]` configured, commands below use the active workspace by default.
-Run `pkms info` to see which sources are visible from the current directory.
+The active workspace applies to `info`, `query`, `resolve`, `get`, `open`,
+`path`, local `check`, `validate`, `stats`, `orphans`, `suggest`,
+`mentions`, tag listing, `rag status`, `rag search`, `rag retrieve`,
+and `serve`. Run `pkms info` to see which sources are visible from the current
+directory.
 
 ```bash
 pkms info
@@ -31,6 +34,12 @@ pkms suggest all-scenario:docs/guide.md
 pkms mentions --incoming all-scenario:docs/guide.md
 pkms tags
 ```
+
+Workspace `query` matches a literal case-insensitive phrase in document
+metadata or on a line. Use `--source NAME` to restrict the search.
+`pkms open TARGET` opens a workspace document in the editor.
+Pipe search or retrieval NDJSON into `pkms open --from-stdin` to open the
+returned source locations.
 
 In a workspace, `check`, `validate`, `stats`, `orphans`, `path`, and
 `suggest` use the active document graph. A document with no resolved

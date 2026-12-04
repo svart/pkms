@@ -1,8 +1,8 @@
 # Project documentation
 
-Run `pkms project` from the project root or a subdirectory. PKMS uses the
-nearest directory with a `.pkms.toml`, stopping at the first Git root. If no
-config is found, the current directory is the root. Use
+Run `pkms project` from the project root or a subdirectory. PKMS checks the
+current directory and its parents for `.pkms.toml`, up to and including the
+first Git root. If it finds no config, it uses the current directory. Use
 `--path /path/to/project` to select a root explicitly. Build PKMS with `web`
 for project commands and `web,rag` to include indexing and retrieval.
 

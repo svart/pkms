@@ -1,9 +1,9 @@
 # Crate: pkms-web
 
-`crates/pkms-web` owns the local note viewer used by `pkms serve`. It provides a browser reader, launcher, and interactive graph through a
-foreground HTTP server. The standalone loopback server shares a versioned
-in-memory note snapshot across routes. The embedded RAG reader uses the
-existing rendering facade.
+`crates/pkms-web` owns project document discovery and the local viewer used
+by `pkms serve`. It provides a browser reader, launcher, and interactive graph
+through a foreground HTTP server. Loopback routes share a versioned in-memory
+snapshot. The embedded RAG reader uses the rendering facade.
 
 ## Responsibilities
 
@@ -12,14 +12,18 @@ existing rendering facade.
   the reader requests a refresh. In project mode the equivalent generation
   owns the discovered documents, their root-relative links, diagnostics, and
   optional relation index.
+- Expose the project inventory, link checks, text search, links, and backlinks
+  for headless `pkms project` commands.
+- Render linked workspaces from the umbrella crate's `LinkedView` adapter
+  using source-qualified destinations.
 - Resolve the initial Org target from UUID, path, or title, or a standalone Org
   or Markdown target from any readable file path.
 - Render org content to HTML, including headings, lists, tables, planning
   badges, tags, source blocks, persisted Babel result panels, inline formatting,
   formulas, and links.
 - Render Markdown through `pulldown-cmark`, highlight language-tagged fenced
-  code through Syntect, escape raw HTML, and omit graph-only backlinks and
-  preview UI.
+  code through Syntect, and escape raw HTML. Project and linked sources can
+  supply graph backlinks and previews.
 - Render Org files outside the graph with the normal Org renderer while omitting
   backlinks, UUID/tag metadata, and preview UI.
 - Serve internal note navigation, note previews, local declared file links,
@@ -37,6 +41,7 @@ existing rendering facade.
 | `serve/mod.rs` | Private viewer module wiring and shared page assets. |
 | `serve/http.rs` | HTTP request routing and response handling. |
 | `serve/project.rs` | Project discovery, link resolution, and relation index. |
+| `serve/project/cli.rs`, `serve/project/linked.rs` | Headless project queries and source-aware document projection for the linked viewer. |
 | `serve/navigation.rs` | Search ranking, destinations, and graph projection. |
 | `serve/workspace.rs`, `serve/workspace-nav.js` | Workspace HTML and same-document reader/graph navigation. |
 | `serve/palette.js`, `serve/graph.js` | Launcher and lazy graph interactions, including tab-local layout restoration. |

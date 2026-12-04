@@ -1,6 +1,6 @@
 # Architecture
 
-`pkms` is a local-first CLI over org-roam style notes. A normal invocation
+`pkms` is a local-first CLI over Org notes and project documents. A normal invocation
 resolves configuration, scans files, computes one result, prints to stdout, and
 exits. The design favors predictable command-line behavior, parseable output,
 and preserving user note data over background state.
@@ -8,8 +8,10 @@ and preserving user note data over background state.
 ## Runtime Shape
 
 1. `pkms` parses CLI arguments with `clap`.
-2. Configuration resolves once from `--db`, then `PKMS_DB_ROOT`, then
-   `~/.config/pkms.toml`.
+2. The command selects its scope. Single-database commands resolve the Org
+   root from `--db`, then `PKMS_DB_ROOT`, then the user config. Supported
+   commands can resolve a linked workspace from an explicit name or the
+   current directory. Project commands resolve their own root and config.
 3. `pkms` resolves process environment inputs and passes typed parameters into
    domain crates.
 4. Commands load only the data they need: configuration only, a graph, one
@@ -20,8 +22,8 @@ and preserving user note data over background state.
    built with `web` and `pkms rag serve` when built with `rag`.
 
 Do not add implicit caches, daemons, or hidden persistent derived
-state. The RAG SQLite index is explicit derived local state owned by
-`pkms rag` in `rag` builds; source org files remain authoritative.
+state. The SQLite indexes built by `pkms rag index` and `pkms project index`
+are explicit derived state. Source documents remain authoritative.
 
 ## Workspace Crates
 
@@ -74,7 +76,8 @@ Reusable behavior belongs in domain crates:
   policy.
 - RAG indexing, embedding, storage, search, retrieval, and API behavior go in
   `pkms-rag`; callers use `RagIndex` rather than SQLite connections.
-- Web note rendering and HTTP routes for `pkms serve` go in `pkms-web`.
+- Project document discovery and link resolution, web rendering, and HTTP
+  routes for `pkms serve` go in `pkms-web`.
 
 ## Public Facades
 
@@ -103,6 +106,25 @@ Commands such as `check`, `validate`, `resolve`, `query`, `get`, `stats`,
 snapshot data.
 See [Note Database Commands](note-database-commands.md).
 
+### Project Commands
+
+`pkms project check`, `search`, `links`, and `backlinks` use the document
+inventory and link resolver in `pkms-web` for one project root. With both
+`web` and `rag`, the project adapter passes that inventory to `pkms-rag`
+for indexing and retrieval. Each project owns its settings and index.
+See [Project documentation](project.md).
+
+### Linked Workspaces
+
+`pkms` follows directional links from the home source and visits each
+canonical root once. It combines Org scans and project inventories into
+a source-aware catalog for lookup, link checks, and graph analytics.
+Source-qualified references preserve access to separate ID namespaces.
+The viewer adapter supplies the catalog to `pkms-web` through `LinkedView`.
+Workspace retrieval reads independent indexes and checks passages against
+current source files before combining results.
+See [Linked workspaces](configuration.md#linked-workspaces).
+
 ### Task Commands
 
 `pkms task` command adapters live under `crates/pkms/src/commands/task/`.
@@ -113,11 +135,11 @@ See [TODO and Agenda](todo-agenda.md) and [Task System Design](task-system.md).
 
 ### Web Viewer
 
-`pkms serve` is compiled only with `--features web`. Its foreground process
-monitors discovered Org files to refresh the in-memory reader and graph. The command adapter lives
-in `pkms`, while note rendering, route handling, static assets, KaTeX, Syntect,
-and preview behavior live in `pkms-web`. The server is foreground-only and does
-not create persistent derived state. See [Web Viewer](web.md).
+`pkms serve` is compiled only with `--features web`. On loopback, its
+foreground process monitors the active Org database, project, or linked
+sources and refreshes the in-memory reader and graph. The command adapter lives
+in `pkms`, while document rendering, route handling, static assets, KaTeX,
+Syntect, and preview behavior live in `pkms-web`. See [Web Viewer](web.md).
 
 ### RAG Retrieval
 
@@ -140,9 +162,9 @@ See [JSON and NDJSON Output](json-output.md) and [Pipelining](pipelining.md).
 
 | Feature | Default | Purpose |
 |---------|---------|---------|
-| `web` | off | Enables `pkms serve` and the optional `pkms-web` dependency. |
+| `web` | off | Enables `pkms serve`, `pkms project`, and project sources in linked workspaces. |
 | `ssh` | off | Enables remote SSH `file:` link checks in `pkms-db`. |
-| `rag` | off | Enables `pkms rag` and the optional `pkms-rag` dependency. |
+| `rag` | off | Enables `pkms rag` and, with `web`, project indexing and retrieval. |
 
 `pkms-rag` has a crate-level default `fastembed` feature. The umbrella `pkms`
 crate enables `pkms-rag` only through the `rag` feature; RAG builds use

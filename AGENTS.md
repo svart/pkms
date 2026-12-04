@@ -77,12 +77,14 @@ or behavior has changed.
 - Parse args, resolve config, load org files, compute, print, exit.
 - Keep normal commands free of implicit persistent caches, databases, daemons,
   and watch mode.
-- `pkms serve` is the foreground local HTTP viewer. It monitors Org files only
-  while it runs and keeps no persistent derived state. With `--path`, it monitors
-  the discovered project documents and optional relation index.
-- `pkms rag` is the explicit derived-state exception: it owns a local SQLite
-  retrieval index, and `pkms rag serve` is a foreground server rather than a
-  daemon or watcher. Org files remain authoritative.
+- `pkms serve` is the foreground local HTTP viewer. On loopback it refreshes
+  the in-memory view from the active Org database, project, or linked sources.
+- `pkms project` checks and searches one project inventory through `pkms-web`.
+  Supported read commands can use a linked workspace, with source selection
+  and cross-source orchestration owned by `pkms`.
+- `pkms rag index` and `pkms project index` own explicit SQLite retrieval
+  indexes. `pkms rag serve` runs in the foreground. Source documents remain
+  authoritative.
 - `Graph::load_from()` and `OrgSnapshot::load()` re-scan and re-parse `.org`
   files for each invocation.
 - `Config::load_from()` reads optional user config; `Config::resolve()`
@@ -155,9 +157,9 @@ Feature flags:
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `web` | off | Enables the local `serve` web viewer and static rendering through `katex` and `syntect`. |
+| `web` | off | Enables `serve`, `project`, and project sources in linked workspaces. |
 | `ssh` | off | Enables remote SSH `file:` link checks. |
-| `rag` | off | Enables `pkms rag` local retrieval and the optional `pkms-rag` dependency. |
+| `rag` | off | Enables `pkms rag` and, with `web`, project indexing and retrieval. |
 
 ## Scenario Guide
 

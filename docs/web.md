@@ -52,8 +52,8 @@ for this mode. From the graph, open a note by double-clicking a node or using
 ## Browse linked sources
 
 ```bash
-pkms --workspace personal serve --open
-pkms --workspace personal serve research:docs/guide.md
+pkms --workspace pkms serve --open
+pkms --workspace pkms serve all-scenario:docs/guide.md
 ```
 
 The viewer uses the workspace's recursive imports on loopback. Its reader,
@@ -152,16 +152,17 @@ result, Enter to open it, and Escape to return to the reader.
 | `text:"routing table"` | Find the phrase in text. |
 | `> refresh` | Refresh the current view immediately. |
 
-Search covers readable Org files in the configured discovery scope. Notes
-without IDs appear in search. Each destination appears once, and heading
+Search covers readable documents in the active scope. Org notes without IDs
+appear in search. Each destination appears once, and heading
 results show the Org heading level. A multi-word search requires every word
 in a single title, alias, heading, or paragraph. A blank line separates
 paragraphs. Single-word searches still accept partial matches and typos.
 Text matches show a short excerpt with the matching words highlighted.
 Select **Context** below the results to render the selected note or heading
 subtree with matching words highlighted. The browser remembers this setting.
-The graph uses the IDs of notes and headings to show references and heading
-containment.
+The standalone Org graph uses note and heading IDs to show references and
+heading containment. Project and linked-workspace graphs show one node per
+canonical document.
 
 Select the **Focus graph** icon to open the fullscreen graph and highlight the
 current note's links. A single click highlights a node's neighborhood and fits
@@ -267,15 +268,16 @@ note actually contains.
 ## Architecture Notes
 
 On a loopback bind, `pkms serve` loads an in-memory snapshot for the reader,
-search, and graph. Its foreground monitor detects changes to discovered Org
-files and publishes a new snapshot. The browser checks for revisions while
-the graph is visible. It keeps existing node positions and briefly reheats
-the layout so changes can settle in place. Reader
+search, and graph. Its foreground monitor watches the discovered files in the
+active scope and publishes a new snapshot after changes. The browser checks
+for revisions while the graph is visible. It keeps existing node positions
+and briefly reheats the layout so changes can settle in place. Reader
 navigation preserves the loaded graph in the same document. The canvas backing
 buffer and active physics worker are released while reading.
 
-Non-loopback binds require an explicit start target and serve the existing
-reader. The navigation workspace and editor launch are available on loopback.
+Project and linked workspaces require loopback. A non-loopback standalone
+viewer requires an explicit start target and serves the reader.
+The navigation workspace and editor launch are available on loopback.
 
 CLI parsing and the editor callback live in the umbrella `pkms` crate. HTTP
 routing, note rendering, static assets, previews, KaTeX, Syntect, and page

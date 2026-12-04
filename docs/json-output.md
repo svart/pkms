@@ -2,7 +2,7 @@
 
 ## Linked workspace output
 
-With `--workspace` selected, each navigable record carries `ref`, `source`,
+In an active linked workspace, each navigable record carries `ref`, `source`,
 `path`, `title`, and a one-based `line`. Org records also carry `uuid` where
 available. Use `ref` and `line` together to identify a passage. Keep the
 same workspace on both sides of a pipeline. The workspace's `get`,

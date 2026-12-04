@@ -12,7 +12,7 @@ The repository root is a virtual Cargo workspace, so installation must target
 the umbrella binary package rather than `.`. Workspace-level `cargo run`
 commands work because `crates/pkms` is the default member.
 
-Build with the local web viewer:
+Build with the local web viewer and project commands:
 
 ```bash
 cargo install --path crates/pkms --features web
@@ -44,9 +44,9 @@ cargo run -- <args>
 
 ## Web Feature
 
-The `web` feature enables `serve`. Default builds do not expose that command.
-The web viewer renders org notes as static HTML and uses KaTeX for formulas and
-Syntect for source block highlighting.
+The `web` feature enables `serve`, the headless `project` commands, and
+project sources in linked workspaces. The viewer renders Org and Markdown.
+It uses KaTeX for formulas and Syntect for source block highlighting.
 
 ## SSH Feature
 
@@ -57,6 +57,8 @@ SSH targets such as `/ssh:host:/absolute/path`. Default builds keep
 ## RAG Feature
 
 The `rag` feature enables `pkms rag` and the optional `pkms-rag` dependency.
+Combine `web,rag` for `pkms project index`, `status`, and `retrieve`, or to
+retrieve from project sources in a linked workspace.
 The RAG crate uses FastEmbed by default, so first indexing or dense retrieval
 may download model files. Use `PKMS_RAG_EMBEDDING_PROVIDER=hash` for
 deterministic local runs that avoid FastEmbed model setup. In restricted

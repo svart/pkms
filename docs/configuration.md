@@ -7,11 +7,11 @@ and environment variables override config values only where noted.
 For a project directory, `pkms project` uses the repository-local
 [project settings](project.md#project-settings) in `.pkms.toml`.
 
-## Complete Config File Example
+## Personal Config Example
 
-This example shows every accepted TOML key. The column defaults have two
-mutually exclusive forms: either a top-level `columns = [...]` list, or the
-source/view-specific `[columns.*]` sections shown below.
+This example shows settings for a single Org database. Set column defaults
+with either a top-level `columns = [...]` list or the source-specific
+`[columns.*]` sections shown below.
 
 ```toml
 db_root = "/home/user/Documents/org"
@@ -166,17 +166,24 @@ all-scenario = "../all-scenario"
 Paths can be absolute, start with `~/`, or be relative to the file that
 declares them. PKMS follows the links recursively and visits each canonical
 directory once, including when links form a cycle or use symbolic links.
+A source name must identify a single directory in the selected workspace.
 A project with no outgoing links can omit the table. Links to the personal
 `db_root` use the settings in `pkms.toml`; projects keep their RAG settings
 in their own `.pkms.toml`. Project sources require the `web` build feature.
 
-Supported read commands and `serve` use the enclosing linked project from
-inside its directory and the personal workspace elsewhere. Run `pkms info`
-to see the effective sources and the chain by which PKMS reached each one.
+For [supported commands](commands.md#linked-workspaces), PKMS looks up from
+the current directory for a project named in the user links or a project with
+a `[links]` table in its `.pkms.toml`. A project found through its own
+configuration uses its directory name if there is no alias for that root in
+the user links. When no enclosing project is selected, the user `[links]`
+table enables the personal workspace. Run `pkms info` to see the effective
+sources and the chain by which PKMS reached each one.
+
 Use `--workspace pkms` or `--workspace NAME` with a name from the user links
-to select a workspace explicitly. An explicit `--db`, `PKMS_DB_ROOT`, or
-`serve --path` selects a standalone scope for that invocation. Indexing and
-mutations operate on a single owning source.
+to select a workspace explicitly. `--db`, `PKMS_DB_ROOT`, and `serve --path`
+bypass automatic workspace selection. For example, use `pkms --db PATH check`
+to check only that Org database. Indexing and mutations operate on a single
+owning source.
 
 The `[sources.NAME]` and `[workspaces.NAME]` registry is also supported for
 explicit `--workspace` selection. Each registered source sets `root` and
@@ -193,7 +200,8 @@ pkms --workspace pkms get pkms:topic.org --links
 pkms --workspace phd open all-scenario:docs/guide.md
 ```
 
-Bare Org IDs on the command line resolve in the workspace's home source.
+Bare Org IDs and relative paths on the command line resolve in the workspace's
+home source.
 Use `source:ID` or `source:relative/path` for an imported destination. Workspace
 title resolution covers all visible sources. Use `resolve --uuid source:ID`
 when looking up an imported Org ID. Search records carry a `ref` field that

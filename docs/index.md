@@ -11,6 +11,8 @@ lives here under `docs/`.
   feature sets.
 - [Configuration](configuration.md): database root resolution, note
   directories, task settings, RAG, and diagnostics.
+- [Linked workspaces](configuration.md#linked-workspaces): connect the
+  personal Org database and project documentation with directional links.
 - [Notes Database Format](database-format.md): org-roam note shape, IDs, links,
   filetags, heading nodes, and task headings.
 - [Command Reference](commands.md): grouped CLI commands and flags. Run
@@ -31,6 +33,7 @@ lives here under `docs/`.
 
 ## Architecture and Agent Guides
 
+- [Scenario Guide](scenarios.md): choose a command family by workflow.
 - [Architecture](architecture.md): workspace boundaries, command flow, data
   flow, and feature flags.
 - [Development](development.md): local development loop, checks, project
@@ -63,6 +66,7 @@ lives here under `docs/`.
 | Run local retrieval | [RAG Retrieval](rag.md) | [pkms-rag crate](crates/pkms-rag.md) |
 | Run the web viewer | [Web Viewer](web.md) | [pkms-web crate](crates/pkms-web.md) |
 | Browse project documentation | [Browse a project](web.md#browse-a-project) | [Add a project relation index](web.md#add-a-project-relation-index) |
+| Search or check project documentation | [Project documentation](project.md) | [Linked workspaces](configuration.md#linked-workspaces) for multiple sources |
 | Change command behavior | [Development](development.md) | [pkms crate](crates/pkms.md) and the domain crate |
 | Change parsing or graph logic | [pkms-org crate](crates/pkms-org.md) | [Notes Database Format](database-format.md) |
 | Change database checks | [pkms-db crate](crates/pkms-db.md) | [Note Database Commands](note-database-commands.md) |

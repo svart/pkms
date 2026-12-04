@@ -32,6 +32,32 @@ Start with [Note Database Commands](note-database-commands.md). Use
 for source file expectations, and [Maintenance Workflows](workflows.md) for
 repeatable cleanup recipes.
 
+## Project Documentation
+
+Use `pkms project` with the `web` feature to check and navigate one
+documentation directory from the terminal.
+
+```bash
+pkms project check
+pkms project search "retry policy" --path-prefix docs
+pkms project backlinks docs/guide.md
+```
+
+For project-specific retrieval with `web,rag`, see [Project documentation](project.md).
+
+## Linked Workspaces
+
+Use a workspace to search, follow links, or retrieve passages across the
+personal Org database and selected project sources.
+
+```bash
+pkms info
+pkms query "retry policy" --source all-scenario
+pkms get all-scenario:docs/guide.md --links
+```
+
+Set up the source links in [Configuration](configuration.md#linked-workspaces).
+
 ## Task Commands
 
 Use `pkms task` when the work is task-first: agenda views, inbox capture,
@@ -57,13 +83,14 @@ providers, source semantics, or mutations.
 
 ## Web Viewer
 
-Use `pkms serve` when a human needs to read a note and navigate linked notes in
-a browser while keeping the source database local.
+Use `pkms serve` to read notes and project documents and explore their links
+in a local browser.
 
 ```bash
 cargo run --features web -- --db ~/Documents/org serve "Project Alpha"
 pkms serve <uuid-or-title> --port 0
 pkms serve <uuid-or-title> --open
+pkms serve --path . --open
 ```
 
 Start with [Web Viewer](web.md). Implementation details live in the

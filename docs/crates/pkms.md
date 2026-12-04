@@ -40,6 +40,8 @@ cross-domain orchestration.
 | `src/config/` | Config parsing, defaults, path precedence, columns, and per-domain config mapping. |
 | `src/commands/` | CLI adapters and output rendering for command namespaces. |
 | `src/commands/scope.rs` | Maps shared CLI note-scope flags to the domain filter. |
+| `src/config/project.rs`, `src/config/workspace/` | Resolve project settings and directional workspace links. |
+| `src/commands/project/`, `src/commands/workspace/` | Adapt project and linked-source catalogs to CLI queries, retrieval, and the viewer. |
 | `src/output.rs` and `src/output/` | Output format selection, structured output, task tables, and terminal markup. |
 | `src/input.rs` | Stdin target detection, target parsing, and command input helpers. |
 | `src/logging.rs` | `PKMS_LOG`, `PKMS_LOG_FORMAT`, and stderr logging setup. |

@@ -1,14 +1,12 @@
 # pkms
 
 `pkms` is a CLI tool for navigating, managing, and validating
-[org-roam](https://www.orgroam.com/) personal knowledge bases.
+[org-roam](https://www.orgroam.com/) personal knowledge bases and local project
+documentation.
 
-It reads org files from disk, builds an in-memory graph, performs one command,
-prints output, and exits. It does not keep a cache, database, daemon, or watch
-process. When built with the `web` feature, the `serve` command is an explicit
-foreground local web viewer; when built with the `rag` feature, `pkms rag`
-manages an explicit local retrieval index. Both still build from current files
-and keep no hidden persistent state.
+Most commands read files from disk, print a result, and exit. With the
+`web` feature, `pkms serve` runs a foreground viewer and `pkms project` checks
+and searches project documents. RAG indexes are explicit local SQLite files.
 
 ## Quick Start
 
@@ -69,15 +67,19 @@ pkms extract <heading-uuid> "New Note Title" --apply
 Commands support text output by default and structured output with
 `--output-format json` or `--output-format ndjson`.
 
-The local web viewer is available in builds made with `--features web`:
+Build with `--features web` to use the local viewer and project commands.
+Run the project examples from the documentation root:
 
 ```bash
 pkms serve <target>
 pkms serve --path . --open
+pkms project check
+pkms project search "search phrase"
 ```
 
-Use [project mode](docs/web.md#browse-a-project) to browse a directory of linked
-Markdown and Org documentation.
+Use [project commands](docs/project.md) for a single directory of Markdown and
+Org documents. Configure [linked workspaces](docs/configuration.md#linked-workspaces)
+to search and navigate across the personal Org database and selected projects.
 
 Local retrieval is available in builds made with `--features rag`:
 
@@ -104,7 +106,8 @@ pkms query "rust" --output-format ndjson | pkms get --links --from-stdin
 - Headings with `:ID:` properties are first-class graph nodes.
 - TODO headings get deterministic global IDs shared by `task list`,
   `task agenda`, and task ID actions such as `task <ID> show`.
-- `serve` is available only when built with `--features web`.
+- `serve` and `project` require `--features web`. Project retrieval requires
+  `--features web,rag`.
 - `pkms rag` is available only when built with `--features rag`; it stores its
   retrieval index in SQLite and serves a foreground local HTTP API/UI with
   `pkms rag serve`.
@@ -139,6 +142,7 @@ boundaries, data flows, feature flags, and per-crate documentation.
 - [TODO and Agenda](docs/todo-agenda.md)
 - [Task System Design](docs/task-system.md)
 - [Web Viewer](docs/web.md)
+- [Project Documentation](docs/project.md)
 - [Pipelining](docs/pipelining.md)
 - [JSON and NDJSON Output](docs/json-output.md)
 - [RAG Retrieval](docs/rag.md)
