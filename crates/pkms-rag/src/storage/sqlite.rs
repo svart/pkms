@@ -74,6 +74,54 @@ pub(crate) fn index_write_lock(db_path: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
+pub(crate) fn check_write_owner(path: &Path, root: Option<&Path>, replace: bool) -> Result<()> {
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let connection = connect_read_only(path)?;
+    let owner = match project_owner(&connection) {
+        Ok(owner) => owner,
+        Err(error)
+            if replace
+                && error
+                    .downcast_ref::<rusqlite::Error>()
+                    .and_then(rusqlite::Error::sqlite_error_code)
+                    .is_some_and(|code| {
+                        matches!(
+                            code,
+                            rusqlite::ErrorCode::NotADatabase
+                                | rusqlite::ErrorCode::DatabaseCorrupt
+                        )
+                    }) =>
+        {
+            // A forced rebuild can replace a damaged index that has no readable owner.
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    if let Some(owner) = owner {
+        anyhow::ensure!(
+            Some(owner.as_path()) == root,
+            "RAG index belongs to project {}",
+            owner.display()
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn project_owner(conn: &Connection) -> Result<Option<PathBuf>> {
+    let has_metadata: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'index_metadata')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_metadata {
+        Ok(metadata(conn, "project_root")?.map(PathBuf::from))
+    } else {
+        Ok(None)
+    }
+}
+
 fn ensure_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA_SQL)
         .context("failed to initialize RAG SQLite schema")

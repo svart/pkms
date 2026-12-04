@@ -16,8 +16,8 @@ use crate::{
     ndjson::load_ndjson,
     source::export_source_with_ignore,
     storage::sqlite::{
-        IngestOptions, IngestProgress, connect, index_write_lock, ingest_records_with_progress,
-        sqlite_sidecar_path,
+        IngestOptions, IngestProgress, check_write_owner, connect, index_write_lock,
+        ingest_records_with_progress, sqlite_sidecar_path,
     },
 };
 
@@ -297,7 +297,13 @@ impl BackgroundIndexer {
         );
         self.emit_progress(on_progress);
         let _lock = index_write_lock(&self.db_path)?;
-        let staged = if self.force_rebuild {
+        let project_root = self
+            .notes_root
+            .as_deref()
+            .map(Path::canonicalize)
+            .transpose()?;
+        check_write_owner(&self.db_path, project_root.as_deref(), self.force_rebuild)?;
+        let staged = if self.force_rebuild || !self.db_path.try_exists()? {
             let directory = self
                 .db_path
                 .parent()
@@ -316,11 +322,6 @@ impl BackgroundIndexer {
                 .as_ref()
                 .map_or(self.db_path.as_path(), |file| file.path()),
         )?;
-        let project_root = self
-            .notes_root
-            .as_deref()
-            .map(Path::canonicalize)
-            .transpose()?;
         let summary = ingest_records_with_progress(
             &mut conn,
             records,
@@ -620,6 +621,37 @@ mod tests {
         let rebuilt = crate::RagReadSnapshot::open(path).unwrap();
         assert_ne!(rebuilt.notes().unwrap()[0].content_hash, old_hash);
         assert_eq!(reader.notes().unwrap()[0].content_hash, old_hash);
+    }
+
+    #[test]
+    fn project_index_cannot_be_rebuilt_against_another_root() {
+        let tempdir = tempfile::tempdir().unwrap();
+        let owner = tempdir.path().join("owner");
+        let sibling = tempdir.path().join("sibling");
+        for project in [&owner, &sibling] {
+            fs::create_dir(project).unwrap();
+            fs::write(project.join("guide.md"), "# Guide\n\nIdentical text.\n").unwrap();
+        }
+        let path = tempdir.path().join("rag.sqlite3");
+        let provider = HashEmbeddingProvider::default();
+        BackgroundIndexer::new(&path, None, Some(owner.clone()))
+            .run_sync_with_provider(&provider)
+            .unwrap();
+        let published = fs::read(&path).unwrap();
+
+        for force in [false, true] {
+            let error = BackgroundIndexer::new(&path, None, Some(sibling.clone()))
+                .with_force_rebuild(force)
+                .run_sync_with_provider(&provider)
+                .unwrap_err();
+            assert!(error.to_string().contains("RAG index belongs to project"));
+            assert_eq!(fs::read(&path).unwrap(), published);
+        }
+        let index = crate::RagIndex::open(&path).unwrap();
+        assert!(index.status_with_source(&sibling, &[]).is_err());
+        assert!(index.ingest(&[], &provider, false).is_err());
+        assert_eq!(fs::read(&path).unwrap(), published);
+        assert!(index.status_with_source(&owner, &[]).is_ok());
     }
 
     #[test]

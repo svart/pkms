@@ -76,6 +76,10 @@ Text output shows the last successful full rebuild as a UTC date and time, or
 Unix timestamp in seconds or `null`. Incremental `rag ingest` leaves this
 timestamp unchanged.
 
+Project indexes record their owning root. Indexing and querying from a
+different root rejects that path, including during a forced rebuild. Choose
+a separate index path for direct NDJSON ingestion.
+
 Override the index path while using the configured `pkms` database root:
 
 ```bash

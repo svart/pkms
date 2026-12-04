@@ -123,20 +123,15 @@ impl RagReadSnapshot {
         root: &Path,
         ignore_patterns: &[String],
     ) -> Result<Option<IndexFreshness>> {
-        let Some(owner) = sqlite::metadata(&self.connection, "project_root")? else {
+        if sqlite::project_owner(&self.connection)?.is_none() {
             anyhow::ensure!(
                 sqlite::metadata(&self.connection, "ndjson")?.is_some(),
                 "RAG index has no source metadata. Run `pkms rag index --force-rebuild`."
             );
             return Ok(None);
-        };
-        let root = root.canonicalize()?;
-        anyhow::ensure!(
-            Path::new(&owner) == root,
-            "RAG index belongs to project {owner}"
-        );
-        let source = crate::source::inspect_source_with_ignore(&root, ignore_patterns, false)?;
-        Ok(Some(self.freshness(&root, source.notes.into_values())?))
+        }
+        let source = crate::source::inspect_source_with_ignore(root, ignore_patterns, false)?;
+        Ok(Some(self.freshness(root, source.notes.into_values())?))
     }
 
     pub fn freshness(
@@ -144,6 +139,14 @@ impl RagReadSnapshot {
         root: &Path,
         notes: impl IntoIterator<Item = IndexedNote>,
     ) -> Result<IndexFreshness> {
+        let root = root.canonicalize()?;
+        if let Some(owner) = sqlite::project_owner(&self.connection)? {
+            anyhow::ensure!(
+                owner == root,
+                "RAG index belongs to project {}",
+                owner.display()
+            );
+        }
         let mut current = HashMap::new();
         for note in notes {
             current.entry(note.id.clone()).or_insert(note);
@@ -154,7 +157,7 @@ impl RagReadSnapshot {
         };
         for row in self.notes()? {
             let path = Path::new(&row.path);
-            let relative = path.strip_prefix(root).unwrap_or(path);
+            let relative = path.strip_prefix(&root).unwrap_or(path);
             let Some(note) = current
                 .get(&row.id)
                 .filter(|note| Path::new(&note.path) == relative)
@@ -238,6 +241,7 @@ impl RagIndex {
         full_rebuild: bool,
     ) -> Result<IngestSummary> {
         let _lock = sqlite::index_write_lock(&self.db_path)?;
+        sqlite::check_write_owner(&self.db_path, None, false)?;
         let mut connection = sqlite::connect(&self.db_path)?;
         sqlite::ingest_records(&mut connection, records, embedding_provider, full_rebuild)
     }
