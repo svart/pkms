@@ -45,9 +45,10 @@ If no browser opener is available, the server prints a warning to stderr and
 keeps serving.
 
 The process stays in the foreground until interrupted. With no target, the
-startup URL opens the global graph with no note selected. Use a loopback bind
-for this mode. From the graph, open a note by double-clicking a node or using
-**Search**.
+startup URL opens the global graph with no document selected. The project
+viewer binds to loopback. Its reader, search, preview, and graph use the same
+Org and Markdown catalog as the CLI. From the graph, open a document by
+double-clicking its node or using **Search**.
 
 ## Browse linked sources
 

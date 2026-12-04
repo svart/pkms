@@ -2,14 +2,14 @@ use super::{analytics, catalog, links};
 use crate::{
     cli::ServeArgs,
     commands::serve::announce_start,
-    config::{Config, workspace::Workspace},
+    config::{Config, project::ProjectConfig, workspace::Workspace},
     editor,
     environment::RuntimeInputs,
     output::OutputContext,
 };
 use anyhow::{Result, ensure};
 use pkms_web::{LinkedDocument, LinkedTarget, LinkedView, NoteInventory, Project, ServeOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 struct View<'a> {
     workspace: &'a Workspace,
@@ -142,28 +142,67 @@ pub(super) fn serve(
         args.path.is_none(),
         "--workspace cannot be used with --path"
     );
-    let root = workspace.sources[0].root.clone();
-    let config = config
+    let root = &workspace.sources[0].root;
+    let mut resolved = config
         .clone()
-        .resolve(Some(root), runtime.clone())?
-        .web_command_config();
-    let location = args
-        .target
-        .as_deref()
-        .map(|target| {
-            let catalog = catalog::load(workspace)?;
-            let selection = catalog::resolve(workspace, &catalog, target)?;
-            let doc = selection.document;
-            let line = selection.line;
-            let primary = analytics::unique_documents(&catalog)
-                .find(|entry| entry.path == doc.path)
-                .unwrap_or(doc);
-            Ok::<_, anyhow::Error>((primary.destination(line, None).reference, line))
-        })
-        .transpose()?;
-    let (target, initial_line) = location.map_or((None, None), |(target, line)| {
-        (Some(target), (line > 1).then_some(line))
-    });
+        .resolve(Some(root.clone()), runtime.clone())?;
+    ProjectConfig::load(root)?.apply(&mut resolved);
+    let config = resolved.web_command_config();
+
+    let mut target = None;
+    let mut initial_line = None;
+    if let Some(requested) = args.target.as_deref() {
+        let catalog = catalog::load(workspace)?;
+        let alternate = canonical_startup_path(root, runtime.current_dir.as_deref(), requested);
+        let location = catalog::resolve(workspace, &catalog, requested).or_else(|error| {
+            let Some(alternate) = alternate.as_deref().and_then(Path::to_str) else {
+                return Err(error);
+            };
+            catalog::resolve(workspace, &catalog, alternate).map_err(|_| error)
+        });
+        let (reference, line) = match location {
+            Ok(selection) => {
+                let doc = selection.document;
+                let primary = analytics::unique_documents(&catalog)
+                    .find(|entry| entry.path == doc.path)
+                    .unwrap_or(doc);
+                (
+                    primary.destination(selection.line, None).reference,
+                    selection.line,
+                )
+            }
+            Err(error) => {
+                // An explicitly opened file outside the selected sources has its own reader.
+                let Some(path) = alternate.filter(|path| {
+                    !workspace
+                        .sources
+                        .iter()
+                        .any(|source| path.starts_with(&source.root))
+                        && path.extension().is_some_and(|ext| {
+                            ["org", "md", "markdown"]
+                                .iter()
+                                .any(|kind| ext.eq_ignore_ascii_case(kind))
+                        })
+                }) else {
+                    return Err(error);
+                };
+                return pkms_web::serve(
+                    &config,
+                    &ServeOptions {
+                        target: Some(path.to_string_lossy().into_owned()),
+                        project: false,
+                        host: args.host.clone(),
+                        port: args.port,
+                    },
+                    editor::open_target,
+                    editor::DEFAULT_EDITOR,
+                    |starting| announce_start(output, args.open, starting),
+                );
+            }
+        };
+        target = Some(reference);
+        initial_line = (line > 1).then_some(line);
+    }
     let view = View {
         workspace,
         home_dir: config.org.home_dir.as_deref(),
@@ -183,4 +222,15 @@ pub(super) fn serve(
         &view,
         |starting| announce_start(output, args.open, starting),
     )
+}
+
+fn canonical_startup_path(root: &Path, cwd: Option<&Path>, requested: &str) -> Option<PathBuf> {
+    let candidate = Path::new(requested);
+    [
+        Some(root.join(candidate)),
+        cwd.map(|cwd| cwd.join(candidate)),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
 }

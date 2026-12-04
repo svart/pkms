@@ -49,8 +49,9 @@ fn test_serve_renders_initial_note_and_linked_note() {
     assert!(response.contains("<g class=\"theme-sun\">"));
     assert!(response.contains("<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">"));
     assert!(response.contains("id=\"note-preview\""));
-    assert!(response.contains("href=\"/?id=bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb\""));
-    assert!(response.contains("data-preview-id=\"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb\""));
+    let note_b = file_query("project", "roam/common/20220101000001-note_b.org");
+    assert!(response.contains(&format!("href=\"/{note_b}\"")));
+    assert!(response.contains("id=\"note-preview\""));
 
     let favicon = http_get(host_port, "/favicon.svg");
     assert!(favicon.contains("HTTP/1.1 200 OK"));
@@ -58,20 +59,17 @@ fn test_serve_renders_initial_note_and_linked_note() {
     assert!(favicon.contains("aria-label=\"pkms\""));
     assert!(favicon.contains("fill=\"#f0c85a\""));
 
-    let linked = http_get(host_port, "/?id=bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb");
+    let linked = http_get(host_port, &format!("/{note_b}"));
     assert!(linked.contains("<h1>Note B</h1>"));
     assert!(linked.contains("<summary>Backlinks</summary>"));
-    assert!(linked.contains("href=\"/?id=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa\""));
+    assert!(linked.contains(&format!("href=\"/{path}\"")));
     assert!(linked.contains("Note A"));
 
-    let preview = http_get(
-        host_port,
-        "/preview?id=bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
-    );
+    let preview = http_get(host_port, &format!("/preview{note_b}"));
     assert!(preview.contains("HTTP/1.1 200 OK"));
     assert!(preview.contains("<article class=\"note-body note-preview-body\">"));
-    assert!(preview.contains("href=\"/?id=cccccccc-cccc-4ccc-cccc-cccccccccccc\""));
-    assert!(preview.contains("data-preview-id=\"cccccccc-cccc-4ccc-cccc-cccccccccccc\""));
+    let note_c = file_query("project", "roam/common/20220101000002-note_c.org");
+    assert!(preview.contains(&format!("href=\"/{note_c}\"")));
     assert!(!preview.contains("contents-panel"));
     assert!(!preview.contains("backlinks-panel"));
     assert!(!preview.contains("<html"));
@@ -145,18 +143,14 @@ Sibling body.
     let (host_port, path) = rest.split_once('/').unwrap();
 
     let response = http_get(host_port, &format!("/{path}"));
-    assert!(response.contains(
-        "href=\"/?id=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb#h-8\" data-preview-id=\"dddddddd-dddd-4ddd-8ddd-dddddddddddd\""
-    ));
+    let note_b = file_query("db", "roam/b.org");
+    assert!(response.contains(&format!("href=\"/{note_b}#h-8\"")));
 
-    let linked_by_heading_id = http_get(host_port, "/?id=dddddddd-dddd-4ddd-8ddd-dddddddddddd");
-    assert!(linked_by_heading_id.contains("<h1>Note B</h1>"));
-    assert!(linked_by_heading_id.contains("<h2 id=\"h-8\">Target Section</h2>"));
+    let linked_by_heading = http_get(host_port, &format!("/{note_b}&line=8"));
+    assert!(linked_by_heading.contains("<h1>Note B</h1>"));
+    assert!(linked_by_heading.contains("<h2 id=\"h-8\">Target Section</h2>"));
 
-    let preview = http_get(
-        host_port,
-        "/preview?id=dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-    );
+    let preview = http_get(host_port, &format!("/preview{note_b}&line=8"));
     assert!(preview.contains("HTTP/1.1 200 OK"));
     assert!(preview.contains("<h1>Target Section</h1>"));
     assert!(preview.contains("<h2 id=\"h-1\">Target Section</h2>"));
@@ -536,18 +530,14 @@ fn test_serve_asset_endpoint_only_serves_linked_note_assets() {
 
     let linked_file = http_get(
         host_port,
-        &asset_path("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", "file", "linked.txt"),
+        &asset_path("project", "roam/a.org", "file:linked.txt"),
     );
     assert!(linked_file.contains("HTTP/1.1 200 OK"));
     assert!(linked_file.contains("linked file"));
 
     let linked_attachment = http_get(
         host_port,
-        &asset_path(
-            "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-            "attachment",
-            "attach.txt",
-        ),
+        &asset_path("project", "roam/a.org", "attachment:attach.txt"),
     );
     assert!(linked_attachment.contains("HTTP/1.1 200 OK"));
     assert!(linked_attachment.contains("linked attachment"));
@@ -562,11 +552,7 @@ fn test_serve_asset_endpoint_only_serves_linked_note_assets() {
     ] {
         let response = http_get(
             host_port,
-            &asset_path(
-                "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-                "file",
-                &rejected_target,
-            ),
+            &asset_path("project", "roam/a.org", &format!("file:{rejected_target}")),
         );
         assert!(
             response.contains("HTTP/1.1 404 Not Found"),
@@ -642,14 +628,10 @@ fn test_serve_heading_scoped_attachment() {
     let (host_port, path) = rest.split_once('/').unwrap();
 
     let page = http_get(host_port, &format!("/{path}"));
-    assert!(page.contains(&format!(
-        "/asset?note={heading_uuid}&amp;kind=attachment&amp;target=heading.png"
-    )));
+    let asset = asset_path("project", "roam/a.org", "attachment:heading.png");
+    assert!(page.contains(&asset.replace('&', "&amp;")));
 
-    let attachment = http_get(
-        host_port,
-        &asset_path(heading_uuid, "attachment", "heading.png"),
-    );
+    let attachment = http_get(host_port, &asset);
     assert!(attachment.contains("HTTP/1.1 200 OK"));
     assert!(attachment.contains("heading attachment"));
 
@@ -820,11 +802,14 @@ pub(super) fn http_get(host_port: &str, path: &str) -> String {
     String::from_utf8(response).expect("serve response should be utf-8")
 }
 
-fn asset_path(note_uuid: &str, kind: &str, target: &str) -> String {
+fn file_query(source: &str, path: &str) -> String {
+    format!("?file={}", percent_encode(&format!("{source}:{path}")))
+}
+
+fn asset_path(source: &str, path: &str, target: &str) -> String {
     format!(
-        "/asset?note={}&kind={}&target={}",
-        percent_encode(note_uuid),
-        percent_encode(kind),
+        "/project-asset{}&target={}",
+        file_query(source, path),
         percent_encode(target)
     )
 }
@@ -881,6 +866,26 @@ fn test_serve_workspace_search_graph_and_refresh() {
         "#+title: Search fixture\n\n* The eager engineer checks filters that read\n\n** The engine checks filters that read\nThe engine checks\nfilters that *read*.\n\nThe engine checks filters that read again.\n\n* Split paragraphs\nThe engine checks.\n\nFilters that read.\n",
     )
     .unwrap();
+    std::fs::write(
+        root.join("manual.md"),
+        "# Manual\n\n## Revision\n\n[Research](navigation-fixture.org#h-4)\n",
+    )
+    .unwrap();
+    let mut get = Command::new(pkms_binary());
+    configure_test_command(&mut get, config_home.path());
+    let resolved = get
+        .arg("--project")
+        .arg(&root)
+        .args(["get", "manual.md#revision", "--output-format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        resolved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resolved.stdout)
+    );
+    let target: serde_json::Value = serde_json::from_slice(&resolved.stdout).unwrap();
+    assert_eq!(target["ref"], "project:manual.md#revision");
     let mut child = Command::new(pkms_binary())
         .args(["--project", root.to_str().unwrap(), "serve", "--port", "0"])
         .env("XDG_CONFIG_HOME", config_home.path())
@@ -955,7 +960,13 @@ fn test_serve_workspace_search_graph_and_refresh() {
         assert!(context.contains("<strong>read</strong>"));
         assert!(!context.contains("Split paragraphs"));
 
+        let manual_query = file_query("project", "manual.md");
+        let markdown = http_get(host, &format!("/{manual_query}"));
+        assert!(markdown.contains("id=\"revision\""));
+        assert!(markdown.contains("Research"));
+        assert!(reader.contains(&format!("href=\"/{manual_query}\"")));
         let graph = http_get(host, "/workspace/graph-data");
+        assert!(graph.contains("project:manual.md"));
         assert!(graph.contains("Note A"));
         assert!(graph.contains("Note B"));
         assert!(graph.contains("\"edges\":["));

@@ -85,7 +85,7 @@ def exercise(app, browser, root, screenshots):
         && document.querySelector('[data-graph-mode]').getAttribute('aria-label') === 'Neighbors'
         && !document.querySelector('[data-graph-selection]').textContent
     )""", "Startup did not open the global graph")
-    command("POST", "/url", {"url": url + "/?id=" + note_id(0)})
+    command("POST", "/url", {"url": url + "/?file=" + urllib.parse.quote(root.name + ":start.org", safe="")})
     assert inspect("""
       const id = document.querySelector('.note-body h2 + .heading-uuid');
       return id?.checkVisibility() ? id.textContent : null;
@@ -119,14 +119,14 @@ def exercise(app, browser, root, screenshots):
     assert len(graph_data()["nodes"]) == 453
     screenshot("reader.png")
 
-    # Existing browsers may have a separate Recent row for every heading URL.
+    # A note and its heading locations share one Recent row.
     inspect("""
       const key = 'pkms-reader-recent';
       const [reader] = JSON.parse(sessionStorage.getItem(key));
       const legacy = {title: reader.title, href: reader.href, kind: 'Recent'};
       sessionStorage.setItem(key, JSON.stringify([
         {...legacy, href: legacy.href + '&line=9#h-9'},
-        {...legacy, href: '/?id=aaaaaaaa-aaaa-4aaa-aaaa-0000000001f4'},
+        {...legacy, href: legacy.href + '&line=12#h-12'},
         legacy,
       ]));
     """)
@@ -469,7 +469,7 @@ def exercise(app, browser, root, screenshots):
     click("[data-graph-back]")
     check("location.pathname === '/' && !document.body.classList.contains('pkms-graph-visible')", "Back did not return to the reader")
     assert inspect("return window.fixtureCanvas.width === 0;")
-    click(".note-body a[data-preview-id]")
+    click('.note-body a[href^="/?file="]')
     check("document.querySelector('main:not(.graph-workspace) h1')?.textContent === 'Routing notes'", "Linked note did not open")
     click("[data-current-graph]")
     check("document.querySelector('[data-graph-selection]').textContent === 'Routing notes'", "Graph did not refit to the new note")
@@ -541,12 +541,12 @@ def exercise(app, browser, root, screenshots):
     added = root / "added.org"
     added.write_text(note(600, "Newly added"))
     check(request_count + " >= 2", "The visible graph never fetched the changed snapshot")
-    wait_for(lambda: any(node["id"] == note_id(600) for node in graph_data()["nodes"]), "The new node was never published")
+    wait_for(lambda: any(node["id"] == root.name + ":added.org" for node in graph_data()["nodes"]), "The new node was never published")
     check(f"window.fixtureLayoutsRequested.filter(heat => heat === 'change').length > {changes_before}",
           "The new node did not gently reheat the layout")
     added.unlink()
     check(request_count + " >= 3", "The visible graph never fetched the deletion")
-    wait_for(lambda: all(node["id"] != note_id(600) for node in graph_data()["nodes"]), "Deleted node remained")
+    wait_for(lambda: all(node["id"] != root.name + ":added.org" for node in graph_data()["nodes"]), "Deleted node remained")
     (root / "next.org").write_text(note(1, "Routing notes revised"))
     check(request_count + " >= 4", "The visible graph never fetched the edit")
     check(f"window.fixtureLayoutsRequested.filter(heat => heat === 'change').length >= {changes_before + 3}",
@@ -766,7 +766,10 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="pkms-workspace-") as temp:
+    with (
+        tempfile.TemporaryDirectory(prefix="pkms-workspace-") as temp,
+        tempfile.TemporaryDirectory(prefix="pkms-browser-profile-") as chrome_profile,
+    ):
         root = Path(temp)
         (root / "start.org").write_text(note(0, "Field notebook",
             f"#+filetags: :field:\n\n[[id:{note_id(1)}][Routing notes]]\n[[id:{note_id(2)}][Fixture 2]]\n\n"
@@ -821,7 +824,7 @@ def main():
             session = driver("POST", "/session", {"capabilities": {"alwaysMatch": {
                 "browserName": "chrome", "goog:chromeOptions": {"args": [
                     "--headless", "--disable-dev-shm-usage", "--no-first-run", "--window-size=1400,950",
-                    "--force-prefers-reduced-motion", "--user-data-dir=" + str(root / "chrome"),
+                    "--force-prefers-reduced-motion", "--user-data-dir=" + chrome_profile,
                 ]}
             }}})["sessionId"]
             exercise(app, (driver, session), root, args.screenshots)

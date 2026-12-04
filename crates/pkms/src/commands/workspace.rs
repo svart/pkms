@@ -23,6 +23,10 @@ mod retrieval;
 mod web;
 
 pub(crate) fn catalog_scope(command: &Command) -> bool {
+    #[cfg(feature = "web")]
+    if matches!(command, Command::Serve(args) if args.path.is_none()) {
+        return true;
+    }
     matches!(
         command,
         Command::Query(_)

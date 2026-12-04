@@ -292,6 +292,15 @@ fn serve_view(
         port: addr.port(),
         uuid: match &state.initial_target {
             Some(InitialTarget::Org(uuid)) => uuid.to_string(),
+            Some(InitialTarget::Project(id)) => initial
+                .project
+                .as_ref()
+                .and_then(|project| project.document(id))
+                .and_then(|doc| {
+                    let line = linked.and_then(LinkedView::initial_line);
+                    doc.org_ids().find(|(_, id_line)| *id_line == line)
+                })
+                .map_or_else(String::new, |(uuid, _)| uuid.to_owned()),
             _ => String::new(),
         },
         path: match &state.initial_target {

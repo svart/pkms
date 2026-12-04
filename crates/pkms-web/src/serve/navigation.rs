@@ -273,6 +273,12 @@ impl Navigation {
             generation,
             ..Self::default()
         };
+        let sources: BTreeSet<_> = project
+            .documents
+            .values()
+            .filter_map(|doc| doc.linked_source.as_deref())
+            .collect();
+        let show_sources = sources.len() > 1;
         for document in project.documents.values() {
             navigation
                 .indices
@@ -283,6 +289,7 @@ impl Navigation {
                 .as_ref()
                 .and_then(|source| document.id.strip_prefix(source)?.strip_prefix(':'))
                 .unwrap_or(&document.id);
+            let source = document.linked_source.as_ref().filter(|_| show_sources);
             let daily = document.format == Format::Org
                 && Path::new(relative).parent().is_some_and(|path| {
                     path.components().any(|component| {
@@ -293,7 +300,7 @@ impl Navigation {
                 id: document.id.clone(),
                 href: base.to_string(),
                 title: document.title.clone(),
-                source: document.linked_source.clone(),
+                source: source.cloned(),
                 parent: None,
                 daily,
                 bibliography_only: document.bibliography_only,
@@ -314,7 +321,7 @@ impl Navigation {
                 title: Arc::from(document.title.as_str()),
                 href: Arc::clone(&base),
                 context: Arc::from(document.id.as_str()),
-                source: document.linked_source.as_deref().map(Arc::from),
+                source: source.map(|name| Arc::from(name.as_str())),
                 tags: Arc::clone(&note_tags),
                 note: Arc::clone(&base),
                 level: None,
@@ -378,7 +385,7 @@ impl Navigation {
                             id: id.clone(),
                             href: location.href.to_string(),
                             title: section.title.clone(),
-                            source: document.linked_source.clone(),
+                            source: source.cloned(),
                             parent: Some(parent.to_owned()),
                             daily,
                             bibliography_only: document.bibliography_only,
