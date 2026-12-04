@@ -2,7 +2,7 @@
 
 use std::{
     cmp::Ordering,
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
@@ -14,6 +14,7 @@ use pkms_org::ScopeFilter;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 
 use crate::{
+    chunking::content_hash,
     embeddings::{
         DEFAULT_EMBEDDING_MAX_BODY_CHARS, EmbeddingProvider, cosine_similarity,
         embedding_text_with_max_body_chars, pack_vector, unpack_vector,
@@ -124,7 +125,7 @@ pub(crate) fn ingest_records_with_progress(
         .transaction()
         .context("failed to start RAG ingest transaction")?;
     let mut summary = IngestSummary::default();
-    let mut changed_chunks = Vec::new();
+    let mut embedding_candidates = BTreeMap::new();
     let mut seen_note_ids = HashSet::new();
     let total_records = records.len() as u64;
 
@@ -157,10 +158,10 @@ pub(crate) fn ingest_records_with_progress(
                 summary.chunks_seen += 1;
                 if upsert_chunk(&tx, record)? {
                     summary.chunks_upserted += 1;
-                    changed_chunks.push(record.clone());
                 } else {
                     summary.chunks_unchanged += 1;
                 }
+                embedding_candidates.insert(record.chunk_id.as_str(), record);
             }
             RetrievalRecord::Link(record) => {
                 summary.links_seen += 1;
@@ -168,6 +169,14 @@ pub(crate) fn ingest_records_with_progress(
             }
             RetrievalRecord::Delete(record) => {
                 summary.deletes_seen += 1;
+                match record.entity_type {
+                    DeleteEntityType::Chunk => {
+                        embedding_candidates.remove(record.entity_id.as_str());
+                    }
+                    DeleteEntityType::Note => {
+                        embedding_candidates.retain(|_, chunk| chunk.note_id != record.entity_id);
+                    }
+                }
                 let (notes_deleted, chunks_deleted) = delete_record(&tx, record)?;
                 summary.notes_deleted += notes_deleted;
                 summary.chunks_deleted += chunks_deleted;
@@ -186,7 +195,7 @@ pub(crate) fn ingest_records_with_progress(
 
     let (embeddings_computed, embeddings_skipped) = refresh_embeddings_with_progress(
         &tx,
-        &changed_chunks,
+        embedding_candidates.into_values(),
         embedding_provider,
         options.embedding_max_body_chars,
         |processed_embeddings, total_embeddings, embeddings_skipped| {
@@ -195,7 +204,7 @@ pub(crate) fn ingest_records_with_progress(
             progress_summary.embeddings_skipped = embeddings_skipped;
             on_progress(&IngestProgress {
                 current_step: IndexStep::EmbedChunks,
-                message: format!("Embedding {total_embeddings} changed chunks."),
+                message: format!("Embedding {total_embeddings} chunks."),
                 total_records,
                 processed_records: total_records,
                 total_embeddings,
@@ -682,6 +691,14 @@ fn upsert_chunk(tx: &Transaction<'_>, record: &ChunkRecord) -> Result<bool> {
         .optional()
         .context("failed to query existing chunk state")?;
 
+    if existing.as_ref().is_some_and(|(_, same_fts)| !same_fts) {
+        tx.execute(
+            "DELETE FROM chunk_embeddings WHERE chunk_id = ?",
+            [&record.chunk_id],
+        )
+        .context("failed to invalidate old embedding inputs")?;
+    }
+
     if let Some((hash, same_fts)) = &existing
         && hash == &record.content_hash
     {
@@ -978,9 +995,9 @@ fn delete_missing_notes(tx: &Transaction<'_>, seen_note_ids: &HashSet<String>) -
     Ok(notes_deleted)
 }
 
-fn refresh_embeddings_with_progress(
+fn refresh_embeddings_with_progress<'a>(
     tx: &Transaction<'_>,
-    chunks: &[ChunkRecord],
+    chunks: impl Iterator<Item = &'a ChunkRecord>,
     provider: &dyn EmbeddingProvider,
     embedding_max_body_chars: usize,
     mut on_progress: impl FnMut(u64, u64, u64),
@@ -1000,14 +1017,18 @@ fn refresh_embeddings_with_progress(
             )
             .optional()
             .context("failed to query existing embedding")?;
-        if let Some((content_hash, dimension)) = existing
-            && content_hash == chunk.content_hash
+        if let Some((stored_hash, dimension)) = existing
             && dimension == provider.dimension() as i64
+            && stored_hash
+                == content_hash(&embedding_text_with_max_body_chars(
+                    chunk,
+                    embedding_max_body_chars,
+                ))
         {
             skipped += 1;
             continue;
         }
-        chunks_to_embed.push(chunk.clone());
+        chunks_to_embed.push(chunk);
     }
 
     let total_embeddings = chunks_to_embed.len() as u64;
@@ -1035,7 +1056,7 @@ fn refresh_embeddings_with_progress(
             vectors.len(),
             chunk_batch.len()
         );
-        for (chunk, vector) in chunk_batch.iter().zip(vectors) {
+        for ((chunk, text), vector) in chunk_batch.iter().zip(&texts).zip(vectors) {
             anyhow::ensure!(
                 vector.len() == provider.dimension(),
                 "embedding provider returned dimension {} for model {}; expected {}",
@@ -1058,7 +1079,7 @@ fn refresh_embeddings_with_progress(
                     chunk.chunk_id,
                     provider.model_name(),
                     provider.dimension() as i64,
-                    chunk.content_hash,
+                    content_hash(text),
                     pack_vector(&vector),
                     created_at
                 ],
@@ -1285,7 +1306,7 @@ mod tests {
         assert_eq!(second.chunks_upserted, 0);
         assert_eq!(second.chunks_unchanged, 2);
         assert_eq!(second.embeddings_computed, 0);
-        assert_eq!(second.embeddings_skipped, 0);
+        assert_eq!(second.embeddings_skipped, 2);
         assert_eq!(current.notes, 2);
         assert_eq!(current.chunks, 2);
         assert_eq!(current.links, 1);
@@ -1448,10 +1469,47 @@ mod tests {
         )
         .expect("records ingest");
 
+        let refresh = ingest_records_with_progress(
+            &mut conn,
+            &records,
+            &provider,
+            IngestOptions {
+                embedding_max_body_chars: 6,
+                ..IngestOptions::default()
+            },
+            |_| {},
+        )
+        .expect("unchanged records ingest with a new input length");
+        assert_eq!(refresh.chunks_unchanged, 1);
+        assert_eq!(refresh.embeddings_computed, 1);
+
+        let other_model = HashEmbeddingProvider::default();
+        let other = ingest_records(&mut conn, &records, &other_model, false).unwrap();
+        assert_eq!(other.chunks_unchanged, 1);
+        assert_eq!(other.embeddings_computed, 1);
+
         let texts = provider.texts.lock().expect("texts lock");
-        assert_eq!(texts.len(), 1);
+        assert_eq!(texts.len(), 2);
         assert!(texts[0].ends_with("abc"));
         assert!(!texts[0].contains("def"));
+        assert!(texts[1].ends_with("abcdef"));
+        drop(texts);
+
+        let mut edited = records;
+        let RetrievalRecord::Chunk(chunk) = &mut edited[1] else {
+            panic!("expected chunk")
+        };
+        chunk.body = String::from("new body");
+        ingest_records(&mut conn, &edited, &other_model, false).unwrap();
+        assert_eq!(
+            compatible_embedding_count(&conn, provider.model_name(), provider.dimension()).unwrap(),
+            0
+        );
+        assert_eq!(
+            compatible_embedding_count(&conn, other_model.model_name(), other_model.dimension())
+                .unwrap(),
+            1
+        );
     }
 
     fn fixture_records() -> Vec<RetrievalRecord> {

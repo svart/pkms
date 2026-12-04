@@ -224,7 +224,10 @@ pkms rag index --embedding-batch-size 128 --embedding-max-body-chars 8000
 
 `--embedding-batch-size` controls the FastEmbed batch size. The default is 256.
 `--embedding-max-body-chars` controls how much chunk body text is included in
-embedding input. The default is 8000 characters.
+embedding input. The default is 8000 characters. On an incremental build,
+PKMS reuses a stored vector when the model, dimension, and exact embedding
+input match. Changing the body limit can refresh vectors for unchanged
+documents.
 
 Embedding-related environment variables:
 

@@ -991,7 +991,7 @@ The RAG force rebuild path starts from an empty SQLite index.
         "second index failed\nstdout: {second_stdout}\nstderr: {second_stderr}"
     );
     assert!(second_stdout.contains("Chunks: 1 seen, 0 upserted, 1 unchanged, 0 deleted"));
-    assert!(second_stdout.contains("Embeddings: 0 computed, 0 skipped"));
+    assert!(second_stdout.contains("Embeddings: 0 computed, 1 skipped"));
 
     let (force_stdout, force_stderr, force_status) = run_hash(&[
         "--project",
