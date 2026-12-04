@@ -2,6 +2,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod edit;
+pub mod links;
 
 #[derive(Clone, Copy)]
 pub enum Mode {
