@@ -87,7 +87,7 @@ discovered document resolves as an alias of that document. Each visible file
 has one graph node and a stable root-relative address. Search matches paths,
 titles, headings, and text.
 
-Relative Markdown and Org links open in the reader with backlinks. Markdown
+Relative Markdown and Org links open in the reader with backlinks and support hover previews. Markdown
 heading slugs and explicit heading IDs, Org headline searches (`::*Heading`),
 custom IDs (`::#custom-id`), line targets (`::12`), and regular-expression searches
 (`::/^:KEY: example$/`) navigate to their matching section or line. Org `id:`

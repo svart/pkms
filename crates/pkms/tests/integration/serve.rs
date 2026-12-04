@@ -1014,7 +1014,7 @@ fn test_serve_project_documents_and_citations() {
     );
     write(
         "docs/second.org",
-        "#+title: Other publication\n\n[[id:section-id][Cross-ID]]\n",
+        ":PROPERTIES:\n:ID: publication-id\n:END:\n#+title: Other publication\n#+filetags: :reference:\n\n[[id:section-id][Cross-ID]]\n",
     );
     write(
         "docs/history.md",
@@ -1089,6 +1089,16 @@ fn test_serve_project_documents_and_citations() {
         assert!(section.contains("Bibliography item"));
         let publication = http_get(host, "/?file=docs%2Fsecond.org");
         assert!(publication.contains("href=\"/?file=docs%2Fsection.org#h-5\""));
+        assert!(publication.contains("class=\"uuid\">publication-id"));
+        assert!(publication.contains("class=\"tag-list note-tags\""));
+        assert!(publication.contains("id=\"note-preview\""));
+        let preview = http_get(host, "/preview?file=docs%2Fsection.org&line=5");
+        assert!(preview.contains("HTTP/1.1 200 OK"));
+        assert!(preview.contains("<h1>Find me</h1>"));
+        assert!(preview.contains("Page seven"));
+        assert!(!preview.contains("Nested project section"));
+        assert!(!preview.contains("<html"));
+
         let manuscript = http_get(host, "/?file=docs%2Fpaper.tex");
         assert!(manuscript.contains("<span id=\"h-2\">\\cite{section}</span>"));
         assert!(manuscript.contains("&lt;unsafe&gt;"));
@@ -1111,6 +1121,7 @@ fn test_serve_project_documents_and_citations() {
             "/?file=excluded.md",
             "/?file=.hidden%2Fhidden.md",
             "/?file=..%2Foutside.md",
+            "/preview?file=..%2Foutside.md",
             "/project-asset?file=README.md&target=docs%2Fescape.pdf",
             "/project-asset?file=README.md&target=.pkms-graph.json",
             "/markdown-asset?file=README.md&target=docs%2Fpaper.pdf%23page%3D5",

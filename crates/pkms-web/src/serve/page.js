@@ -115,18 +115,28 @@ window.pkmsInitReader = () => {
     preview.style.top = `${Math.max(16, Math.min(rect.top, window.innerHeight * 0.35))}px`;
   }
 
-  async function showPreview(anchor) {
-    const uuid = anchor.dataset.previewId;
-    if (!uuid) {
-      return;
+  function previewRequest(anchor) {
+    if (anchor.dataset.previewId) {
+      return `id=${encodeURIComponent(anchor.dataset.previewId)}`;
     }
+    const target = new URL(anchor.href);
+    const params = target.searchParams;
+    const line = /^#h-(\d+)$/.exec(target.hash)?.[1];
+    if (line) {
+      params.set("line", line);
+    }
+    return params.toString();
+  }
+
+  async function showPreview(anchor) {
+    const key = previewRequest(anchor);
     positionPreview(anchor);
     preview.hidden = false;
-    preview.dataset.activePreview = uuid;
+    preview.dataset.activePreview = key;
     preview.innerHTML = "<p class=\"panel-empty\">Loading...</p>";
 
-    if (cache.has(uuid)) {
-      preview.innerHTML = cache.get(uuid);
+    if (cache.has(key)) {
+      preview.innerHTML = cache.get(key);
       return;
     }
 
@@ -134,27 +144,28 @@ window.pkmsInitReader = () => {
       activeController.abort();
     }
     activeController = new AbortController();
-    const url = `${preview.dataset.previewUrl}?id=${encodeURIComponent(uuid)}`;
+    const url = `${preview.dataset.previewUrl}?${key}`;
     try {
       const response = await fetch(url, { signal: activeController.signal });
       if (!response.ok) {
         throw new Error(`Preview request failed: ${response.status}`);
       }
       const html = await response.text();
-      cache.set(uuid, html);
-      if (preview.dataset.activePreview === uuid) {
+      cache.set(key, html);
+      if (preview.dataset.activePreview === key) {
         preview.innerHTML = html;
       }
     } catch (error) {
-      if (error.name !== "AbortError" && preview.dataset.activePreview === uuid) {
+      if (error.name !== "AbortError" && preview.dataset.activePreview === key) {
         preview.innerHTML = "<p class=\"panel-empty\">Preview unavailable</p>";
       }
     }
   }
 
+  const previewLinks = 'a[data-preview-id], a[href^="/?file="]';
   document.addEventListener("mouseover", (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    const anchor = target ? target.closest("a[data-preview-id]") : null;
+    const anchor = target ? target.closest(previewLinks) : null;
     if (!anchor) {
       return;
     }
@@ -164,7 +175,7 @@ window.pkmsInitReader = () => {
 
   document.addEventListener("mouseout", (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    const anchor = target ? target.closest("a[data-preview-id]") : null;
+    const anchor = target ? target.closest(previewLinks) : null;
     if (!anchor || anchor.contains(event.relatedTarget)) {
       return;
     }

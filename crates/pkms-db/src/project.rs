@@ -825,6 +825,10 @@ fn relative_path(id: &str) -> Option<&Path> {
 }
 
 impl Document {
+    pub fn org_ids(&self) -> impl Iterator<Item = (&str, Option<usize>)> + '_ {
+        self.ids.iter().map(|(id, line)| (id.as_str(), *line))
+    }
+
     pub fn resolved_link(&self, target: &str) -> Option<&Link> {
         self.links.get(target)
     }

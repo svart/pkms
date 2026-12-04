@@ -17,6 +17,7 @@ use std::fmt::Write as FmtWrite;
 use std::path::Path;
 
 const THEME_JS: &str = include_str!("theme.js");
+const NOTE_PREVIEW: &str = r#"<aside id="note-preview" class="note-preview" data-preview-url="/preview" aria-live="polite" hidden></aside>"#;
 pub(super) const THEME_BUTTON: &str = r#"<button type="button" class="theme-toggle" hidden>
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 <path class="theme-moon" d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/>
@@ -49,6 +50,7 @@ pub(crate) fn render_markdown_html(path: &Path, request_path: &str, content: &st
         request_path,
         contents: &contents,
         additional_panels: "",
+        preview: "",
         heading: &fallback_heading,
         body_class: "markdown-body",
         body: &rendered.body,
@@ -73,6 +75,7 @@ pub(crate) fn render_standalone_org_html(
         request_path,
         contents: &contents,
         additional_panels: "",
+        preview: "",
         heading: &heading,
         body_class: "org-file-body",
         body: &body,
@@ -114,17 +117,25 @@ pub(super) fn render_project_html(
             (body, String::new(), false, "project-text-body")
         }
     };
-    let heading = if has_heading {
+    let mut heading = if has_heading {
         String::new()
     } else {
         format!("<h1>{}</h1>", escape_html(&document.title))
     };
+    if document.format == Format::Org {
+        let parsed = parse_note(&document.content);
+        heading.push_str(&render_tag_list("Note tags", &parsed.filetags, "note-tags"));
+        if let Some((id, _)) = document.org_ids().find(|(_, line)| line.is_none()) {
+            let _ = write!(heading, "<p class=\"uuid\">{}</p>", escape_html(id));
+        }
+    }
     render_standalone_html(StandalonePage {
         title: &document.title,
         eyebrow: &document.id,
         request_path: &document.id,
         contents: &contents,
         additional_panels: &super::project::context_panel(project, document),
+        preview: NOTE_PREVIEW,
         heading: &heading,
         body_class,
         body: &body,
@@ -235,6 +246,7 @@ struct StandalonePage<'a> {
     request_path: &'a str,
     contents: &'a str,
     additional_panels: &'a str,
+    preview: &'a str,
     heading: &'a str,
     body_class: &'a str,
     body: &'a str,
@@ -247,6 +259,7 @@ fn render_standalone_html(page: StandalonePage<'_>) -> String {
         request_path,
         contents,
         additional_panels,
+        preview,
         heading,
         body_class,
         body,
@@ -267,6 +280,7 @@ fn render_standalone_html(page: StandalonePage<'_>) -> String {
 {contents}
 {additional_panels}
 </div>
+{preview}
 <main>
 <header class="note-header">
 <div class="note-header-actions">
@@ -343,7 +357,7 @@ pub(crate) fn render_note_html(
 {contents}
 {backlinks}
 </div>
-<aside id="note-preview" class="note-preview" data-preview-url="/preview" aria-live="polite" hidden></aside>
+{NOTE_PREVIEW}
 <main>
 <header class="note-header">
 <div class="note-header-actions">

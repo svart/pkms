@@ -729,6 +729,16 @@ home = "docs"
             })()""", "Launcher returned a result from another source")
             command("POST", element("#launcher-query") + "/value", {"text": "\ue007"})
             check("new URL(location.href).searchParams.get('file') === 'docs:guide.md'", "The selected result opened the wrong source")
+            command("POST", "/execute/sync", {
+                "script": """
+                    document.querySelector(".note-body a[href*='notes%3Aguide.org']")
+                      .dispatchEvent(new MouseEvent("mouseover", {bubbles: true}));
+                """,
+                "args": [],
+            })
+            check("!document.querySelector('#note-preview').hidden"
+                  " && document.querySelector('#note-preview h1')?.textContent === 'Shared guide'",
+                  "Hover did not preview the cross-source Org document")
             click("a[href*='notes%3Aguide.org']")
             check("new URL(location.href).searchParams.get('file') === 'notes:guide.org'", "Cross-source links did not open")
 

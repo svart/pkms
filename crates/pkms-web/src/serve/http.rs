@@ -1,6 +1,6 @@
 use super::{
     assets,
-    inline::{percent_decode, percent_decode_url_path},
+    inline::{escape_html, percent_decode, percent_decode_url_path},
     markdown_html::declares_local_asset,
     render_markdown_html, render_note_html, render_preview_html, render_standalone_org_html,
 };
@@ -235,7 +235,7 @@ fn response_for_request(state: &ServeState<'_>, request: &HttpRequest<'_>) -> Re
     if state
         .workspace
         .is_some_and(|generation| generation.project.is_some())
-        && matches!(route, Route::Asset | Route::MarkdownAsset | Route::Preview)
+        && matches!(route, Route::Asset | Route::MarkdownAsset)
     {
         return Ok(HttpResponse::not_found("Route unavailable in project mode"));
     }
@@ -708,6 +708,34 @@ fn render_file_response(state: &ServeState<'_>, target: &FileTarget) -> Result<H
 }
 
 fn preview_response(state: &ServeState<'_>, query: Option<&str>) -> Result<HttpResponse> {
+    if let Some(generation) = state.workspace
+        && let Some(project) = &generation.project
+    {
+        let Some(document) = query_param(query, "file").and_then(|id| project.document(&id)) else {
+            return Ok(HttpResponse::not_found("Project document unavailable"));
+        };
+        let line = section_line(generation, query);
+        let section = line.and_then(|line| {
+            document
+                .sections
+                .iter()
+                .find(|section| section.line == line)
+        });
+        let title = section.map_or(document.title.as_str(), |section| section.title.as_str());
+        let Some(body) = render_project_context(
+            state.graph,
+            state.config,
+            document,
+            section.map(|section| section.line),
+        ) else {
+            return Ok(HttpResponse::not_found("Project section unavailable"));
+        };
+        return Ok(HttpResponse::html(format!(
+            "<section class=\"note-preview-content\"><header class=\"note-preview-header\"><h1>{}</h1></header><article class=\"note-body note-preview-body\">{body}</article></section>",
+            escape_html(title),
+        )));
+    }
+
     let Some(requested) = query_param(query, "id") else {
         return Ok(HttpResponse::not_found("Missing id"));
     };
