@@ -330,3 +330,80 @@ fn test_fix_attach_skips_ambiguous_matches() {
     assert!(first.exists());
     assert!(second.exists());
 }
+
+#[test]
+fn test_fix_link_previews_and_repairs_native_destinations() {
+    let dir = super::check::mixed_check_fixture();
+    let root = dir.path().join("mixed");
+    fs::create_dir(root.join("docs")).unwrap();
+    let markdown = "[inline](../gone.md#old \"leave target text\") [reference][ref]\n\n`[literal](../gone.md#old)`\n\n[ref]: <../gone.md#old>\n";
+    let org = "#+title: Source\n\n[[file:gone.md::#old][leave label]]\n\n#+begin_src text\n[[file:gone.md::#old]]\n#+end_src\n";
+    write_file(&root.join("docs"), "source.md", markdown);
+    write_file(&root, "source.org", org);
+    write_file(&root, "new guide.md", "# New guide\n\n## Start\n");
+    let invoke = |args: &[&str]| super::check::run_mixed_check(&root, args);
+    let args = ["fix", "link", "gone.md#old", "new guide.md#start"];
+    let (preview, status) = invoke(&args);
+    assert!(status.success(), "{preview}");
+    assert_eq!(preview["total_replacements"], 3);
+    assert_eq!(preview["applied"], false);
+    assert_eq!(fs::read_to_string(root.join("source.org")).unwrap(), org);
+    assert_eq!(
+        fs::read_to_string(root.join("docs/source.md")).unwrap(),
+        markdown
+    );
+
+    let (applied, status) = invoke(&[args[0], args[1], args[2], args[3], "--apply"]);
+    assert!(status.success(), "{applied}");
+    assert_eq!(applied["total_replacements"], 3);
+    assert_eq!(applied["applied"], true);
+    assert_eq!(
+        fs::read_to_string(root.join("docs/source.md")).unwrap(),
+        "[inline](../new%20guide.md#start \"leave target text\") [reference][ref]\n\n`[literal](../gone.md#old)`\n\n[ref]: <../new%20guide.md#start>\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("source.org")).unwrap(),
+        org.replacen("file:gone.md::#old", "file:new%20guide.md::#start", 1)
+    );
+    let (report, status) = invoke(&["check", "--file-links"]);
+    assert!(status.success(), "{report}");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_fix_link_rejects_external_and_symlinked_replacements() {
+    let dir = super::check::mixed_check_fixture();
+    let root = dir.path().join("mixed");
+    let original = "[broken](gone.md)\n";
+    write_file(dir.path(), "outside.md", "# Outside\n");
+    let linked = dir.path().join("linked");
+    fs::create_dir(&linked).unwrap();
+    let external = "[broken](../mixed/gone.md)\n";
+    write_file(&linked, "external.md", external);
+    write_file(&root, ".pkms.toml", "[links]\nlinked = '../linked'\n");
+    write_file(&root, "source.md", original);
+    std::os::unix::fs::symlink(dir.path().join("outside.md"), root.join("alias.md")).unwrap();
+    write_file(&root, "ambiguous.md", "## One {#same}\n\n## Two {#same}\n");
+    for target in [
+        "../outside.md",
+        "alias.md",
+        "guide.md#missing",
+        "ambiguous.md#same",
+    ] {
+        let (report, status) =
+            super::check::run_mixed_check(&root, &["fix", "link", "gone.md", target, "--apply"]);
+        assert!(!status.success(), "{report}");
+        assert_eq!(
+            fs::read_to_string(root.join("source.md")).unwrap(),
+            original
+        );
+    }
+    let (applied, status) =
+        super::check::run_mixed_check(&root, &["fix", "link", "gone.md", "guide.md", "--apply"]);
+    assert!(status.success(), "{applied}");
+    assert_eq!(applied["total_replacements"], 1);
+    assert_eq!(
+        fs::read_to_string(linked.join("external.md")).unwrap(),
+        external
+    );
+}

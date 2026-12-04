@@ -364,7 +364,16 @@ pkms fix uuid <broken-uuid> <replacement-uuid> --apply
 pkms fix attach
 pkms fix attach --apply
 pkms fix attach --apply --copy
+pkms fix link "docs/old.md#setup" "docs/guide.md#install"
+pkms fix link "docs/old.md#setup" "docs/guide.md#install" --apply
 ```
+
+`fix link` previews destination edits in the owning project. It accepts a
+project-relative file path with an optional heading fragment. The replacement
+file and section must exist. With `--apply`, PKMS rechecks source contents
+before changing the declared destinations, including Markdown reference
+definitions. Files in linked projects are outside the write scope.
+
 
 For Markdown, `--format markdown` creates a document with a top-level title
 and a title-derived filename. When `--heading` selects an existing Markdown

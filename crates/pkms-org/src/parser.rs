@@ -11,7 +11,7 @@ use regex::Regex;
 use serde::{Serialize, Serializer};
 use std::collections::HashSet;
 use std::fmt;
-use std::ops::Deref;
+use std::ops::{Deref, Range};
 use std::sync::LazyLock;
 
 #[derive(Debug, Clone)]
@@ -292,7 +292,8 @@ struct ParseContext<'a> {
     in_src_block: bool,
     just_saw_heading: bool,
     heading_stack: Vec<usize>,
-    located_links: Option<Vec<(usize, Link)>>,
+    located_links: Option<Vec<LocatedLink>>,
+    line_offset: usize,
     todo_states: Option<&'a [String]>,
 }
 
@@ -313,6 +314,7 @@ impl<'a> ParseContext<'a> {
             just_saw_heading: false,
             heading_stack: Vec::new(),
             located_links: None,
+            line_offset: 0,
             todo_states,
         }
     }
@@ -520,8 +522,10 @@ impl<'a> ParseContext<'a> {
             if let Some(full_match) = cap.get(0) {
                 org_link_spans.push(full_match.range());
             }
-            if let Some(link) = parse_link(&cap[1]) {
-                self.push_link(line_number, link);
+            if let Some(target) = cap.get(1)
+                && let Some(link) = parse_link(target.as_str())
+            {
+                self.push_link(line_number, target.range(), link);
             }
         }
         for file_uri in PLAIN_FILE_URI_RE.find_iter(line) {
@@ -532,14 +536,18 @@ impl<'a> ParseContext<'a> {
                 continue;
             }
             if let Some(target) = parse_plain_file_uri(file_uri.as_str()) {
-                self.push_link(line_number, Link::File(target));
+                self.push_link(line_number, file_uri.range(), Link::File(target));
             }
         }
     }
 
-    fn push_link(&mut self, line_number: usize, link: Link) {
+    fn push_link(&mut self, line_number: usize, range: Range<usize>, link: Link) {
         if let Some(links) = &mut self.located_links {
-            links.push((line_number, link));
+            links.push(LocatedLink {
+                line: line_number,
+                destination: self.line_offset + range.start..self.line_offset + range.end,
+                link,
+            });
             return;
         }
         if let Some(&idx) = self.heading_stack.last() {
@@ -554,12 +562,32 @@ pub fn parse_note(content: &str) -> ParsedNote {
     parse_note_with_optional_todo_states(content, None)
 }
 
+/// A parsed Org link and its exact destination bytes in the original document.
+/// The destination includes the scheme, when present, and excludes the label.
+#[derive(Debug, Clone)]
+pub struct LocatedLink {
+    pub line: usize,
+    pub destination: Range<usize>,
+    pub link: Link,
+}
+
 /// Read declared links in document order with their one-based source lines.
 pub fn parse_located_links(content: &str) -> Vec<(usize, Link)> {
+    parse_link_destinations(content)
+        .into_iter()
+        .map(|item| (item.line, item.link))
+        .collect()
+}
+
+pub fn parse_link_destinations(content: &str) -> Vec<LocatedLink> {
     let mut ctx = ParseContext::new(None);
     ctx.located_links = Some(Vec::new());
-    for (line_idx, line) in content.lines().enumerate() {
+    for (line_idx, raw) in content.split_inclusive('\n').enumerate() {
+        let line = raw
+            .strip_suffix('\n')
+            .map_or(raw, |line| line.strip_suffix('\r').unwrap_or(line));
         ctx.process_line(line_idx, line);
+        ctx.line_offset += raw.len();
     }
     ctx.located_links.unwrap_or_default()
 }
@@ -831,6 +859,23 @@ fn parse_plain_file_uri(target: &str) -> Option<LinkTarget> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn locates_org_link_destinations_without_touching_labels_or_literal_blocks() {
+        let source = "#+title: Über\r\n\r\n* [[file:guide.md::#setup][guide]]\r\n#+begin_src text\r\n[[file:guide.md]]\r\n#+end_src\r\nfile:///tmp/guide.md\r\n";
+        let links = parse_link_destinations(source);
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].line, 3);
+        assert_eq!(links[1].line, 7);
+        assert_eq!(
+            &source[links[0].destination.clone()],
+            "file:guide.md::#setup"
+        );
+        assert_eq!(
+            &source[links[1].destination.clone()],
+            "file:///tmp/guide.md"
+        );
+    }
 
     #[test]
     fn test_parse_basic_note() {

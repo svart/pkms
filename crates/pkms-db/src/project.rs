@@ -146,7 +146,7 @@ pub fn inventory_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<NoteInvento
     inventory_with_rules(root, prefixes, &[])
 }
 
-fn inventory_with_rules(
+pub(crate) fn inventory_with_rules(
     root: &Path,
     prefixes: &[PathBuf],
     ignore_patterns: &[String],
@@ -642,15 +642,17 @@ impl Document {
             return self.location_line(line);
         }
         let section = section.trim_start_matches(['#', '*']);
+        let mut anchors = self
+            .sections
+            .iter()
+            .filter(|heading| heading.anchor.as_deref() == Some(section));
+        if let Some(found) = anchors.next() {
+            return anchors.next().is_none().then_some(found.line);
+        }
         if let Some(found) = self
             .sections
             .iter()
-            .find(|heading| heading.anchor.as_deref() == Some(section))
-            .or_else(|| {
-                self.sections
-                    .iter()
-                    .find(|heading| heading.title.eq_ignore_ascii_case(section))
-            })
+            .find(|heading| heading.title.eq_ignore_ascii_case(section))
         {
             return Some(found.line);
         }
@@ -715,33 +717,13 @@ pub fn local_link_candidate<'a>(
     org: bool,
     target: &'a str,
 ) -> std::result::Result<Option<LocalLinkCandidate<'a>>, &'static str> {
-    let target = target
-        .strip_prefix("file:")
-        .or_else(|| target.strip_prefix("pdf:"))
-        .unwrap_or(target);
-    if target.starts_with("//") || target.contains("://") || target.starts_with("mailto:") {
+    let Some(LocalLinkCandidate {
+        path: mut candidate,
+        fragment,
+        org_search,
+    }) = local_link_path(source, org, target)
+    else {
         return Ok(None);
-    }
-    let org_search = org && target.contains("::");
-    let (raw_path, fragment) = if org_search && let Some((path, section)) = target.split_once("::")
-    {
-        (path, Some(section))
-    } else {
-        target
-            .split_once('#')
-            .map_or((target, None), |(path, section)| (path, Some(section)))
-    };
-    let decoded = percent_decode_url_path(raw_path);
-    if decoded.contains(':') || decoded.starts_with("~/") || decoded.starts_with('?') {
-        return Ok(None);
-    }
-    let mut candidate = if decoded.is_empty() {
-        source.to_path_buf()
-    } else {
-        source
-            .parent()
-            .unwrap_or_else(|| Path::new(""))
-            .join(decoded)
     };
     if candidate.is_dir() {
         candidate = [
@@ -764,6 +746,46 @@ pub fn local_link_candidate<'a>(
         fragment,
         org_search,
     }))
+}
+
+pub(crate) fn local_link_path<'a>(
+    source: &Path,
+    org: bool,
+    target: &'a str,
+) -> Option<LocalLinkCandidate<'a>> {
+    let target = target
+        .strip_prefix("file:")
+        .or_else(|| target.strip_prefix("pdf:"))
+        .unwrap_or(target);
+    if target.starts_with("//") || target.contains("://") || target.starts_with("mailto:") {
+        return None;
+    }
+    let org_search = org && target.contains("::");
+    let (raw_path, fragment) = if org_search && let Some((path, section)) = target.split_once("::")
+    {
+        (path, Some(section))
+    } else {
+        target
+            .split_once('#')
+            .map_or((target, None), |(path, section)| (path, Some(section)))
+    };
+    let decoded = percent_decode_url_path(raw_path);
+    if decoded.contains(':') || decoded.starts_with("~/") || decoded.starts_with('?') {
+        return None;
+    }
+    let path = if decoded.is_empty() {
+        source.to_path_buf()
+    } else {
+        source
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .join(decoded)
+    };
+    Some(LocalLinkCandidate {
+        path,
+        fragment,
+        org_search,
+    })
 }
 
 fn slug(title: &str) -> String {

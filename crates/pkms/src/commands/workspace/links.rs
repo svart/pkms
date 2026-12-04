@@ -88,7 +88,7 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                             (file, None, false)
                         };
                     let path = resolve_file_link_path_with_home(
-                        file_path,
+                        &pkms_db::project::percent_decode_url_path(file_path),
                         &doc.path,
                         &doc.source.root,
                         home,

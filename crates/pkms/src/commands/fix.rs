@@ -9,6 +9,35 @@ use pkms_db::commands::fix::{
 pub fn run(ctx: &CommandContext<'_>, args: &FixArgs) -> Result<()> {
     let org_config = ctx.config().org_config();
     match &args.command {
+        FixCommand::Link(args) => {
+            let report = pkms_db::commands::fix_link::execute(
+                &org_config,
+                &args.old,
+                &args.new,
+                args.apply,
+            )?;
+            if ctx.output().is_structured() {
+                return ctx.output().print_structured(&report);
+            }
+            for edit in &report.replacements {
+                println!(
+                    "{}:{}  {} → {}",
+                    edit.path.display(),
+                    edit.line,
+                    edit.before,
+                    edit.after
+                );
+            }
+            if report.applied {
+                println!("Applied {} replacements.", report.total_replacements);
+            } else {
+                println!(
+                    "{} replacements in preview. Use --apply to write.",
+                    report.total_replacements
+                );
+            }
+            Ok(())
+        }
         FixCommand::Uuid(args) => {
             let output = fix::execute_uuid(&org_config, &uuid_options_from_args(args)?)?;
             print_uuid_fix_output(ctx.output(), &output)

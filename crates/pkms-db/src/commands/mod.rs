@@ -1,6 +1,7 @@
 pub mod check;
 pub mod extract;
 pub mod fix;
+pub mod fix_link;
 pub mod get;
 pub mod mentions;
 pub mod new;

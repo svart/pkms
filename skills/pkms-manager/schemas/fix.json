@@ -59,6 +59,49 @@
         }
       },
       "required": ["applied", "mode", "total_repaired", "total_skipped", "repairs", "skipped"]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "total_replacements": {
+          "type": "integer"
+        },
+        "replacements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "before": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "line",
+              "before",
+              "after"
+            ]
+          }
+        }
+      },
+      "required": [
+        "applied",
+        "total_replacements",
+        "replacements"
+      ]
     }
   ]
 }

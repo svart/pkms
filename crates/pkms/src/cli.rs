@@ -581,10 +581,22 @@ pub struct FixArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum FixCommand {
+    #[command(about = "Replace a local file or section destination")]
+    Link(FixLinkArgs),
     #[command(about = "Fix broken links by replacing UUIDs across the database")]
     Uuid(FixUuidArgs),
     #[command(about = "Move or copy misplaced org-attach files to expected roots")]
     Attach(FixAttachArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct FixLinkArgs {
+    #[arg(help = "Old project-relative path, optionally followed by #section")]
+    pub old: String,
+    #[arg(help = "Replacement project-relative path, optionally followed by #section")]
+    pub new: String,
+    #[arg(short, long, help = "Apply the edits shown by the preview")]
+    pub apply: bool,
 }
 
 #[derive(Debug, Args)]
