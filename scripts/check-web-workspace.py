@@ -748,6 +748,59 @@ def exercise_linked_sources(binary, browser, root):
             app.wait(timeout=10)
 
 
+
+def exercise_rag_reader(binary, browser, root):
+    root.mkdir()
+    (root / "guide + route.md").write_text(
+        "# Routing handbook\n\n## River route\n\nRedwood citation.\n"
+    )
+    driver, session = browser
+
+    def command(method, path, payload=None):
+        return driver(method, "/session/" + session + path, payload)
+
+    def evaluate(script):
+        return command("POST", "/execute/sync", {"script": script, "args": []})
+
+    def ready(url):
+        with urllib.request.urlopen(url + "index/status", timeout=3) as response:
+            status = json.load(response)
+        assert status["phase"] != "failed", status
+        return status["phase"] == "complete"
+
+    with subprocess.Popen(
+        [binary, "--project", root, "rag", "serve", "--port", "0"],
+        stdout=subprocess.PIPE, text=True, env={
+            **os.environ,
+            "XDG_CONFIG_HOME": str(root),
+            "PKMS_RAG_EMBEDDING_PROVIDER": "hash",
+        },
+    ) as app:
+        try:
+            startup = app.stdout.readline().removeprefix("Serving ").strip()
+            wait_for(lambda: ready(startup), "RAG index did not finish")
+            command("POST", "/url", {"url": startup})
+            evaluate("""
+                document.querySelector('#mode').value = 'bm25';
+                document.querySelector('#query').value = 'redwood';
+                document.querySelector('#search-form').requestSubmit();
+            """)
+            wait_for(
+                lambda: evaluate("return document.querySelector('#results a.title')?.href;"),
+                "Markdown RAG result was not linked",
+            )
+            link = command("POST", "/element", {"using": "css selector", "value": "#results a.title"})
+            command("POST", "/element/" + next(iter(link.values())) + "/click", {})
+            wait_for(lambda: evaluate("""
+                return document.querySelector('#workspace-note')?.dataset.section === 'h-3'
+                    && document.getElementById('h-3')?.textContent === 'River route'
+                    && new URL(location.href).searchParams.get('path') === 'guide + route.md';
+            """), "Markdown RAG result did not open its cited section")
+        finally:
+            app.terminate()
+            app.wait(timeout=10)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/debug/pkms"))
@@ -820,6 +873,9 @@ def main():
             exercise(app, (driver, session), root, args.screenshots)
             exercise_project_links(args.binary.resolve(), (driver, session), root / "project")
             exercise_linked_sources(args.binary.resolve(), (driver, session), root / "linked")
+            rag = subprocess.run([args.binary.resolve(), "rag", "--help"], capture_output=True)
+            if rag.returncode == 0:
+                exercise_rag_reader(args.binary.resolve(), (driver, session), root / "rag-reader")
             print("Workspace browser checks passed.")
         finally:
             try:

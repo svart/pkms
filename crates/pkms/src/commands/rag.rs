@@ -17,7 +17,7 @@ use crate::{
     },
     command_context::CommandContext,
     config::{
-        ResolvedConfig,
+        Config, ResolvedConfig,
         project::{ProjectConfig, ProjectRagConfig},
     },
     output::OutputContext,
@@ -31,14 +31,14 @@ const RAG_FASTEMBED_MODEL_DIR_ENV: &str = "PKMS_RAG_FASTEMBED_MODEL_DIR";
 const DEFAULT_RAG_HOST: &str = "127.0.0.1";
 const DEFAULT_RAG_PORT: u16 = 7337;
 
-pub fn run(command_ctx: &CommandContext<'_>, command: &RagCommand) -> Result<()> {
+pub fn run(command_ctx: &CommandContext<'_>, command: &RagCommand, user: &Config) -> Result<()> {
     match command {
         RagCommand::Status(args) => run_status(command_ctx, args),
         RagCommand::Ingest(args) => run_ingest(command_ctx, args),
         RagCommand::Index(args) => run_index(command_ctx, args),
         RagCommand::Search(args) => run_search(command_ctx, args),
         RagCommand::Retrieve(args) => run_retrieve(command_ctx, args),
-        RagCommand::Serve(args) => run_serve(command_ctx, args),
+        RagCommand::Serve(args) => run_serve(command_ctx, args, user),
     }
 }
 
@@ -176,7 +176,7 @@ fn read_current<T: Default>(
     )
 }
 
-fn run_serve(command_ctx: &CommandContext<'_>, args: &RagServeArgs) -> Result<()> {
+fn run_serve(command_ctx: &CommandContext<'_>, args: &RagServeArgs, _user: &Config) -> Result<()> {
     let config = command_ctx.config();
     let local = ProjectConfig::load(config.resolved_db_root())?;
     let index_source = args.index_source.clone();
@@ -198,7 +198,7 @@ fn run_serve(command_ctx: &CommandContext<'_>, args: &RagServeArgs) -> Result<()
     let output = command_ctx.output();
     #[cfg(feature = "web")]
     if options.notes_root.is_some() {
-        let note_viewer = rag_note_viewer(command_ctx)?;
+        let note_viewer = rag_note_viewer(command_ctx, _user)?;
         return pkms_rag::serve_with_note_viewer(options, note_viewer, |started| {
             render_serve_started(output, started)
         });
@@ -218,9 +218,20 @@ fn render_serve_started(output: &OutputContext, started: &pkms_rag::RagServeStar
 }
 
 #[cfg(feature = "web")]
-fn rag_note_viewer(command_ctx: &CommandContext<'_>) -> Result<Arc<dyn pkms_rag::NoteViewer>> {
-    let config = command_ctx.config().web_command_config();
-    let viewer = pkms_web::NoteViewer::new(config, editor::open_target, editor::DEFAULT_EDITOR)?;
+fn rag_note_viewer(
+    command_ctx: &CommandContext<'_>,
+    user: &Config,
+) -> Result<Arc<dyn pkms_rag::NoteViewer>> {
+    let resolved = command_ctx.config();
+    let workspace = crate::config::workspace::Workspace::load(user, resolved)?;
+    let config = resolved.web_command_config();
+    let view = super::workspace::web::View::for_project(workspace, config.org.home_dir.clone());
+    let viewer = pkms_web::NoteViewer::for_project(
+        config,
+        editor::open_target,
+        editor::DEFAULT_EDITOR,
+        Box::new(view),
+    )?;
     Ok(Arc::new(RagWebNoteViewer { viewer }))
 }
 

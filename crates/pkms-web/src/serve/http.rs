@@ -339,7 +339,7 @@ impl HttpResponse {
         })
     }
 
-    fn text(message: String) -> Self {
+    pub(crate) fn text(message: String) -> Self {
         Self {
             status: 200,
             content_type: assets::ContentType::PlainText,
@@ -566,18 +566,39 @@ fn render_project_response(
     project: &project::Project,
     query: Option<&str>,
 ) -> HttpResponse {
-    let requested = query_param(query, "file").or_else(|| match state.initial_target {
-        Some(InitialTarget::Project(id)) => Some(id.clone()),
-        _ => None,
-    });
-    let Some(requested) = requested else {
+    let mut id_line = None;
+    let document = if let Some(file) = query_param(query, "file") {
+        project.document(&file)
+    } else if let Some(path) = query_param(query, "path") {
+        let path = Path::new(&path);
+        (!path.is_absolute())
+            .then(|| generation.root.join(path))
+            .and_then(|path| project.documents.values().find(|doc| doc.path == path))
+    } else if let Some(id) = query_param(query, "id") {
+        let mut matches = project
+            .documents
+            .values()
+            .filter(|doc| doc.path.starts_with(&generation.root))
+            .flat_map(|doc| {
+                let id = id.as_str();
+                doc.org_ids()
+                    .filter(move |(uuid, _)| uuid.eq_ignore_ascii_case(id))
+                    .map(move |(_, line)| (doc, line))
+            });
+        matches.next().and_then(|(doc, line)| {
+            id_line = line;
+            matches.next().is_none().then_some(doc)
+        })
+    } else if let Some(InitialTarget::Project(id)) = state.initial_target {
+        project.document(id)
+    } else {
         return HttpResponse::html(workspace::home());
     };
-    let Some(document) = project.document(&requested) else {
+    let Some(document) = document else {
         return HttpResponse::not_found("Project document unavailable");
     };
     let base = project::href(&document.id);
-    let line = section_line(generation, query);
+    let line = section_line(generation, query).or(id_line);
     let editor = editor_url(
         format!("/open?{}", base.trim_start_matches("/?")),
         generation,
@@ -588,7 +609,7 @@ fn render_project_response(
         &page,
         Some(&base),
         Some(&document.id),
-        line,
+        line.and_then(|line| document.location_line(line)),
         stale_location(generation, query),
         Some(&editor),
     ))

@@ -31,6 +31,9 @@ pub fn router(state: AppState) -> Router {
         .route("/ui.js", get(ui_js))
         .route("/preview", get(note_preview))
         .route("/asset", get(note_asset))
+        .route("/project-asset", get(project_asset))
+        .route("/workspace/{*path}", get(note_workspace))
+        .route("/workspace/refresh", post(note_refresh))
         .route("/open", post(note_open))
         .route("/favicon.svg", get(note_favicon))
         .route("/font/{font_name}", get(note_font))
@@ -48,7 +51,11 @@ async fn index(
     State(state): State<AppState>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    if query_has_param(query.as_deref(), "id") && state.note_viewer.is_some() {
+    if state.note_viewer.is_some()
+        && ["file", "path", "id"]
+            .iter()
+            .any(|key| query_has_param(query.as_deref(), key))
+    {
         return note_viewer_response(&state, NoteViewerMethod::Get, "/", query);
     }
     Ok(Html(INDEX_HTML).into_response())
@@ -76,6 +83,30 @@ async fn note_asset(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     note_viewer_response(&state, NoteViewerMethod::Get, "/asset", query)
+}
+
+async fn project_asset(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    note_viewer_response(&state, NoteViewerMethod::Get, "/project-asset", query)
+}
+
+async fn note_workspace(
+    State(state): State<AppState>,
+    AxumPath(path): AxumPath<String>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    note_viewer_response(
+        &state,
+        NoteViewerMethod::Get,
+        format!("/workspace/{path}"),
+        query,
+    )
+}
+
+async fn note_refresh(State(state): State<AppState>) -> Result<Response, ApiError> {
+    note_viewer_response(&state, NoteViewerMethod::Post, "/workspace/refresh", None)
 }
 
 async fn note_open(

@@ -315,8 +315,9 @@ function text(value) {
   return value === null || value === undefined ? "" : String(value);
 }
 
-function noteHref(noteId) {
-  return `/?id=${encodeURIComponent(text(noteId))}`;
+function noteHref(item) {
+  const params = new URLSearchParams({ path: item.path, line: item.start_line });
+  return `/?${params}`;
 }
 
 function addMetric(label, value) {
@@ -372,10 +373,10 @@ function renderResults(response) {
 
     const header = document.createElement("div");
     header.className = "result-header";
-    const title = document.createElement(noteViewerAvailable && item.uuid ? "a" : "div");
+    const title = document.createElement(noteViewerAvailable && item.path ? "a" : "div");
     title.className = title instanceof HTMLAnchorElement ? "title title-link" : "title";
     if (title instanceof HTMLAnchorElement) {
-      title.href = noteHref(item.uuid);
+      title.href = noteHref(item);
     }
     title.textContent = item.title || item.uuid || "Untitled";
     const score = document.createElement("div");

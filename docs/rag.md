@@ -103,9 +103,8 @@ pkms rag serve --host 127.0.0.1 --port 7337
 Then open the printed URL. The process stays in the foreground. The `pkms` CLI
 starts a background rebuild on launch using the selected project or the
 retrieval NDJSON passed with `--index-source`. Use `GET /index/status` or the UI to watch progress. In
-builds with the `web` feature, result titles open the rendered note viewer using
-the same routes as `pkms serve`; without that feature, result titles remain
-plain text.
+builds with the `web` feature, the loopback server can open Org and Markdown
+result titles in the same project viewer used by `pkms serve`.
 
 ## Architecture
 
@@ -341,10 +340,11 @@ pkms rag retrieve "distributed mesh" --output-format ndjson | pkms task list --f
 - `POST /search` accepts `{"query":"...","limit":10}`.
 - `POST /retrieve` accepts `{"query":"...","limit":10,"mode":"hybrid"}`.
 
-In the browser UI, each result title links to `/?id=<note-id>` so the note opens
-with the same rendered viewer used by `pkms serve` when the binary includes the
-`web` feature. Without that feature, the UI leaves titles unlinked and direct
-`/?id=<note-id>` requests fall back to the search UI.
+With the `web` feature and a loopback bind, result titles from a project index
+open the cited Org or Markdown document using its path and source line. The
+reader follows links into configured projects and uses the same declared-asset
+checks as `pkms serve`. Result titles are plain text when serving retrieval
+NDJSON, binding to a non-loopback address, or building without `web`.
 
 The server is a foreground local process. It does not add a daemon, watcher, or
 persistent service beyond the SQLite index. On startup it rebuilds from the

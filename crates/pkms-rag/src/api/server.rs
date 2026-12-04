@@ -1,5 +1,11 @@
 use super::{AppState, NoteViewer, router};
 use anyhow::{Context, Result};
+use axum::{
+    extract::Request,
+    http::{Method, StatusCode, header},
+    middleware,
+    response::IntoResponse,
+};
 use serde::Serialize;
 use std::{
     future::Future,
@@ -73,7 +79,7 @@ fn serve_with_state(
 
 pub(super) async fn serve_until<S>(
     opts: RagServeOptions,
-    state: AppState,
+    mut state: AppState,
     started: impl FnOnce(&RagServeStarted) -> Result<()>,
     shutdown: S,
 ) -> Result<()>
@@ -112,7 +118,47 @@ where
             "started RAG index rebuild from configured serve source"
         );
     }
-    axum::serve(listener, router(state))
+    if !addr.ip().is_loopback() {
+        state.note_viewer = None;
+    }
+    let embedded_viewer = state.note_viewer.is_some();
+    let mut app = router(state);
+    if embedded_viewer {
+        let expected = addr.to_string();
+        let localhost = format!("localhost:{port}");
+        app = app.layer(middleware::from_fn(
+            move |request: Request, next: middleware::Next| {
+                let expected = expected.clone();
+                let localhost = localhost.clone();
+                async move {
+                    let headers = request.headers();
+                    let host = headers
+                        .get(header::HOST)
+                        .and_then(|value| value.to_str().ok());
+                    let trusted = host.is_some_and(|host| host == expected || host == localhost);
+                    let viewer_mutation = request.method() == Method::POST
+                        && matches!(request.uri().path(), "/open" | "/workspace/refresh");
+                    let same_origin = headers
+                        .get(header::ORIGIN)
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|origin| origin.strip_prefix("http://"))
+                        == host
+                        && headers
+                            .get("sec-fetch-site")
+                            .is_none_or(|value| value == "same-origin");
+                    if !trusted || (viewer_mutation && !same_origin) {
+                        return (
+                            StatusCode::FORBIDDEN,
+                            "The request requires the local PKMS origin",
+                        )
+                            .into_response();
+                    }
+                    next.run(request).await
+                }
+            },
+        ));
+    }
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
         .context("RAG HTTP server failed")

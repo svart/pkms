@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod serve;
 
@@ -124,24 +124,73 @@ impl From<HttpResponse> for ViewerResponse {
 
 pub struct NoteViewer {
     config: WebConfig,
-    graph: Graph,
+    view: Option<Box<dyn LinkedView + Send>>,
+    snapshot: Mutex<ViewerSnapshot>,
     open_target: OpenTargetFn,
     default_editor: String,
 }
 
+struct ViewerSnapshot {
+    generation: Arc<Generation>,
+    inventory: Option<NoteInventory>,
+    checked_at: Instant,
+}
+
 impl NoteViewer {
-    pub fn new(
+    #[cfg(test)]
+    fn new(
         config: WebConfig,
         open_target: OpenTargetFn,
         default_editor: impl Into<String>,
     ) -> Result<Self> {
-        let graph = config.load_graph()?;
+        Self::with_view(config, open_target, default_editor.into(), None)
+    }
+
+    pub fn for_project(
+        config: WebConfig,
+        open_target: OpenTargetFn,
+        default_editor: impl Into<String>,
+        view: Box<dyn LinkedView + Send>,
+    ) -> Result<Self> {
+        Self::with_view(config, open_target, default_editor.into(), Some(view))
+    }
+
+    fn with_view(
+        config: WebConfig,
+        open_target: OpenTargetFn,
+        default_editor: String,
+        view: Option<Box<dyn LinkedView + Send>>,
+    ) -> Result<Self> {
+        let linked = view.as_deref().map(|view| view as &dyn LinkedView);
+        let inventory = linked.and_then(|view| view.inventory().ok());
+        let generation = Arc::new(Generation::load(&config, epoch_millis(), linked)?);
         Ok(Self {
             config,
-            graph,
+            view,
+            snapshot: Mutex::new(ViewerSnapshot {
+                generation,
+                inventory,
+                checked_at: Instant::now(),
+            }),
             open_target,
-            default_editor: default_editor.into(),
+            default_editor,
         })
+    }
+
+    fn current_generation(&self, refresh: bool) -> Result<Arc<Generation>> {
+        let mut snapshot = self.snapshot.lock().expect("viewer snapshot lock");
+        if let Some(view) = self.view.as_deref()
+            && (refresh || snapshot.checked_at.elapsed() >= Duration::from_secs(1))
+        {
+            snapshot.checked_at = Instant::now();
+            let inventory = view.inventory()?;
+            if refresh || snapshot.inventory.as_ref() != Some(&inventory) {
+                let id = epoch_millis().max(snapshot.generation.id + 1);
+                snapshot.generation = Arc::new(Generation::load(&self.config, id, Some(view))?);
+                snapshot.inventory = Some(inventory);
+            }
+        }
+        Ok(Arc::clone(&snapshot.generation))
     }
 
     pub fn respond(&self, request: ViewerRequest) -> Result<ViewerResponse> {
@@ -150,10 +199,28 @@ impl NoteViewer {
             path,
             query,
         } = request;
+        let refresh = method == ViewerMethod::Post && path == "/workspace/refresh";
+        let generation = match self.current_generation(refresh) {
+            Ok(generation) => generation,
+            Err(error) if !refresh => {
+                tracing::debug!(%error, "Note refresh will retry");
+                Arc::clone(
+                    &self
+                        .snapshot
+                        .lock()
+                        .expect("viewer snapshot lock")
+                        .generation,
+                )
+            }
+            Err(error) => return Err(error),
+        };
+        if refresh {
+            return Ok(HttpResponse::text("Notes refreshed".into()).into());
+        }
         let state = ServeState {
             config: &self.config,
-            graph: &self.graph,
-            workspace: None,
+            graph: &generation.graph,
+            workspace: self.view.is_some().then_some(generation.as_ref()),
             initial_target: None,
             open_target: self.open_target,
             default_editor: &self.default_editor,

@@ -10,15 +10,29 @@ use anyhow::Result;
 use pkms_web::{LinkedDocument, LinkedTarget, LinkedView, NoteInventory, Project, ServeOptions};
 use std::path::{Path, PathBuf};
 
-struct View<'a> {
-    workspace: &'a Workspace,
-    home_dir: Option<&'a Path>,
+pub(in crate::commands) struct View<W> {
+    workspace: W,
+    home_dir: Option<PathBuf>,
     initial_line: Option<usize>,
 }
 
-impl LinkedView for View<'_> {
+#[cfg(feature = "rag")]
+impl View<Workspace> {
+    pub(in crate::commands) fn for_project(
+        workspace: Workspace,
+        home_dir: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            workspace,
+            home_dir,
+            initial_line: None,
+        }
+    }
+}
+
+impl<W: std::borrow::Borrow<Workspace> + Sync> LinkedView for View<W> {
     fn load(&self) -> Result<Project> {
-        let catalog = catalog::load(self.workspace)?;
+        let catalog = catalog::load(self.workspace.borrow())?;
         let mut owners = std::collections::BTreeMap::new();
         let documents = analytics::unique_documents(&catalog)
             .map(|doc| {
@@ -52,7 +66,7 @@ impl LinkedView for View<'_> {
                 project.add_linked_alias(doc.destination(1, None).reference, reference);
             }
         }
-        for edge in links::collect(&catalog, self.home_dir) {
+        for edge in links::collect(&catalog, self.home_dir.as_deref()) {
             let (source, owner) = &owners[edge.source.path];
             if edge.source.source != *owner && matches!(edge.kind, "asset" | "link") {
                 continue;
@@ -116,7 +130,7 @@ impl LinkedView for View<'_> {
 
     fn inventory(&self) -> Result<NoteInventory> {
         let mut entries = Vec::new();
-        for source in &self.workspace.sources {
+        for source in &self.workspace.borrow().sources {
             entries.extend(pkms_db::project::inventory_with_rules(
                 &source.root,
                 &[],
@@ -198,7 +212,7 @@ pub(super) fn serve(
     }
     let view = View {
         workspace,
-        home_dir: config.org.home_dir.as_deref(),
+        home_dir: config.org.home_dir.clone(),
         initial_line,
     };
     let opts = ServeOptions {

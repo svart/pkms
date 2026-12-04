@@ -290,9 +290,8 @@ HTTP API:
 
 On startup, `pkms rag serve` starts a rebuild from the selected project or the
 retrieval NDJSON passed with `--index-source`.
-In builds with the `web` feature, result titles in the browser UI open notes
-through the same rendered viewer routes as `pkms serve`; without that feature,
-titles remain plain text.
+With the `web` feature and a loopback bind, project result titles open the
+cited Org or Markdown section in the shared project viewer.
 
 FastEmbed is the default embedding provider. For deterministic local tests, set
 `PKMS_RAG_EMBEDDING_PROVIDER=hash`. To avoid model downloads in restricted

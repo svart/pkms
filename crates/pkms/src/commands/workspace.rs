@@ -16,7 +16,7 @@ mod resolve;
 #[cfg(feature = "rag")]
 mod retrieval;
 #[cfg(feature = "web")]
-mod web;
+pub(super) mod web;
 
 pub(crate) fn uses_catalog(command: &Command) -> bool {
     match command {

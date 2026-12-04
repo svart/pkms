@@ -52,10 +52,10 @@ mod tests {
                 .contains("noteViewerAvailable = statusBody.note_viewer_available === true;")
         );
         assert!(script.1.contains(
-            "document.createElement(noteViewerAvailable && item.uuid ? \"a\" : \"div\")"
+            "document.createElement(noteViewerAvailable && item.path ? \"a\" : \"div\")"
         ));
-        assert!(script.1.contains("noteHref(item.uuid)"));
-        assert!(script.1.contains("title.href = noteHref(item.uuid)"));
+        assert!(script.1.contains("noteHref(item)"));
+        assert!(script.1.contains("title.href = noteHref(item)"));
 
         let index_status =
             json_request(app, Method::GET, "/index/status", Body::empty(), None).await;

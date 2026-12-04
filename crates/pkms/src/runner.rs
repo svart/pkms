@@ -43,7 +43,7 @@ pub fn run(cli: &Cli) -> ExitCode {
     }
 
     let command_ctx = CommandContext::new(&app.config, &app.output);
-    match dispatch(cli, &command_ctx) {
+    match dispatch(cli, &command_ctx, &user) {
         Ok(code) => {
             tracing::debug!(command = cli.command.name(), "command completed");
             code
@@ -55,7 +55,11 @@ pub fn run(cli: &Cli) -> ExitCode {
     }
 }
 
-fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
+fn dispatch(
+    cli: &Cli,
+    command_ctx: &CommandContext<'_>,
+    _user: &config::Config,
+) -> Result<ExitCode> {
     Ok(match &cli.command {
         Command::Info => success(commands::info::run(command_ctx))?,
         Command::InitConfig => unreachable!("init-config does not load a project"),
@@ -78,7 +82,7 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
         Command::Task(args) => commands::task::run(command_ctx, &args.command)?,
         Command::Tags(args) => success(commands::tags::run(command_ctx, args))?,
         #[cfg(feature = "rag")]
-        Command::Rag(args) => success(commands::rag::run(command_ctx, &args.command))?,
+        Command::Rag(args) => success(commands::rag::run(command_ctx, &args.command, _user))?,
         #[cfg(feature = "web")]
         Command::Serve(_) => unreachable!("serve is dispatched through the project catalog"),
     })

@@ -1032,6 +1032,21 @@ fn test_rag_serve_note_route_uses_pkms_serve_viewer() {
 RAG result titles open the rendered note viewer.
 "#,
     );
+    let linked = db.root().parent().unwrap().join("evidence");
+    std::fs::create_dir(&linked).unwrap();
+    std::fs::write(
+        db.root().join(".pkms.toml"),
+        "[links]\nevidence = '../evidence'\n",
+    )
+    .unwrap();
+    std::fs::write(linked.join("evidence.md"), "# Linked evidence\n").unwrap();
+    std::fs::write(
+        db.root().join("guide + notes.md"),
+        "# Guide\n\n## River route\n\nRedwood citation.\n\n[Evidence](../evidence/evidence.md)\n\n![Plot](plot.png)\n",
+    )
+    .unwrap();
+    std::fs::write(db.root().join("plot.png"), b"declared bytes").unwrap();
+    std::fs::write(db.root().join("private.png"), b"private bytes").unwrap();
     let rag_db = db.root().join("rag.sqlite3");
     let config_home = setup_test_config_home();
     let mut child = Command::new(pkms_binary())
@@ -1083,6 +1098,57 @@ RAG result titles open the rendered note viewer.
     assert!(response.contains("data-preview-url=\"/preview\""));
     assert!(response.contains("Open in Emacs"));
 
+    let reader = "/?path=guide+%2B+notes.md&line=5";
+    let response = http_get(host_port, reader);
+    assert!(response.contains("HTTP/1.1 200 OK"), "{response}");
+    assert!(response.contains("Redwood citation."));
+    assert!(response.contains("data-section=\"h-3\""));
+    assert!(response.contains("line=5"));
+    assert!(response.contains("/?file=evidence%3Aevidence.md"));
+    assert!(response.contains("/project-asset?"));
+    let origin = format!("http://{host_port}");
+    let root_name = db.root().file_name().unwrap().to_str().unwrap();
+    let file = format!("{root_name}%3Aguide%20%2B%20notes.md");
+
+    let linked_note = http_get(host_port, "/?file=evidence%3Aevidence.md");
+    assert!(linked_note.contains("Linked evidence"));
+    let graph = http_get(host_port, "/workspace/sources");
+    assert!(graph.contains("\"evidence\""));
+    let preview = http_get(host_port, &format!("/preview?file={file}&line=3"));
+    assert!(preview.contains("<h1>River route</h1>"));
+    let asset = http_get(
+        host_port,
+        &format!("/project-asset?file={file}&target=plot.png"),
+    );
+    assert!(asset.contains("declared bytes"));
+    let asset = http_get(
+        host_port,
+        &format!("/project-asset?file={file}&target=private.png"),
+    );
+    assert!(asset.contains("404 Not Found"));
+    assert!(!asset.contains("private bytes"));
+    let request = http_request(
+        host_port,
+        host_port,
+        "POST",
+        &format!("/open?file={file}"),
+        Some("http://untrusted.example"),
+    );
+    assert!(request.contains("403 Forbidden"));
+    let request = http_request(host_port, "untrusted.example", "GET", reader, None);
+    assert!(request.contains("403 Forbidden"));
+
+    std::fs::write(db.root().join("guide + notes.md"), "# Updated guide\n").unwrap();
+    let refresh = http_request(
+        host_port,
+        host_port,
+        "POST",
+        "/workspace/refresh",
+        Some(&origin),
+    );
+    assert!(refresh.contains("Notes refreshed"));
+    let response = http_get(host_port, reader);
+    assert!(response.contains("Updated guide"));
     child.kill().unwrap();
     let _ = child.wait();
 }
@@ -1136,12 +1202,21 @@ fn rag_fixture() -> PathBuf {
 
 #[cfg(feature = "web")]
 fn http_get(host_port: &str, path: &str) -> String {
-    let mut stream = TcpStream::connect(host_port).unwrap();
+    http_request(host_port, host_port, "GET", path, None)
+}
+
+#[cfg(feature = "web")]
+fn http_request(addr: &str, host: &str, method: &str, path: &str, origin: Option<&str>) -> String {
+    let mut stream = TcpStream::connect(addr).unwrap();
     write!(
         stream,
-        "GET {path} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n"
     )
     .unwrap();
+    if let Some(origin) = origin {
+        write!(stream, "Origin: {origin}\r\n").unwrap();
+    }
+    write!(stream, "\r\n").unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     response
