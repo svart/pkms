@@ -254,7 +254,7 @@ impl Default for IndexProgress {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusResponse {
     pub schema_version: u8,
     pub notes: u64,
@@ -265,6 +265,7 @@ pub struct StatusResponse {
     pub embeddings: u64,
     pub embedding_models: Vec<String>,
     pub db_path: String,
+    pub index_exists: bool,
     pub last_indexed_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<SourceStatus>,

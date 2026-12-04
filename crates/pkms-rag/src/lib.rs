@@ -35,7 +35,7 @@ pub use models::{
 };
 pub use ndjson::{NdjsonError, load_ndjson};
 pub use project::{project_note_hash, project_note_id};
-pub use storage::{RagIndex, RagReadSnapshot};
+pub use storage::{IndexFreshness, IndexedNote, RagIndex, RagReadSnapshot};
 pub use tags::tag_query_text;
 
 pub use source::source_note_id;

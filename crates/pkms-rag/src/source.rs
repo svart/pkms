@@ -1,9 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fs,
-    path::Path,
-    time::UNIX_EPOCH,
-};
+use std::{collections::HashMap, fs, path::Path, time::UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use pkms_db::project::{Format, Project};
@@ -13,6 +8,7 @@ use crate::{
     chunking::{ChunkNoteInput, chunk_note, clean_list},
     models::{NoteRecord, RetrievalRecord, SUPPORTED_SCHEMA_VERSION},
     project::{chunks, project_note_hash, project_note_id},
+    storage::IndexedNote,
 };
 
 #[cfg(test)]
@@ -24,16 +20,14 @@ pub fn export_source_with_ignore(
     root: impl AsRef<Path>,
     ignore_patterns: &[String],
 ) -> Result<Vec<RetrievalRecord>> {
-    Ok(export_source_with_inventory(root, ignore_patterns)?.records)
+    Ok(scan_source(root, ignore_patterns, ScanPurpose::Export)?.records)
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SourceInventory {
     pub root: String,
     pub discovered_files: u64,
-    pub note_ids: HashSet<String>,
-    /// Content hash of each unique source note, keyed by note ID.
-    pub note_hashes: HashMap<String, String>,
+    pub notes: HashMap<String, IndexedNote>,
     pub empty_notes: u64,
     pub excluded_files: u64,
 }
@@ -41,8 +35,14 @@ pub(crate) struct SourceInventory {
 pub(crate) fn inspect_source_with_ignore(
     root: impl AsRef<Path>,
     ignore_patterns: &[String],
+    count_empty: bool,
 ) -> Result<SourceInventory> {
-    Ok(export_source_with_inventory(root, ignore_patterns)?.inventory)
+    let purpose = if count_empty {
+        ScanPurpose::Status
+    } else {
+        ScanPurpose::Freshness
+    };
+    Ok(scan_source(root, ignore_patterns, purpose)?.inventory)
 }
 
 struct SourceExport {
@@ -50,15 +50,22 @@ struct SourceExport {
     inventory: SourceInventory,
 }
 
-fn export_source_with_inventory(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScanPurpose {
+    Export,
+    Status,
+    Freshness,
+}
+
+fn scan_source(
     root: impl AsRef<Path>,
     ignore_patterns: &[String],
+    purpose: ScanPurpose,
 ) -> Result<SourceExport> {
     let project = Project::scan_with_rules(root.as_ref(), &[], ignore_patterns)?;
     let root = project.root();
     let mut records = Vec::new();
-    let mut note_ids = HashSet::new();
-    let mut note_hashes = HashMap::new();
+    let mut notes = HashMap::new();
     let mut empty_notes = 0;
     let mut excluded_files = 0;
     let mut discovered_files = 0;
@@ -68,10 +75,16 @@ fn export_source_with_inventory(
             .document(doc.path)
             .filter(|entry| entry.format == Format::Org)
             .map(|_| pkms_org::parser::parse_note(doc.text));
-        let note_id = source_note_id(doc.path, org.as_ref());
+        let indexed = IndexedNote::from_document(doc.path, doc.title, doc.text, org.as_ref());
         discovered_files += 1;
-        if !note_ids.insert(note_id.clone()) {
+        if notes.contains_key(&indexed.id) {
             excluded_files += 1;
+            continue;
+        }
+        let note_id = indexed.id.clone();
+        let note_hash = indexed.content_hash.clone();
+        notes.insert(indexed.id.clone(), indexed);
+        if purpose == ScanPurpose::Freshness {
             continue;
         }
         let title = doc.title.trim();
@@ -81,9 +94,11 @@ fn export_source_with_inventory(
         let tags = org
             .as_ref()
             .map_or_else(Vec::new, |note| clean_list(note.filetags.clone()));
-        let updated_at = modified_unix_seconds(&path)?;
-        let note_hash = project_note_hash(title, doc.text);
-        note_hashes.insert(note_id.clone(), note_hash.clone());
+        let updated_at = if purpose == ScanPurpose::Export {
+            modified_unix_seconds(&path)?
+        } else {
+            0
+        };
         let note = NoteRecord {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             note_id,
@@ -112,8 +127,10 @@ fn export_source_with_inventory(
         if chunks.is_empty() {
             empty_notes += 1;
         }
-        records.push(RetrievalRecord::Note(note));
-        records.extend(chunks.into_iter().map(RetrievalRecord::Chunk));
+        if purpose == ScanPurpose::Export {
+            records.push(RetrievalRecord::Note(note));
+            records.extend(chunks.into_iter().map(RetrievalRecord::Chunk));
+        }
     }
 
     Ok(SourceExport {
@@ -121,8 +138,7 @@ fn export_source_with_inventory(
         inventory: SourceInventory {
             root: display_path(root),
             discovered_files,
-            note_ids,
-            note_hashes,
+            notes,
             empty_notes,
             excluded_files,
         },
@@ -131,11 +147,21 @@ fn export_source_with_inventory(
 
 fn modified_unix_seconds(path: &Path) -> Result<i64> {
     let modified = fs::metadata(path)
-        .with_context(|| format!("failed to stat org file {}", display_path(path)))?
+        .with_context(|| format!("failed to stat document {}", display_path(path)))?
         .modified()
         .with_context(|| format!("failed to read modified time for {}", display_path(path)))?;
     let duration = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
     i64::try_from(duration.as_secs()).context("file modified time exceeds i64 seconds")
+}
+
+impl IndexedNote {
+    pub fn from_document(path: &str, title: &str, text: &str, org: Option<&ParsedNote>) -> Self {
+        Self {
+            id: source_note_id(path, org),
+            path: path.to_owned(),
+            content_hash: project_note_hash(title.trim(), text),
+        }
+    }
 }
 
 pub fn source_note_id(path: &str, org: Option<&ParsedNote>) -> String {

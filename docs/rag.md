@@ -58,16 +58,18 @@ pkms rag status
 pkms rag retrieve "agenda inspect tasks" --limit 5 --mode hybrid
 ```
 
-`rag status` compares the current org source with the selected SQLite index.
+`rag status` compares the current Org and Markdown documents with the selected SQLite index.
 Its `source` object reports discovered files, unique indexable note IDs, IDs
 present in both source and index, indexable notes with no retrievable chunks,
-files excluded because they have no unique note-level ID, source notes missing
+files excluded because their note IDs are duplicated, source notes missing
 from the index, indexed notes whose file content changed since indexing
 (`changed_notes`), and indexed notes no longer present in source. Configured
 ignore patterns define the source scan and are not counted as excluded files.
 The index never refreshes itself: non-zero `missing_notes` or `changed_notes`
-means retrieval returns old or no content for those notes until the next
-`pkms rag index`. The top-level `stale_chunks` counter is internal ingest
+means the project index needs a rebuild. CLI and HTTP search and retrieval
+omit changed, missing, and removed documents until the next rebuild. A
+missing index reports `index_exists: false` in JSON. Read commands leave the
+index path untouched. The top-level `stale_chunks` counter is internal ingest
 bookkeeping and is normally zero; it does not measure index freshness.
 Text output shows the last successful full rebuild as a UTC date and time, or
 `never` if an index has yet to complete one. In JSON, `last_indexed_at` is a
@@ -331,7 +333,7 @@ pkms rag retrieve "distributed mesh" --output-format ndjson | pkms task list --f
 `pkms rag serve` serves a local browser UI and HTTP API:
 
 - `GET /health` returns service liveness.
-- `GET /status` returns SQLite index counts and embedding model names.
+- `GET /status` returns SQLite counts, embedding models, and freshness for the configured project source.
 - `GET /index/status` returns background index progress.
 - `POST /index/start` starts a background rebuild from the source selected when
   the server was launched.

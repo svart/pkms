@@ -217,6 +217,8 @@ fn test_rag_status_json_empty_index() {
     assert_eq!(value["db_path"], rag_db.to_string_lossy().as_ref());
     assert!(value["last_indexed_at"].is_null());
     assert_eq!(value["source"]["discovered_files"], 0);
+    assert_eq!(value["index_exists"], false);
+    assert!(!rag_db.exists());
 }
 
 #[test]
@@ -344,6 +346,53 @@ fn test_rag_status_reports_notes_changed_since_index() {
     assert_eq!(edited["source"]["indexed_notes"], 2);
     assert_eq!(edited["source"]["missing_notes"], 0);
     assert_eq!(edited["source"]["changed_notes"], 1);
+}
+
+#[test]
+fn test_rag_project_reads_drop_stale_markdown_and_keep_current_passages() {
+    let db = TestDb::clean();
+    let rag_db = db.root().join("rag.sqlite3");
+    let run = |subcommand: &str, extra: &[&str]| {
+        let mut args = vec![
+            "--project",
+            db.root().to_str().unwrap(),
+            "rag",
+            subcommand,
+            "--rag-db",
+            rag_db.to_str().unwrap(),
+        ];
+        args.extend_from_slice(extra);
+        run_hash(&args)
+    };
+    db.write_roam("stable.md", "# Stable\n\nLingonberry telemetry.\n");
+    db.write_roam("edited.md", "# Edited\n\nLingonberry workflow.\n");
+    db.write_roam("deleted.md", "# Deleted\n\nLingonberry logs.\n");
+    let (_, stderr, status) = run("index", &[]);
+    assert!(status.success(), "{stderr}");
+
+    db.write_roam("edited.md", "# Edited\n\nJuniper workflow.\n");
+    std::fs::remove_file(db.root().join("roam/deleted.md")).unwrap();
+    for (command, extra) in [
+        ("search", vec!["Lingonberry", "--output-format", "json"]),
+        (
+            "retrieve",
+            vec!["Lingonberry", "--output-format", "json", "--mode", "hybrid"],
+        ),
+    ] {
+        let (stdout, stderr, status) = run(command, &extra);
+        assert!(status.success(), "{stderr}");
+        let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let results = json["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1, "{json}");
+        assert_eq!(results[0]["path"], "roam/stable.md");
+    }
+
+    let (_, stderr, status) = run("index", &["--force-rebuild"]);
+    assert!(status.success(), "{stderr}");
+    let (stdout, stderr, status) = run("search", &["Juniper", "--output-format", "json"]);
+    assert!(status.success(), "{stderr}");
+    let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(json["results"][0]["path"], "roam/edited.md");
 }
 
 #[test]

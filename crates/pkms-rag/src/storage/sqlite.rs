@@ -2,7 +2,7 @@
 
 use std::{
     cmp::Ordering,
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
@@ -88,18 +88,36 @@ pub(crate) fn ingest_records(
         conn,
         records,
         embedding_provider,
-        full_rebuild,
-        DEFAULT_EMBEDDING_MAX_BODY_CHARS,
+        IngestOptions {
+            full_rebuild,
+            ..IngestOptions::default()
+        },
         |_| {},
     )
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct IngestOptions<'a> {
+    pub full_rebuild: bool,
+    pub project_root: Option<&'a Path>,
+    pub embedding_max_body_chars: usize,
+}
+
+impl Default for IngestOptions<'_> {
+    fn default() -> Self {
+        Self {
+            full_rebuild: false,
+            project_root: None,
+            embedding_max_body_chars: DEFAULT_EMBEDDING_MAX_BODY_CHARS,
+        }
+    }
 }
 
 pub(crate) fn ingest_records_with_progress(
     conn: &mut Connection,
     records: &[RetrievalRecord],
     embedding_provider: &dyn EmbeddingProvider,
-    full_rebuild: bool,
-    embedding_max_body_chars: usize,
+    options: IngestOptions<'_>,
     mut on_progress: impl FnMut(&IngestProgress),
 ) -> Result<IngestSummary> {
     let tx = conn
@@ -110,7 +128,7 @@ pub(crate) fn ingest_records_with_progress(
     let mut seen_note_ids = HashSet::new();
     let total_records = records.len() as u64;
 
-    if full_rebuild {
+    if options.full_rebuild {
         tx.execute("UPDATE chunks SET stale = 1", [])
             .context("failed to mark chunks stale for full rebuild")?;
     }
@@ -170,7 +188,7 @@ pub(crate) fn ingest_records_with_progress(
         &tx,
         &changed_chunks,
         embedding_provider,
-        embedding_max_body_chars,
+        options.embedding_max_body_chars,
         |processed_embeddings, total_embeddings, embeddings_skipped| {
             let mut progress_summary = summary.clone();
             progress_summary.embeddings_computed = processed_embeddings;
@@ -189,7 +207,7 @@ pub(crate) fn ingest_records_with_progress(
     summary.embeddings_computed += embeddings_computed;
     summary.embeddings_skipped += embeddings_skipped;
 
-    if full_rebuild {
+    if options.full_rebuild {
         summary.chunks_deleted += delete_stale_chunks(&tx)?;
         summary.notes_deleted += delete_missing_notes(&tx, &seen_note_ids)?;
         on_progress(&IngestProgress {
@@ -202,6 +220,17 @@ pub(crate) fn ingest_records_with_progress(
             summary: summary.clone(),
         });
         set_metadata(&tx, "last_indexed_at", &unix_timestamp()?.to_string())?;
+        if let Some(root) = options.project_root {
+            set_metadata(&tx, "project_root", &display_path(root))?;
+        } else {
+            tx.execute("DELETE FROM index_metadata WHERE key = 'project_root'", [])?;
+        }
+    }
+    if options.project_root.is_none() {
+        tx.execute(
+            "INSERT INTO index_metadata (key, value) VALUES ('ndjson', '1') ON CONFLICT(key) DO NOTHING",
+            [],
+        )?;
     }
 
     tx.commit()
@@ -220,23 +249,10 @@ pub(crate) fn status(conn: &Connection, db_path: impl AsRef<Path>) -> Result<Sta
         embeddings: count(conn, "SELECT COUNT(*) FROM chunk_embeddings")?,
         embedding_models: embedding_models(conn)?,
         db_path: display_path(db_path.as_ref()),
+        index_exists: true,
         last_indexed_at: metadata_i64(conn, "last_indexed_at")?,
         source: None,
     })
-}
-
-/// Content hash of every indexed note, keyed by note ID.
-pub(crate) fn indexed_note_hashes(conn: &Connection) -> Result<HashMap<String, String>> {
-    let mut stmt = conn
-        .prepare("SELECT note_id, content_hash FROM notes")
-        .context("failed to prepare indexed note hash query")?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .context("failed to query indexed note hashes")?;
-    rows.collect::<rusqlite::Result<HashMap<_, _>>>()
-        .context("failed to read indexed note hashes")
 }
 
 fn set_metadata(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
@@ -248,16 +264,18 @@ fn set_metadata(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn metadata(conn: &Connection, key: &str) -> Result<Option<String>> {
+    conn.query_row(
+        "SELECT value FROM index_metadata WHERE key = ?",
+        [key],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .with_context(|| format!("failed to query RAG index metadata {key}"))
+}
+
 fn metadata_i64(conn: &Connection, key: &str) -> Result<Option<i64>> {
-    let value = conn
-        .query_row(
-            "SELECT value FROM index_metadata WHERE key = ?",
-            [key],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .with_context(|| format!("failed to query RAG index metadata {key}"))?;
-    value
+    metadata(conn, key)?
         .map(|value| {
             value
                 .parse::<i64>()
@@ -1418,8 +1436,17 @@ mod tests {
         ];
         let provider = RecordingEmbeddingProvider::default();
 
-        ingest_records_with_progress(&mut conn, &records, &provider, false, 3, |_| {})
-            .expect("records ingest");
+        ingest_records_with_progress(
+            &mut conn,
+            &records,
+            &provider,
+            IngestOptions {
+                embedding_max_body_chars: 3,
+                ..IngestOptions::default()
+            },
+            |_| {},
+        )
+        .expect("records ingest");
 
         let texts = provider.texts.lock().expect("texts lock");
         assert_eq!(texts.len(), 1);

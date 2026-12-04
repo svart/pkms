@@ -11,8 +11,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use pkms_rag::{
-    EmbeddingProviderConfig, RagReadSnapshot, RetrieveMode, RetrieveRequest, RetrieveResult,
-    SearchResult,
+    EmbeddingProviderConfig, IndexedNote, RagReadSnapshot, RetrieveMode, RetrieveRequest,
+    RetrieveResult, SearchResult,
 };
 use serde::Serialize;
 use std::{
@@ -283,12 +283,9 @@ fn read_source<'a>(
         .collect();
     let current: HashMap<_, _> = documents
         .iter()
-        .copied()
-        .filter_map(|doc| {
+        .filter_map(|&doc| {
             let relative = doc.path.strip_prefix(&source.root).ok()?.to_str()?;
-            let id = pkms_rag::source_note_id(relative, Some(&doc.org));
-            let hash = pkms_rag::project_note_hash(doc.title.trim(), &doc.text);
-            Some((relative, (doc, id, hash)))
+            Some((relative, doc))
         })
         .collect();
     let mut status = IndexStatus {
@@ -308,41 +305,30 @@ fn read_source<'a>(
     }
     let snapshot = RagReadSnapshot::open(plan.path.clone())?;
     status.last_indexed_at = snapshot.status()?.last_indexed_at;
-    let mut ready = HashMap::new();
-    let mut accounted = HashSet::new();
-    for row in snapshot.notes()? {
-        let relative = Path::new(&row.path)
-            .strip_prefix(&source.root)
-            .unwrap_or_else(|_| Path::new(&row.path))
-            .to_str()
-            .unwrap_or_default();
-        let Some((doc, id, hash)) = current.get(relative) else {
-            status.outside_scope_notes += 1;
-            continue;
-        };
-        if &row.id == id {
-            accounted.insert(relative.to_owned());
-            if &row.content_hash == hash {
-                ready.insert(row.path, (row.id, *doc));
-            } else {
-                status.changed_notes += 1;
-            }
-        }
-    }
-    status.indexed_notes = ready.len();
-    status.missing_notes = current.len() - accounted.len();
+    let notes = documents.iter().filter_map(|doc| {
+        let relative = doc.path.strip_prefix(&source.root).ok()?.to_str()?;
+        Some(IndexedNote::from_document(
+            relative,
+            &doc.title,
+            &doc.text,
+            Some(&doc.org),
+        ))
+    });
+    let freshness = snapshot.freshness(&source.root, notes)?;
+    status.indexed_notes = freshness.current();
+    status.missing_notes = freshness.missing;
+    status.changed_notes = freshness.changed;
+    status.outside_scope_notes = freshness.outside;
 
     let Some((query, limit, scope_args)) = request.terms(default_limit) else {
         return Ok((status, Vec::new()));
     };
-    if ready.is_empty() || limit == 0 {
+    if status.indexed_notes == 0 || limit == 0 {
         return Ok((status, Vec::new()));
     }
     let scope = scope::for_root(scope_args, source.root.clone());
     let in_scope = |row: &SearchResult| {
-        ready
-            .get(&row.path)
-            .is_some_and(|(id, doc)| id == &row.uuid && scope.matches(&doc.path, &row.tags, true))
+        freshness.matches(row) && scope.matches(Path::new(&row.path), &row.tags, true)
     };
     let candidates = limit.saturating_mul(4);
     let passages = match request {
@@ -370,7 +356,11 @@ fn read_source<'a>(
     let hits = passages
         .into_iter()
         .map(|mut passage| {
-            let (_, doc) = &ready[&passage.result.path];
+            let path = Path::new(&passage.result.path);
+            let relative = path.strip_prefix(&source.root).unwrap_or(path);
+            let doc = current[relative
+                .to_str()
+                .expect("Matched path came from the catalog")];
             let reference = doc.destination(1, None).reference;
             passage.result.path = doc.path.to_string_lossy().into_owned();
             Hit {

@@ -250,6 +250,12 @@ Agents call /retrieve to search mounted PKMS notes.
             .with_synchronous_indexing(true);
         let app = router(state);
 
+        let empty = json_request(app.clone(), Method::GET, "/status", Body::empty(), None).await;
+        assert_eq!(empty.0, StatusCode::OK);
+        assert_eq!(empty.1["index_exists"], false);
+        assert_eq!(empty.1["source"]["missing_notes"], 2);
+        assert!(!db_path.exists());
+
         let first = json_request(
             app.clone(),
             Method::POST,
@@ -306,7 +312,27 @@ Agents call /retrieve to search mounted PKMS notes.
         );
         assert!(retrieve.1["results"][0].get("note_id").is_none());
 
-        std::fs::remove_file(note_path).expect("note removes");
+        std::fs::rename(&note_path, note_path.with_file_name("moved.org")).unwrap();
+        std::fs::write(&markdown_path, "# Manual\n\nReplacement telemetry.\n").unwrap();
+        let stale = json_request(app.clone(), Method::GET, "/status", Body::empty(), None).await;
+        assert_eq!(stale.0, StatusCode::OK);
+        assert_eq!(stale.1["source"]["changed_notes"], 1);
+        assert_eq!(stale.1["source"]["missing_notes"], 1);
+        assert_eq!(stale.1["source"]["orphaned_index_notes"], 1);
+        for route in ["/search", "/retrieve"] {
+            let old = json_request(
+                app.clone(),
+                Method::POST,
+                route,
+                json_body(&json!({"query": "Lingonberry mounted", "mode": "bm25"})),
+                Some("application/json"),
+            )
+            .await;
+            assert_eq!(old.0, StatusCode::OK);
+            assert_eq!(old.1["results"], json!([]));
+        }
+
+        std::fs::remove_file(note_path.with_file_name("moved.org")).expect("note removes");
         std::fs::remove_file(markdown_path).unwrap();
         let second = json_request(
             app.clone(),

@@ -2,12 +2,15 @@
 
 use crate::embeddings::EmbeddingProvider;
 use crate::models::{
-    IngestSummary, RetrievalRecord, RetrieveRequest, RetrieveResponse, SearchResult,
-    StatusResponse, TagRecommendation, TagRecommendationRequest,
+    IngestSummary, RetrievalRecord, RetrieveRequest, RetrieveResponse, SUPPORTED_SCHEMA_VERSION,
+    SearchResult, SourceStatus, StatusResponse, TagRecommendation, TagRecommendationRequest,
 };
 use anyhow::Result;
 use pkms_org::ScopeFilter;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 pub(crate) mod sqlite;
 
@@ -21,10 +24,30 @@ pub struct RagReadSnapshot {
     path: PathBuf,
 }
 
+#[derive(Debug, Clone)]
 pub struct IndexedNote {
     pub id: String,
     pub path: String,
     pub content_hash: String,
+}
+
+/// Compare identities, paths and content against one consistent index snapshot.
+#[derive(Default)]
+pub struct IndexFreshness {
+    ready: HashMap<String, String>,
+    pub missing: usize,
+    pub changed: usize,
+    pub outside: usize,
+}
+
+impl IndexFreshness {
+    pub fn current(&self) -> usize {
+        self.ready.len()
+    }
+
+    pub fn matches(&self, result: &SearchResult) -> bool {
+        self.ready.get(&result.path) == Some(&result.uuid)
+    }
 }
 
 impl RagReadSnapshot {
@@ -33,6 +56,120 @@ impl RagReadSnapshot {
         let connection = sqlite::connect_read_only(&path)?;
         connection.execute_batch("BEGIN DEFERRED")?;
         Ok(Self { connection, path })
+    }
+
+    pub fn open_existing(path: &Path) -> Result<Option<Self>> {
+        path.try_exists()?
+            .then(|| Self::open(path.to_owned()))
+            .transpose()
+    }
+
+    pub fn read<T: Default>(
+        path: &Path,
+        source: Option<(&Path, &[String])>,
+        select: impl FnOnce(&Self, Option<&IndexFreshness>) -> Result<T>,
+    ) -> Result<T> {
+        let Some(snapshot) = Self::open_existing(path)? else {
+            return Ok(T::default());
+        };
+        let freshness = source
+            .map(|(root, ignore)| snapshot.project_freshness(root, ignore))
+            .transpose()?
+            .flatten();
+        select(&snapshot, freshness.as_ref())
+    }
+
+    pub fn project_status(
+        path: &Path,
+        source: Option<(&Path, &[String])>,
+    ) -> Result<StatusResponse> {
+        let snapshot = Self::open_existing(path)?;
+        let mut status = match &snapshot {
+            Some(snapshot) => snapshot.status()?,
+            None => StatusResponse {
+                schema_version: SUPPORTED_SCHEMA_VERSION,
+                db_path: path.to_string_lossy().into_owned(),
+                ..StatusResponse::default()
+            },
+        };
+        if let Some((root, ignore_patterns)) = source {
+            let source = crate::source::inspect_source_with_ignore(root, ignore_patterns, true)?;
+            let indexable = source.notes.len();
+            let freshness = match &snapshot {
+                Some(snapshot) => snapshot.freshness(root, source.notes.into_values())?,
+                None => IndexFreshness {
+                    missing: indexable,
+                    ..IndexFreshness::default()
+                },
+            };
+            status.source = Some(SourceStatus {
+                root: source.root,
+                discovered_files: source.discovered_files,
+                indexable_notes: indexable as u64,
+                indexed_notes: (indexable - freshness.missing) as u64,
+                empty_notes: source.empty_notes,
+                excluded_files: source.excluded_files,
+                missing_notes: freshness.missing as u64,
+                changed_notes: freshness.changed as u64,
+                orphaned_index_notes: freshness.outside as u64,
+            });
+        }
+        Ok(status)
+    }
+
+    /// Direct NDJSON indexes have no owning project and are read as provided.
+    pub fn project_freshness(
+        &self,
+        root: &Path,
+        ignore_patterns: &[String],
+    ) -> Result<Option<IndexFreshness>> {
+        let Some(owner) = sqlite::metadata(&self.connection, "project_root")? else {
+            anyhow::ensure!(
+                sqlite::metadata(&self.connection, "ndjson")?.is_some(),
+                "RAG index has no source metadata. Run `pkms rag index --force-rebuild`."
+            );
+            return Ok(None);
+        };
+        let root = root.canonicalize()?;
+        anyhow::ensure!(
+            Path::new(&owner) == root,
+            "RAG index belongs to project {owner}"
+        );
+        let source = crate::source::inspect_source_with_ignore(&root, ignore_patterns, false)?;
+        Ok(Some(self.freshness(&root, source.notes.into_values())?))
+    }
+
+    pub fn freshness(
+        &self,
+        root: &Path,
+        notes: impl IntoIterator<Item = IndexedNote>,
+    ) -> Result<IndexFreshness> {
+        let mut current = HashMap::new();
+        for note in notes {
+            current.entry(note.id.clone()).or_insert(note);
+        }
+        let mut freshness = IndexFreshness {
+            missing: current.len(),
+            ..IndexFreshness::default()
+        };
+        for row in self.notes()? {
+            let path = Path::new(&row.path);
+            let relative = path.strip_prefix(root).unwrap_or(path);
+            let Some(note) = current
+                .get(&row.id)
+                .filter(|note| Path::new(&note.path) == relative)
+            else {
+                freshness.outside += 1;
+                continue;
+            };
+            freshness.missing -= 1;
+            if row.content_hash == note.content_hash {
+                freshness.ready.insert(row.path, row.id);
+            } else {
+                freshness.changed += 1;
+            }
+        }
+        Ok(freshness)
     }
 
     pub fn status(&self) -> Result<StatusResponse> {
@@ -91,43 +228,7 @@ impl RagIndex {
         root: impl AsRef<Path>,
         ignore_patterns: &[String],
     ) -> Result<StatusResponse> {
-        let source = crate::source::inspect_source_with_ignore(root, ignore_patterns)?;
-        self.status_with_inventory(source)
-    }
-
-    pub(crate) fn status_with_inventory(
-        &self,
-        source: crate::source::SourceInventory,
-    ) -> Result<StatusResponse> {
-        let connection = sqlite::connect(&self.db_path)?;
-        let mut status = sqlite::status(&connection, &self.db_path)?;
-        let indexed_hashes = sqlite::indexed_note_hashes(&connection)?;
-        let indexed_notes = source
-            .note_ids
-            .iter()
-            .filter(|id| indexed_hashes.contains_key(*id))
-            .count() as u64;
-        let changed_notes = source
-            .note_hashes
-            .iter()
-            .filter(|(id, hash)| {
-                indexed_hashes
-                    .get(*id)
-                    .is_some_and(|indexed| indexed != *hash)
-            })
-            .count() as u64;
-        status.source = Some(crate::models::SourceStatus {
-            root: source.root,
-            discovered_files: source.discovered_files,
-            indexable_notes: source.note_ids.len() as u64,
-            indexed_notes,
-            empty_notes: source.empty_notes,
-            excluded_files: source.excluded_files,
-            missing_notes: source.note_ids.len() as u64 - indexed_notes,
-            changed_notes,
-            orphaned_index_notes: indexed_hashes.len() as u64 - indexed_notes,
-        });
-        Ok(status)
+        RagReadSnapshot::project_status(&self.db_path, Some((root.as_ref(), ignore_patterns)))
     }
 
     pub fn ingest(

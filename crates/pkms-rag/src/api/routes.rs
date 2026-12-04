@@ -11,8 +11,8 @@ use serde::Serialize;
 use std::str;
 
 use crate::{
-    IngestSummary, RagIndex, RetrieveRequest, RetrieveResponse, SearchRequest, SearchResponse,
-    StatusResponse,
+    IngestSummary, RagIndex, RagReadSnapshot, RetrieveRequest, RetrieveResponse, SearchRequest,
+    SearchResponse, StatusResponse,
     models::IndexProgress,
     ndjson::parse_ndjson,
     web::{INDEX_HTML, UI_JS},
@@ -118,8 +118,7 @@ async fn health() -> Json<HealthResponse> {
 }
 
 async fn get_status(State(state): State<AppState>) -> Result<Json<ApiStatusResponse>, ApiError> {
-    let status = RagIndex::open(state.db_path.clone())
-        .and_then(|index| index.status())
+    let status = RagReadSnapshot::project_status(&state.db_path, state.indexer.project_source())
         .map_err(|err| ApiError::internal("status", &err))?;
     Ok(Json(ApiStatusResponse {
         status,
@@ -168,9 +167,16 @@ async fn post_search(
     payload: Result<Json<SearchRequest>, JsonRejection>,
 ) -> Result<Json<SearchResponse>, ApiError> {
     let Json(request) = payload.map_err(|rejection| ApiError::json_rejection(&rejection))?;
-    let results = RagIndex::open(state.db_path.clone())
-        .and_then(|index| index.search(&request.query, request.limit))
-        .map_err(|err| ApiError::internal("search", &err))?;
+    let results = RagReadSnapshot::read(
+        &state.db_path,
+        state.indexer.project_source(),
+        |snapshot, freshness| {
+            snapshot.search(&request.query, request.limit, &|result| {
+                freshness.is_none_or(|current| current.matches(result))
+            })
+        },
+    )
+    .map_err(|err| ApiError::internal("search", &err))?;
     tracing::info!(
         event = "rag_api_search_complete",
         query_len = request.query.chars().count(),
@@ -192,9 +198,21 @@ async fn post_retrieve(
     let provider = state
         .provider()
         .map_err(|err| ApiError::internal("retrieve_provider", &err))?;
-    let response = RagIndex::open(state.db_path.clone())
-        .and_then(|index| index.retrieve(&request, provider.as_ref()))
-        .map_err(|err| ApiError::internal("retrieve", &err))?;
+    let results = RagReadSnapshot::read(
+        &state.db_path,
+        state.indexer.project_source(),
+        |snapshot, freshness| {
+            snapshot.retrieve(&request, provider.as_ref(), &|result| {
+                freshness.is_none_or(|current| current.matches(result))
+            })
+        },
+    )
+    .map_err(|err| ApiError::internal("retrieve", &err))?;
+    let response = RetrieveResponse {
+        query: request.query,
+        mode: request.mode,
+        results,
+    };
     tracing::info!(
         event = "rag_api_retrieve_complete",
         query_len = response.query.chars().count(),

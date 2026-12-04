@@ -76,7 +76,7 @@ pub fn run(cli: &Cli) -> ExitCode {
     };
 
     let command_ctx = CommandContext::new(&app.config, &app.output);
-    match dispatch(cli, &command_ctx, project_root.is_some()) {
+    match dispatch(cli, &command_ctx) {
         Ok(code) => {
             tracing::debug!(command = cli.command.name(), "command completed");
             code
@@ -88,9 +88,7 @@ pub fn run(cli: &Cli) -> ExitCode {
     }
 }
 
-fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) -> Result<ExitCode> {
-    #[cfg(not(feature = "rag"))]
-    let _ = local_project;
+fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
     Ok(match &cli.command {
         Command::Check(args) => {
             commands::check::run(command_ctx, &commands::check::options_from_args(args))?
@@ -121,11 +119,7 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
         Command::Task(args) => commands::task::run(command_ctx, &args.command)?,
         Command::Tags(args) => success(commands::tags::run(command_ctx, args))?,
         #[cfg(feature = "rag")]
-        Command::Rag(args) => success(commands::rag::run(
-            command_ctx,
-            &args.command,
-            local_project,
-        ))?,
+        Command::Rag(args) => success(commands::rag::run(command_ctx, &args.command))?,
         #[cfg(feature = "web")]
         Command::Serve(args) => success(commands::serve::run(command_ctx, args))?,
         #[cfg(feature = "web")]

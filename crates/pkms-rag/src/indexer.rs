@@ -16,7 +16,7 @@ use crate::{
     ndjson::load_ndjson,
     source::export_source_with_ignore,
     storage::sqlite::{
-        IngestProgress, connect, index_write_lock, ingest_records_with_progress,
+        IngestOptions, IngestProgress, connect, index_write_lock, ingest_records_with_progress,
         sqlite_sidecar_path,
     },
 };
@@ -316,12 +316,20 @@ impl BackgroundIndexer {
                 .as_ref()
                 .map_or(self.db_path.as_path(), |file| file.path()),
         )?;
+        let project_root = self
+            .notes_root
+            .as_deref()
+            .map(Path::canonicalize)
+            .transpose()?;
         let summary = ingest_records_with_progress(
             &mut conn,
             records,
             provider,
-            true,
-            self.embedding_max_body_chars,
+            IngestOptions {
+                full_rebuild: true,
+                project_root: project_root.as_deref(),
+                embedding_max_body_chars: self.embedding_max_body_chars,
+            },
             |progress| {
                 self.set_ingest_progress(progress);
                 self.emit_progress(on_progress);
@@ -346,6 +354,12 @@ impl BackgroundIndexer {
         self.set_complete(records.len() as u64);
         self.emit_progress(on_progress);
         Ok(())
+    }
+
+    pub(crate) fn project_source(&self) -> Option<(&Path, &[String])> {
+        self.notes_root
+            .as_deref()
+            .map(|root| (root, self.ignore_patterns.as_slice()))
     }
 
     fn has_index_source(&self) -> bool {

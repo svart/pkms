@@ -11,6 +11,7 @@
     "fts_rows": { "type": "integer" },
     "embeddings": { "type": "integer" },
     "embedding_models": { "type": "array", "items": { "type": "string" } },
+    "index_exists": { "type": "boolean" },
     "db_path": { "type": "string" },
     "last_indexed_at": { "type": ["integer", "null"] },
     "source": {
@@ -50,6 +51,7 @@
     "embeddings",
     "embedding_models",
     "db_path",
+    "index_exists",
     "last_indexed_at",
     "source"
   ],

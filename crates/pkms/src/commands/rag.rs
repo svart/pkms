@@ -32,15 +32,11 @@ const RAG_FASTEMBED_MODEL_DIR_ENV: &str = "PKMS_RAG_FASTEMBED_MODEL_DIR";
 const DEFAULT_RAG_HOST: &str = "127.0.0.1";
 const DEFAULT_RAG_PORT: u16 = 7337;
 
-pub fn run(
-    command_ctx: &CommandContext<'_>,
-    command: &RagCommand,
-    local_project: bool,
-) -> Result<()> {
+pub fn run(command_ctx: &CommandContext<'_>, command: &RagCommand) -> Result<()> {
     match command {
         RagCommand::Status(args) => run_status(command_ctx, args),
         RagCommand::Ingest(args) => run_ingest(command_ctx, args),
-        RagCommand::Index(args) => run_index(command_ctx, args, local_project),
+        RagCommand::Index(args) => run_index(command_ctx, args),
         RagCommand::Search(args) => run_search(command_ctx, args),
         RagCommand::Retrieve(args) => run_retrieve(command_ctx, args),
         RagCommand::Serve(args) => run_serve(command_ctx, args),
@@ -55,7 +51,7 @@ fn run_status(command_ctx: &CommandContext<'_>, args: &RagStatusArgs) -> Result<
     let ignore = local
         .ignore_patterns
         .unwrap_or_else(|| config.resolve_ignore_patterns());
-    let status = pkms_rag::RagIndex::open(db_path)?.status_with_source(root, &ignore)?;
+    let status = pkms_rag::RagReadSnapshot::project_status(&db_path, Some((root, &ignore)))?;
     render_status(command_ctx.output(), &status)
 }
 
@@ -70,36 +66,21 @@ fn run_ingest(command_ctx: &CommandContext<'_>, args: &RagIngestArgs) -> Result<
     render_ingest_summary(command_ctx.output(), &summary)
 }
 
-fn run_index(
-    command_ctx: &CommandContext<'_>,
-    args: &RagIndexArgs,
-    local_project: bool,
-) -> Result<()> {
+fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()> {
     if args.output_format.is_some() || command_ctx.output().is_structured() {
         bail!("--output-format is not supported by pkms rag index");
     }
     let config = command_ctx.config();
     let root = config.resolved_db_root();
     let local = ProjectConfig::load(root)?;
-    let progress = if local_project || root.join(".pkms.toml").is_file() {
-        let path = if let Some(path) = &args.rag_db {
-            path.clone()
-        } else {
-            project_index_path(
-                root,
-                local
-                    .rag
-                    .index_dir
-                    .as_deref()
-                    .unwrap_or_else(|| Path::new(".data")),
-            )?
-        };
+    let path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
+    let progress = if root.join(".pkms.toml").is_file() {
         index_project(command_ctx, &local.rag, path, Some(args))?
     } else {
         let provider = resolve_index_embedding_provider_config(config, args)?;
         build_index(
             root,
-            resolve_rag_db(args.rag_db.as_ref(), config),
+            path,
             config.resolve_ignore_patterns(),
             &provider,
             Some(args),
@@ -159,13 +140,13 @@ fn run_search(command_ctx: &CommandContext<'_>, args: &RagSearchArgs) -> Result<
     let config = command_ctx.config();
     let local = ProjectConfig::load(config.resolved_db_root())?;
     let db_path = scoped_index_path(args.rag_db.as_ref(), config, &local.rag)?;
-    let index = pkms_rag::RagIndex::open(db_path)?;
-    let scope_filter = super::scope::filter_from_args(&args.scope, command_ctx.config());
-    let results = if scope_filter.is_active() {
-        index.search_scoped(&args.query, args.limit, &scope_filter)?
-    } else {
-        index.search(&args.query, args.limit)?
-    };
+    let results = read_current(
+        command_ctx,
+        local,
+        &db_path,
+        &args.scope,
+        |snapshot, matches| snapshot.search(&args.query, args.limit, matches),
+    )?;
     let response = pkms_rag::SearchResponse {
         query: args.query.clone(),
         results,
@@ -200,14 +181,46 @@ fn run_retrieve(command_ctx: &CommandContext<'_>, args: &RagRetrieveArgs) -> Res
             .or(local.rag.max_token_budget.map(std::num::NonZeroUsize::get)),
         weights: pkms_rag::RetrieveWeights::default(),
     };
-    let index = pkms_rag::RagIndex::open(db_path)?;
-    let scope_filter = super::scope::filter_from_args(&args.scope, command_ctx.config());
-    let response = if scope_filter.is_active() {
-        index.retrieve_scoped(&request, provider.as_ref(), &scope_filter)?
-    } else {
-        index.retrieve(&request, provider.as_ref())?
+    let results = read_current(
+        command_ctx,
+        local,
+        &db_path,
+        &args.scope,
+        |snapshot, matches| snapshot.retrieve(&request, provider.as_ref(), matches),
+    )?;
+    let response = pkms_rag::RetrieveResponse {
+        query: request.query,
+        mode,
+        results,
     };
     render_retrieve_response(command_ctx.output(), &response)
+}
+
+fn read_current<T: Default>(
+    context: &CommandContext<'_>,
+    local: ProjectConfig,
+    path: &Path,
+    scope: &crate::cli::ScopeArgs,
+    select: impl FnOnce(
+        &pkms_rag::RagReadSnapshot,
+        &dyn Fn(&pkms_rag::SearchResult) -> bool,
+    ) -> Result<T>,
+) -> Result<T> {
+    let config = context.config();
+    let scope = super::scope::filter_from_args(scope, config);
+    let ignore = local
+        .ignore_patterns
+        .unwrap_or_else(|| config.resolve_ignore_patterns());
+    pkms_rag::RagReadSnapshot::read(
+        path,
+        Some((config.resolved_db_root(), &ignore)),
+        |snapshot, freshness| {
+            select(snapshot, &|result| {
+                freshness.is_none_or(|current| current.matches(result))
+                    && scope.matches(Path::new(&result.path), &result.tags, true)
+            })
+        },
+    )
 }
 
 fn run_serve(command_ctx: &CommandContext<'_>, args: &RagServeArgs) -> Result<()> {
@@ -310,6 +323,9 @@ fn render_status(ctx: &OutputContext, status: &pkms_rag::StatusResponse) -> Resu
         return ctx.print_structured(status);
     }
     println!("RAG database: {}", status.db_path);
+    if !status.index_exists {
+        println!("Index is missing. Run `pkms rag index` to build it.");
+    }
     println!("Schema version: {}", status.schema_version);
     println!("Notes: {}", status.notes);
     println!("Chunks: {}", status.chunks);
