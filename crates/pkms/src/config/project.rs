@@ -1,8 +1,11 @@
 use anyhow::{Context, Result};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "web")]
+use std::path::PathBuf;
 
-const PROJECT_CONFIG: &str = ".pkms.toml";
+pub(super) const PROJECT_CONFIG: &str = ".pkms.toml";
 
+#[cfg(feature = "web")]
 pub(crate) fn resolve_root(explicit: Option<&Path>, cwd: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit {
         return Ok(path.to_owned());
@@ -20,15 +23,18 @@ pub(crate) fn resolve_root(explicit: Option<&Path>, cwd: Option<&Path>) -> Resul
     Ok(cwd.to_owned())
 }
 
-#[cfg(feature = "rag")]
 #[derive(serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectConfig {
+    pub(crate) links: Option<super::workspace::Links>,
+    #[cfg(all(feature = "web", feature = "rag"))]
     #[serde(default)]
     pub(crate) rag: ProjectRagConfig,
+    #[cfg(not(all(feature = "web", feature = "rag")))]
+    #[serde(rename = "rag")]
+    _rag: Option<toml::Value>,
 }
 
-#[cfg(feature = "rag")]
 impl ProjectConfig {
     pub(crate) fn load(root: &Path) -> Result<Self> {
         let config = root.join(PROJECT_CONFIG);
@@ -42,7 +48,7 @@ impl ProjectConfig {
     }
 }
 
-#[cfg(feature = "rag")]
+#[cfg(all(feature = "web", feature = "rag"))]
 #[derive(serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectRagConfig {

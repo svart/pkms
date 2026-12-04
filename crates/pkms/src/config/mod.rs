@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 mod columns;
 mod defaults;
 mod paths;
-#[cfg(feature = "web")]
 pub(crate) mod project;
 pub(crate) mod workspace;
 
@@ -27,6 +26,8 @@ pub struct Config {
     pub tasks: Option<TaskConfig>,
     pub agenda: Option<AgendaConfig>,
     pub rag: Option<RagConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) links: Option<workspace::Links>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) sources: std::collections::BTreeMap<String, workspace::SourceConfig>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

@@ -3,34 +3,42 @@ use crate::cli::{Cli, Command, OutputFormat};
 use crate::command_context::CommandContext;
 use crate::commands;
 use crate::config;
+use crate::environment::RuntimeInputs;
 use crate::input;
 use crate::output::OutputContext;
 use anyhow::Result;
 use std::process::ExitCode;
 
-pub fn run(cli: Cli) -> ExitCode {
+pub fn run(cli: &Cli) -> ExitCode {
     tracing::debug!(command = cli.command.name(), "dispatching command");
-    if let Some(name) = &cli.workspace {
-        let output = OutputContext {
-            format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
+    let runtime = RuntimeInputs::capture();
+    let output = OutputContext {
+        format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
+    };
+    let mut user_config = None;
+    if cli.workspace.is_some() || commands::workspace::implicit_scope(cli, &runtime) {
+        let config = match App::load_user_config(&runtime) {
+            Ok(config) => config,
+            Err(error) => return app::startup_error(&output, &error),
         };
-        return match commands::workspace::run(&cli, name, &output) {
-            Ok(code) => code,
-            Err(error) => app::command_error(&output, &error),
-        };
-    }
-    let app = match App::from_cli(&cli) {
-        Ok(app) => app,
-        Err(e) => {
-            let ctx = OutputContext {
-                format: cli.output_format.unwrap_or(OutputFormat::Text),
-            };
-            return app::startup_error(&ctx, &e);
+        match commands::workspace::select(cli, &config, &runtime) {
+            Ok(Some(workspace)) => {
+                return match commands::workspace::run(cli, &workspace, &config, &runtime, &output) {
+                    Ok(code) => code,
+                    Err(error) => app::command_error(&output, &error),
+                };
+            }
+            Ok(None) => user_config = Some(config),
+            Err(error) => return app::command_error(&output, &error),
         }
+    }
+    let app = match App::from_cli(cli, runtime, user_config) {
+        Ok(app) => app,
+        Err(e) => return app::startup_error(&output, &e),
     };
 
     let command_ctx = CommandContext::new(&app.config, &app.output);
-    match dispatch(&cli, &command_ctx) {
+    match dispatch(cli, &command_ctx) {
         Ok(code) => {
             tracing::debug!(command = cli.command.name(), "command completed");
             code

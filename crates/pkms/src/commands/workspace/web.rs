@@ -129,8 +129,8 @@ impl LinkedView for View<'_> {
 
 pub(super) fn serve(
     workspace: &Workspace,
-    config: Config,
-    runtime: RuntimeInputs,
+    config: &Config,
+    runtime: &RuntimeInputs,
     args: &ServeArgs,
     output: &OutputContext,
 ) -> Result<()> {
@@ -139,7 +139,10 @@ pub(super) fn serve(
         "--workspace cannot be used with --path"
     );
     let root = workspace.sources[0].root.clone();
-    let config = config.resolve(Some(root), runtime)?.web_command_config();
+    let config = config
+        .clone()
+        .resolve(Some(root), runtime.clone())?
+        .web_command_config();
     let location = args
         .target
         .as_deref()

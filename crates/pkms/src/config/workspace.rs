@@ -1,8 +1,13 @@
 use super::Config;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
+
+mod linked;
+pub(crate) use linked::resolve_linked;
+
+pub(crate) type Links = BTreeMap<String, PathBuf>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -53,6 +58,9 @@ pub(crate) struct WorkspaceSource {
     pub via: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
+    #[cfg(feature = "rag")]
+    #[serde(skip)]
+    pub is_personal: bool,
 }
 
 impl Workspace {
@@ -143,6 +151,8 @@ impl WorkspaceSource {
             ignore_patterns: config.ignore_patterns.clone(),
             via,
             unavailable,
+            #[cfg(feature = "rag")]
+            is_personal: false,
         })
     }
 }

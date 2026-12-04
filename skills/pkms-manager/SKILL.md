@@ -20,15 +20,16 @@ output details.
 
 ## Linked workspaces
 
-Use `pkms --workspace NAME info` to confirm the home source and recursive
-imports. Keep the same workspace when searching and opening a result.
+Use `pkms info` to confirm the active home source and recursive links.
+Use `--workspace NAME` to choose a configured workspace explicitly. Keep
+the same workspace when searching and opening a result.
 `query --source SOURCE` narrows live search to one source. Use the result's
 `ref` and `line` to open an exact location, or pass NDJSON into
 `get --from-stdin --links`. Use a qualified reference for an imported
 document. A bare Org ID resolves in the home source on the CLI and in the
 declaring document's source inside a note.
 
-Run `pkms --workspace NAME rag status` for source-by-source index health.
+Run `pkms rag status` for source-by-source index health.
 The workspace viewer uses the same visibility for links and backlinks.
 Run writes and index refreshes against the owning database or project.
 See [workspace configuration](../../docs/configuration.md#linked-workspaces)
@@ -42,7 +43,7 @@ Before any database workflow, verify the active configuration:
 pkms info
 ```
 
-If `db_root` is wrong, pass `--db /actual/path` to commands. For reported tool
+To select a standalone Org database, pass `--db /actual/path`. For reported tool
 bugs against the current database, build the repository binary and reproduce
 with `target/debug/pkms` before analysis.
 

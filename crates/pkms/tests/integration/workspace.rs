@@ -2,6 +2,100 @@ use super::{configure_test_command, pkms_binary};
 use serde_json::Value;
 use std::{fs, process::Command};
 
+#[cfg(all(unix, feature = "web"))]
+#[test]
+fn workspace_links_use_local_configs_and_visit_each_directory_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for name in ["config", "notes", "phd", "all-scenario"] {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+    fs::create_dir_all(root.join("all-scenario/nested/.git")).unwrap();
+    fs::write(
+        root.join("config/pkms.toml"),
+        "db_root = \"../notes\"\n[links]\nphd = \"../phd\"\nall-scenario = \"../all-scenario\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("phd/.pkms.toml"),
+        "[links]\npkms = \"~/notes\"\nproject-alias = \"../alias\"\n[rag]\nmode = \"bm25\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("all-scenario/.pkms.toml"),
+        "[rag]\nmode = \"bm25\"\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(root.join("all-scenario"), root.join("alias")).unwrap();
+    for name in ["notes", "phd", "all-scenario"] {
+        fs::write(
+            root.join(name).join("result.org"),
+            format!("#+title: Shared result from {name}\n"),
+        )
+        .unwrap();
+    }
+
+    let run = |cwd: &str, args: &[&str]| {
+        let mut command = Command::new(pkms_binary());
+        configure_test_command(&mut command, &root.join("config"));
+        let output = command
+            .current_dir(root.join(cwd))
+            .env("HOME", root)
+            .args(args)
+            .args(["--output-format", "json"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    let info = run("notes", &["info"]);
+    assert_eq!(info["home"], "pkms");
+    assert_eq!(info["sources"].as_array().unwrap().len(), 3);
+    let info = run("phd", &["info"]);
+    assert_eq!(info["home"], "phd");
+    assert_eq!(
+        info["sources"][2]["root"],
+        root.join("all-scenario").to_str().unwrap()
+    );
+    assert_eq!(info["sources"].as_array().unwrap().len(), 3);
+    let info = run("all-scenario/nested", &["info"]);
+    assert_eq!(info["home"], "all-scenario");
+    assert_eq!(info["sources"].as_array().unwrap().len(), 1);
+    let info = run("phd", &["--workspace", "pkms", "info"]);
+    assert_eq!(info["home"], "pkms");
+    let results = run("phd", &["query", "--title", "Shared result"]);
+    assert_eq!(results["total_results"], 3);
+    let results = run("all-scenario", &["query", "--title", "Shared result"]);
+    assert_eq!(results["total_results"], 1);
+
+    #[cfg(feature = "rag")]
+    {
+        let indexes = run("phd", &["rag", "status"]);
+        let indexes = indexes["sources"].as_array().unwrap();
+        assert_eq!(indexes.len(), 3);
+        for (index, path) in indexes.iter().zip([
+            "phd/.data/pkms-project-rag.sqlite3",
+            "notes/.data/pkms-rag.sqlite3",
+            "all-scenario/.data/pkms-project-rag.sqlite3",
+        ]) {
+            assert_eq!(index["db_path"], root.join(path).to_str().unwrap());
+        }
+    }
+
+    fs::write(root.join("phd/.pkms.toml"), "[links]\npkms = \"~/notes\"\n").unwrap();
+    let info = run("phd", &["info"]);
+    assert_eq!(
+        info["sources"][2]["via"],
+        serde_json::json!(["phd", "pkms", "all-scenario"])
+    );
+}
+
 #[test]
 fn workspace_info_follows_directed_imports_through_cycles_and_diamonds() {
     let dir = tempfile::tempdir().unwrap();

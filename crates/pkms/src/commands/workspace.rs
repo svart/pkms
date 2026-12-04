@@ -1,6 +1,9 @@
 use crate::{
     cli::{Cli, Command},
-    config::{Config, workspace::Workspace},
+    config::{
+        Config,
+        workspace::{Workspace, resolve_linked},
+    },
     environment::RuntimeInputs,
     output::OutputContext,
 };
@@ -19,19 +22,73 @@ mod retrieval;
 #[cfg(feature = "web")]
 mod web;
 
-pub(crate) fn run(cli: &Cli, name: &str, output: &OutputContext) -> Result<ExitCode> {
-    let runtime = RuntimeInputs::capture();
+pub(crate) fn implicit_scope(cli: &Cli, runtime: &RuntimeInputs) -> bool {
+    if cli.db.is_some() || runtime.var_os("PKMS_DB_ROOT").is_some() {
+        return false;
+    }
+    match &cli.command {
+        Command::Info
+        | Command::Query(_)
+        | Command::Resolve(_)
+        | Command::Get(_)
+        | Command::Open(_)
+        | Command::Path(_)
+        | Command::Validate(_)
+        | Command::Stats(_)
+        | Command::Orphans(_)
+        | Command::Suggest(_)
+        | Command::Mentions(_) => true,
+        Command::Check(args) => !args.remote_file_links,
+        #[cfg(not(feature = "rag"))]
+        Command::Tags(_) => true,
+        #[cfg(feature = "rag")]
+        Command::Tags(args) => args.command.is_none(),
+        #[cfg(feature = "rag")]
+        Command::Rag(args) => match &args.command {
+            crate::cli::RagCommand::Status(args) => args.rag_db.is_none(),
+            crate::cli::RagCommand::Search(args) => args.rag_db.is_none(),
+            crate::cli::RagCommand::Retrieve(args) => args.rag_db.is_none(),
+            _ => false,
+        },
+        #[cfg(feature = "web")]
+        Command::Serve(args) => args.path.is_none(),
+        _ => false,
+    }
+}
+
+pub(crate) fn select(
+    cli: &Cli,
+    config: &Config,
+    runtime: &RuntimeInputs,
+) -> Result<Option<Workspace>> {
     let config_dir = runtime
         .config_dir
         .as_deref()
         .context("Could not find XDG config directory")?;
-    let config = Config::load_from(&config_dir.join("pkms.toml"))?;
-    let workspace = Workspace::resolve(&config, name, config_dir)?;
+    if let Some(workspace) = resolve_linked(config, config_dir, runtime, cli.workspace.as_deref())?
+    {
+        return Ok(Some(workspace));
+    }
+    cli.workspace
+        .as_deref()
+        .map(|name| Workspace::resolve(config, name, config_dir))
+        .transpose()
+}
+
+pub(crate) fn run(
+    cli: &Cli,
+    workspace: &Workspace,
+    config: &Config,
+    runtime: &RuntimeInputs,
+    output: &OutputContext,
+) -> Result<ExitCode> {
+    #[cfg(not(any(feature = "rag", feature = "web")))]
+    let _ = config;
     let home = runtime.home_dir.as_deref();
     match &cli.command {
         Command::Info => {
             if output.is_structured() {
-                output.print_structured(&workspace)?;
+                output.print_structured(workspace)?;
             } else {
                 println!("Workspace {} (home: {})", workspace.name, workspace.home);
                 for source in &workspace.sources {
@@ -47,22 +104,22 @@ pub(crate) fn run(cli: &Cli, name: &str, output: &OutputContext) -> Result<ExitC
                 }
             }
         }
-        Command::Query(args) => query(&workspace, args, output)?,
-        Command::Resolve(args) => resolve::run(&workspace, args, output)?,
-        Command::Get(args) => get(&workspace, args, runtime.home_dir.as_deref(), output)?,
-        Command::Open(args) => open(&workspace, args, output)?,
-        Command::Path(args) => path(&workspace, args, runtime.home_dir.as_deref(), output)?,
-        Command::Check(args) => return checks::check(&workspace, args, home, output),
-        Command::Validate(args) => checks::validate(&workspace, args, home, output)?,
-        Command::Stats(args) => analytics::stats(&workspace, args, home, output)?,
-        Command::Orphans(args) => analytics::orphans(&workspace, args, home, output)?,
-        Command::Suggest(args) => analytics::suggest(&workspace, args, home, output)?,
-        Command::Mentions(args) => mentions::run(&workspace, args, home, output)?,
-        Command::Tags(args) => tags(&workspace, args, output)?,
+        Command::Query(args) => query(workspace, args, output)?,
+        Command::Resolve(args) => resolve::run(workspace, args, output)?,
+        Command::Get(args) => get(workspace, args, runtime.home_dir.as_deref(), output)?,
+        Command::Open(args) => open(workspace, args, output)?,
+        Command::Path(args) => path(workspace, args, runtime.home_dir.as_deref(), output)?,
+        Command::Check(args) => return checks::check(workspace, args, home, output),
+        Command::Validate(args) => checks::validate(workspace, args, home, output)?,
+        Command::Stats(args) => analytics::stats(workspace, args, home, output)?,
+        Command::Orphans(args) => analytics::orphans(workspace, args, home, output)?,
+        Command::Suggest(args) => analytics::suggest(workspace, args, home, output)?,
+        Command::Mentions(args) => mentions::run(workspace, args, home, output)?,
+        Command::Tags(args) => tags(workspace, args, output)?,
         #[cfg(feature = "rag")]
-        Command::Rag(args) => retrieval::run(&workspace, &config, &runtime, &args.command, output)?,
+        Command::Rag(args) => retrieval::run(workspace, config, runtime, &args.command, output)?,
         #[cfg(feature = "web")]
-        Command::Serve(args) => web::serve(&workspace, config, runtime, args, output)?,
+        Command::Serve(args) => web::serve(workspace, config, runtime, args, output)?,
         command => bail!("'{}' does not support --workspace", command.name()),
     }
     Ok(ExitCode::SUCCESS)

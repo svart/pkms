@@ -17,5 +17,5 @@ use std::process::ExitCode;
 /// Initializes the process, parses CLI arguments, and runs one command.
 pub fn run() -> ExitCode {
     logging::init();
-    runner::run(cli::Cli::parse())
+    runner::run(&cli::Cli::parse())
 }

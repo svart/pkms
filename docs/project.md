@@ -13,14 +13,14 @@ offline keyword index can use these settings:
 
 ```toml
 [rag]
-index_dir = ".data"
 embedding_provider = "hash"
 mode = "bm25"
 limit = 10
 max_token_budget = 4000
 ```
 
-All fields are optional. `index_dir` is relative to the project root.
+All fields are optional. `index_dir` is relative to the project root and
+defaults to `.data`.
 The file name within that directory is always `pkms-project-rag.sqlite3`.
 For FastEmbed, set `embedding_provider = "fastembed"` and optionally set
 `embedding_model` and `fastembed_model_dir`. Relative model directories
@@ -28,6 +28,9 @@ are resolved from the root. CLI retrieval flags override `mode`, `limit`,
 and `max_token_budget`. The existing RAG embedding environment variables can
 override the provider, model, and model directory for a run. Project
 commands read their project settings independently of the personal config.
+The same file can declare outgoing [workspace links](configuration.md#linked-workspaces)
+for linked commands. The `pkms project` commands operate on the selected
+project's own documents and index.
 
 ## Check, search and follow links
 

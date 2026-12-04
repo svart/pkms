@@ -3,17 +3,18 @@
 ## Retrieve across linked workspaces
 
 ```bash
-pkms --workspace personal rag status --output-format json
-pkms --workspace personal rag retrieve "evidence for the inference budget" --mode bm25
-pkms --workspace personal rag retrieve "workflow acceptance" --output-format ndjson |
-  pkms --workspace personal get --from-stdin
+pkms rag status --output-format json
+pkms --workspace phd rag retrieve "evidence for the inference budget" --mode bm25
+pkms rag retrieve "workflow acceptance" --output-format ndjson |
+  pkms get --from-stdin
 ```
 
-Each source uses its own index. Org sources can set `rag_db` under
-`[sources.NAME]`. Relative paths start at the source root. The configured
-personal database can reuse its global `[rag].rag_db`. Other Org sources
-default to `.data/pkms-rag.sqlite3` below their root. Project sources use the
-project's `.pkms.toml` index settings unless the source specifies `rag_db`.
+Each source uses its own index. The personal Org database defaults to
+`.data/pkms-rag.sqlite3` below `db_root` and can override it with
+`[rag].rag_db`. Projects default to `.data/pkms-project-rag.sqlite3` below
+their own root and can set `[rag].index_dir` in their own `.pkms.toml`.
+In the source registry, `[sources.NAME].rag_db` can also select an index
+path. Relative index paths start at the source root.
 
 The workspace checks indexed paths and content against the current visible
 files before ranking passages. Changed and missing notes are reported by

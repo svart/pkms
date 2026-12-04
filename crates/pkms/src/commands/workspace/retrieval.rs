@@ -112,9 +112,12 @@ pub(super) fn run(
             .documents
             .iter()
             .filter(|doc| doc.source.name == source.name);
-        let source_config = config
-            .clone()
-            .resolve(Some(source.root.clone()), runtime.clone())?;
+        let source_config = if source.kind == SourceKind::Project {
+            Config::default()
+        } else {
+            config.clone()
+        }
+        .resolve(Some(source.root.clone()), runtime.clone())?;
         let plan = IndexPlan::new(source, config, &source_config)?;
         let (status, hits) = read_source(
             source,
@@ -211,11 +214,12 @@ impl IndexPlan {
             source.kind == SourceKind::Org,
             "Project sources require the web feature"
         );
-        let primary = user
-            .db_root
-            .as_deref()
-            .and_then(|path| path.canonicalize().ok())
-            .is_some_and(|root| root == source.root);
+        let primary = source.is_personal
+            || user
+                .db_root
+                .as_deref()
+                .and_then(|path| path.canonicalize().ok())
+                .is_some_and(|root| root == source.root);
         let path = source
             .rag_db
             .clone()

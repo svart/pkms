@@ -17,16 +17,19 @@ database maintenance workflows, see
 
 ## Linked workspaces
 
+With `[links]` configured, commands below use the active workspace by default.
+Run `pkms info` to see which sources are visible from the current directory.
+
 ```bash
-pkms --workspace personal info
-pkms --workspace personal query "workflow" --source breeze
-pkms --workspace personal get breeze:docs/guide.md --links
-pkms --workspace personal validate breeze:docs/guide.md
-pkms --workspace personal check --file-links
-pkms --workspace personal stats --hubs
-pkms --workspace personal suggest breeze:docs/guide.md
-pkms --workspace personal mentions --incoming breeze:docs/guide.md
-pkms --workspace personal tags
+pkms info
+pkms --workspace pkms query "workflow" --source all-scenario
+pkms get all-scenario:docs/guide.md --links
+pkms validate all-scenario:docs/guide.md
+pkms check --file-links
+pkms stats --hubs
+pkms suggest all-scenario:docs/guide.md
+pkms mentions --incoming all-scenario:docs/guide.md
+pkms tags
 ```
 
 In a workspace, `check`, `validate`, `stats`, `orphans`, `path`, and

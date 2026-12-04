@@ -142,41 +142,55 @@ keyboard-interactive prompts are never attempted.
 
 ## Linked workspaces
 
-Define sources and workspaces in the user configuration file. Relative source
-roots are resolved from the directory containing `pkms.toml`.
+Put the personal database's outgoing links in `~/.config/pkms.toml`.
+Each entry maps a source name to a local workspace directory.
 
 ```toml
-[sources.notes]
-root = "/path/to/notes"
+db_root = "/home/user/Documents/org"
 
-[sources.research]
-root = "/path/to/research"
-kind = "project"
-include_paths = ["docs", "README.org"]
-
-[workspaces.personal]
-home = "notes"
-imports = ["research"]
-
-[workspaces.research]
-home = "research"
+[links]
+phd = "~/work/phd"
+all-scenario = "~/work/all-scenario"
 ```
 
-Imports follow outgoing links recursively. Cycles are allowed and each source
-is selected once. Use `pkms --workspace personal info` to see effective sources
-and the import chain for each one. The default source kind is `org`. Project
-sources require a build with the `web` feature. `include_paths` accepts
-source-relative file or directory prefixes.
+A project declares its own outgoing links in its root `.pkms.toml`. For
+example, `~/work/phd/.pkms.toml` can link back to the personal database and
+to all-scenario.
+
+```toml
+[links]
+pkms = "~/Documents/org"
+all-scenario = "../all-scenario"
+```
+
+Paths can be absolute, start with `~/`, or be relative to the file that
+declares them. PKMS follows the links recursively and visits each canonical
+directory once, including when links form a cycle or use symbolic links.
+A project with no outgoing links can omit the table. Links to the personal
+`db_root` use the settings in `pkms.toml`; projects keep their RAG settings
+in their own `.pkms.toml`. Project sources require the `web` build feature.
+
+Supported read commands and `serve` use the enclosing linked project from
+inside its directory and the personal workspace elsewhere. Run `pkms info`
+to see the effective sources and the chain by which PKMS reached each one.
+Use `--workspace pkms` or `--workspace NAME` with a name from the user links
+to select a workspace explicitly. An explicit `--db`, `PKMS_DB_ROOT`, or
+`serve --path` selects a standalone scope for that invocation. Indexing and
+mutations operate on a single owning source.
+
+The `[sources.NAME]` and `[workspaces.NAME]` registry is also supported for
+explicit `--workspace` selection. Each registered source sets `root` and
+can set `kind` (`org` or `project`), `include_paths`, `ignore_patterns`,
+or `rag_db`. Each registered workspace sets `home` and optional `imports`.
 
 ```sh
-pkms --workspace personal query "research model"
-pkms --workspace personal query "research model" --source research
-pkms --workspace personal resolve --title "research model"
-pkms --workspace personal get research:docs/guide.md
-pkms --workspace personal query "research model" --output-format ndjson |
-  pkms --workspace personal get --from-stdin
-pkms --workspace personal get notes:topic.org --links
-pkms --workspace personal open research:docs/guide.md
+pkms query "research model"
+pkms --workspace pkms query "research model" --source phd
+pkms --workspace phd resolve --title "research model"
+pkms --workspace phd get all-scenario:docs/guide.md
+pkms query "research model" --output-format ndjson | pkms get --from-stdin
+pkms --workspace pkms get pkms:topic.org --links
+pkms --workspace phd open all-scenario:docs/guide.md
 ```
 
 Bare Org IDs on the command line resolve in the workspace's home source.

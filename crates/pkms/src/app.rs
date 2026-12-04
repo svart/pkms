@@ -11,11 +11,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn from_cli(cli: &Cli) -> Result<Self> {
+    pub fn from_cli(
+        cli: &Cli,
+        runtime: RuntimeInputs,
+        user_config: Option<Config>,
+    ) -> Result<Self> {
         let output = OutputContext {
             format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
         };
-        let runtime = RuntimeInputs::capture();
         #[cfg(feature = "web")]
         {
             let path = match &cli.command {
@@ -35,14 +38,22 @@ impl App {
                 return Ok(App { config, output });
             }
         }
+        let config = match user_config {
+            Some(config) => config,
+            None => Self::load_user_config(&runtime)?,
+        }
+        .resolve(cli.db.clone(), runtime)?;
+        tracing::debug!(output_format = ?output.format, "app initialized");
+        Ok(App { config, output })
+    }
+
+    pub fn load_user_config(runtime: &RuntimeInputs) -> Result<Config> {
         let config_path = runtime
             .config_dir
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Could not find XDG config directory"))?
             .join("pkms.toml");
-        let config = Config::load_from(&config_path)?.resolve(cli.db.clone(), runtime)?;
-        tracing::debug!(output_format = ?output.format, "app initialized");
-        Ok(App { config, output })
+        Config::load_from(&config_path)
     }
 }
 
