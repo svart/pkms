@@ -9,6 +9,11 @@ pkms rag index
 pkms rag status --output-format json
 ```
 
+FastEmbed uses an available OpenVINO GPU in `auto` mode and falls back to
+CPU. Set `PKMS_RAG_EMBEDDING_DEVICE=cpu` to select CPU or `gpu` to require
+GPU inference. Use `PKMS_LOG=pkms_rag=debug` to see the selected backend
+and fallback reasons on stderr.
+
 Status JSON matches `schemas/rag-status.json`. Inspect `source.missing_notes`,
 `source.changed_notes` and `source.orphaned_index_notes` for source/index drift;
 any non-zero drift means retrieval serves old content until `pkms rag index`

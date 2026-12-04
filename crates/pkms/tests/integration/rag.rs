@@ -21,6 +21,60 @@ fn test_rag_help_works() {
 }
 
 #[test]
+fn test_rag_index_rejects_unknown_embedding_device() {
+    let db = TestDb::clean();
+    let config_home = setup_test_config_home();
+    let output = std::process::Command::new(pkms_binary())
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .env("PKMS_RAG_EMBEDDING_DEVICE", "invalid-device")
+        .env("PKMS_RAG_EMBEDDING_PROVIDER", "fastembed")
+        .env(
+            "PKMS_RAG_FASTEMBED_MODEL_DIR",
+            db.root().join("missing-model"),
+        )
+        .args(["rag", "index", "--db"])
+        .arg(db.root())
+        .arg("--rag-db")
+        .arg(db.root().join("rag.sqlite3"))
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("expected auto, cpu, or gpu"), "{stderr}");
+}
+
+#[test]
+fn test_rag_index_reports_required_gpu_failure() {
+    let db = TestDb::clean();
+    let config_home = setup_test_config_home();
+    let mut command = std::process::Command::new(pkms_binary());
+    configure_test_command(&mut command, config_home.path());
+    let output = command
+        .env("PKMS_RAG_EMBEDDING_DEVICE", "gpu")
+        .env("PKMS_RAG_EMBEDDING_PROVIDER", "fastembed")
+        .env("PKMS_RAG_OPENVINO_PLUGIN", db.root().join("missing-plugin"))
+        .args(["rag", "index", "--db"])
+        .arg(db.root())
+        .arg("--rag-db")
+        .arg(db.root().join("rag.sqlite3"))
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("GPU embedding requested"), "{stderr}");
+    assert!(
+        stderr.contains("failed to load OpenVINO plugin"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("selected RAG embedding backend"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn test_rag_search_and_retrieve_apply_shared_scope_filters() {
     let db = TestDb::clean();
     for (path, id, tags) in [

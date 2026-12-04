@@ -17,6 +17,8 @@ use crate::{
 };
 
 const RAG_DB_ENV: &str = "PKMS_RAG_DB";
+const RAG_EMBEDDING_DEVICE_ENV: &str = "PKMS_RAG_EMBEDDING_DEVICE";
+const RAG_OPENVINO_PLUGIN_ENV: &str = "PKMS_RAG_OPENVINO_PLUGIN";
 const RAG_EMBEDDING_PROVIDER_ENV: &str = "PKMS_RAG_EMBEDDING_PROVIDER";
 const RAG_EMBEDDING_MODEL_ENV: &str = "PKMS_RAG_EMBEDDING_MODEL";
 const RAG_FASTEMBED_MODEL_DIR_ENV: &str = "PKMS_RAG_FASTEMBED_MODEL_DIR";
@@ -55,13 +57,13 @@ fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()
     if args.output_format.is_some() || command_ctx.output().is_structured() {
         bail!("--output-format is not supported by pkms rag index");
     }
+    let provider_config = resolve_index_embedding_provider_config(command_ctx.config(), args)?;
     let db_path = resolve_rag_db(args.rag_db.as_ref(), command_ctx.config());
     if args.force_rebuild {
         pkms_rag::RagIndex::remove_files(&db_path)?;
     }
     let (notes_root, index_source) = resolve_index_sources(None, None, command_ctx.config());
     let ignore_patterns = command_ctx.config().resolve_ignore_patterns();
-    let provider_config = resolve_index_embedding_provider_config(command_ctx.config(), args)?;
     let indexer = pkms_rag::BackgroundIndexer::new(db_path, index_source, notes_root)
         .with_ignore_patterns(ignore_patterns)
         .with_embedding_max_body_chars(
@@ -490,8 +492,30 @@ pub(super) fn resolve_embedding_with_defaults(
         .or(provider);
     let model = runtime.non_empty_var(RAG_EMBEDDING_MODEL_ENV).or(model);
     let model_dir = runtime_path(config, RAG_FASTEMBED_MODEL_DIR_ENV).or(model_dir);
-    pkms_rag::embedding_provider_config(provider, model, model_dir.as_deref())
-        .context("failed to read RAG embedding provider configuration")
+    let mut provider = pkms_rag::embedding_provider_config(provider, model, model_dir.as_deref())
+        .context("failed to read RAG embedding provider configuration")?;
+    if let pkms_rag::EmbeddingProviderConfig::FastEmbed { execution, .. } = &mut provider {
+        if let Some(device) = runtime
+            .non_empty_var(RAG_EMBEDDING_DEVICE_ENV)
+            .or_else(|| config.rag_embedding_device())
+        {
+            execution.device = device.parse()?;
+        }
+        if execution.device != pkms_rag::EmbeddingDevice::Cpu {
+            execution.openvino_plugin = resolve_openvino_plugin(config);
+        }
+    }
+    Ok(provider)
+}
+
+fn resolve_openvino_plugin(config: &ResolvedConfig) -> Option<PathBuf> {
+    runtime_path(config, RAG_OPENVINO_PLUGIN_ENV).or_else(|| {
+        let paths = config.runtime_inputs().var_os("LD_LIBRARY_PATH")?;
+        std::env::split_paths(paths)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(pkms_rag::OPENVINO_LINUX_PLUGIN))
+            .find(|path| path.is_file())
+    })
 }
 
 fn resolve_index_embedding_provider_config(
@@ -537,6 +561,7 @@ mod tests {
     fn resolve_embedding_provider_config_uses_configured_fastembed_model_dir() {
         let mut config = ResolvedConfig::for_test_db("/db");
         config.rag = Some(RagConfig {
+            embedding_device: Some("cpu".to_string()),
             rag_db: None,
             embedding_model: None,
             fastembed_model_dir: Some(PathBuf::from("models/bge-small")),
@@ -550,6 +575,10 @@ mod tests {
                 model_name: pkms_rag::DEFAULT_FASTEMBED_MODEL.to_string(),
                 batch_size: pkms_rag::DEFAULT_FASTEMBED_BATCH_SIZE,
                 model_dir: Some(PathBuf::from("/db/models/bge-small")),
+                execution: pkms_rag::EmbeddingExecution {
+                    device: pkms_rag::EmbeddingDevice::Cpu,
+                    openvino_plugin: None,
+                },
             }
         );
     }
@@ -559,10 +588,13 @@ mod tests {
         let mut config = ResolvedConfig::for_test_db("/db");
         config.runtime = crate::environment::RuntimeInputs::from_values(&[
             (RAG_EMBEDDING_PROVIDER_ENV, "fastembed"),
+            (RAG_EMBEDDING_DEVICE_ENV, "gpu"),
             (RAG_EMBEDDING_MODEL_ENV, "Xenova/all-MiniLM-L12-v2"),
             (RAG_FASTEMBED_MODEL_DIR_ENV, "/env/pkms/models"),
+            (RAG_OPENVINO_PLUGIN_ENV, "/env/pkms/openvino.so"),
         ]);
         config.rag = Some(RagConfig {
+            embedding_device: Some("cpu".to_string()),
             rag_db: None,
             embedding_model: Some("Xenova/bge-small-en-v1.5".to_string()),
             fastembed_model_dir: Some(PathBuf::from("config/pkms/models")),
@@ -576,6 +608,10 @@ mod tests {
                 model_name: "Xenova/all-MiniLM-L12-v2".to_string(),
                 batch_size: pkms_rag::DEFAULT_FASTEMBED_BATCH_SIZE,
                 model_dir: Some(PathBuf::from("/env/pkms/models")),
+                execution: pkms_rag::EmbeddingExecution {
+                    device: pkms_rag::EmbeddingDevice::Gpu,
+                    openvino_plugin: Some(PathBuf::from("/env/pkms/openvino.so")),
+                },
             }
         );
     }
@@ -589,6 +625,20 @@ mod tests {
         let provider_config = resolve_embedding_provider_config(&config).expect("config resolves");
 
         assert_eq!(provider_config, pkms_rag::EmbeddingProviderConfig::Hash);
+    }
+
+    #[test]
+    fn resolve_openvino_plugin_searches_absolute_library_paths() {
+        let directory = tempfile::tempdir().unwrap();
+        let plugin = directory.path().join(pkms_rag::OPENVINO_LINUX_PLUGIN);
+        std::fs::write(&plugin, []).unwrap();
+        let paths = std::env::join_paths([std::path::Path::new("."), directory.path()]).unwrap();
+        let mut config = ResolvedConfig::for_test_db("/db");
+        config.runtime = crate::environment::RuntimeInputs::from_values(&[(
+            "LD_LIBRARY_PATH",
+            paths.to_str().unwrap(),
+        )]);
+        assert_eq!(resolve_openvino_plugin(&config), Some(plugin));
     }
 
     #[test]
@@ -610,6 +660,7 @@ mod tests {
         config.runtime =
             crate::environment::RuntimeInputs::from_values(&[("PKMS_RAG_DB", "/env/rag.sqlite3")]);
         config.rag = Some(RagConfig {
+            embedding_device: None,
             rag_db: Some(PathBuf::from("config/rag.sqlite3")),
             embedding_model: None,
             fastembed_model_dir: None,
@@ -649,6 +700,7 @@ mod tests {
                 model_name: pkms_rag::DEFAULT_FASTEMBED_MODEL.to_string(),
                 batch_size: 8,
                 model_dir: None,
+                execution: pkms_rag::EmbeddingExecution::default(),
             }
         );
     }

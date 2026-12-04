@@ -91,6 +91,8 @@ are resolved under `db_root`; environment path overrides are used as written.
 |---|---|---|---|
 | `[rag].rag_db` | `PKMS_RAG_DB` | `pkms rag <cmd> --rag-db PATH` | SQLite index path. Resolution order is CLI, env, config, then `.data/pkms-rag.sqlite3`. |
 | `[rag].embedding_model` | `PKMS_RAG_EMBEDDING_MODEL` | - | FastEmbed model name. The environment variable overrides the config value. |
+| `[rag].embedding_device` | `PKMS_RAG_EMBEDDING_DEVICE` | - | FastEmbed device. `auto` (default) tries an OpenVINO GPU and falls back to CPU. `cpu` selects CPU. `gpu` requires GPU inference. |
+| - | `PKMS_RAG_OPENVINO_PLUGIN` | - | Absolute path to the optional OpenVINO execution-provider library. See [GPU inference](rag.md#gpu-inference). |
 | `[rag].fastembed_model_dir` | `PKMS_RAG_FASTEMBED_MODEL_DIR` | - | Local FastEmbed model directory. The environment variable overrides the config value. |
 | - | `PKMS_RAG_EMBEDDING_PROVIDER` | - | Embedding provider: `fastembed` by default, or `hash` for deterministic local tests and fixtures. |
 | - | - | `pkms rag index --embedding-batch-size N` | FastEmbed batch size for one index run. Defaults to `256`. |

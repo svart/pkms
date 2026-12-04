@@ -158,6 +158,7 @@ Persistent RAG defaults live under `[rag]`:
 [rag]
 rag_db = ".data/pkms-rag.sqlite3"
 embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+embedding_device = "auto"
 # fastembed_model_dir = "models/paraphrase-multilingual-MiniLM-L12-v2"
 ```
 
@@ -167,6 +168,35 @@ FastEmbed is the default embedding provider. `pkms-rag` builds FastEmbed with
 rustls for Hugging Face model downloads and ONNX Runtime binary downloads. It
 downloads model files on first use and then runs from its dependency-managed
 local cache.
+
+### GPU inference
+
+`[rag].embedding_device` selects `auto` (default), `cpu`, or `gpu`.
+`PKMS_RAG_EMBEDDING_DEVICE` overrides it for one process. In `auto` mode,
+PKMS tries the configured model on an Intel GPU through OpenVINO. If the
+plugin, GPU, or model is unavailable, PKMS uses the CPU. If a batch fails
+on the GPU after initialization, PKMS retries it on the CPU and keeps
+using the CPU for that embedding provider. Use `gpu` to require GPU
+inference or `cpu` to select CPU inference explicitly.
+
+GPU inference requires a compatible Intel compute driver and the
+[OpenVINO execution-provider plugin](https://github.com/onnxruntime/onnxruntime-ep-openvino/blob/main/docs/QuickStart.md)
+for ONNX Runtime. On x86-64 Linux, PKMS tries to load
+`libonnxruntime_providers_openvino_plugin.so` in `LD_LIBRARY_PATH` and
+standard system library directories. If the plugin is installed elsewhere, set
+`PKMS_RAG_OPENVINO_PLUGIN` to the plugin's absolute path. CPU mode works
+with the standard PKMS build and needs no OpenVINO installation.
+
+To see device selection and fallback reasons on stderr, enable diagnostics:
+
+```bash
+PKMS_LOG=pkms_rag=debug pkms rag index
+```
+
+Changing the device keeps the configured model and index format. Indexing and
+retrieval can use different devices with the same model.
+
+### Local model files and index controls
 
 Set `[rag].fastembed_model_dir` or `PKMS_RAG_FASTEMBED_MODEL_DIR` to load
 FastEmbed model files from a local directory and skip Hugging Face downloads

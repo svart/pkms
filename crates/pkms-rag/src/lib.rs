@@ -4,6 +4,8 @@ mod api;
 mod chunking;
 mod embeddings;
 mod indexer;
+#[cfg(feature = "fastembed")]
+mod inference;
 mod models;
 mod ndjson;
 mod org_export;
@@ -21,7 +23,8 @@ pub use api::{
 pub use chunking::content_hash as org_note_hash;
 pub use embeddings::{
     DEFAULT_EMBEDDING_MAX_BODY_CHARS, DEFAULT_FASTEMBED_BATCH_SIZE, DEFAULT_FASTEMBED_MODEL,
-    EmbeddingProvider, EmbeddingProviderConfig, embedding_provider_config, provider_from_config,
+    EmbeddingDevice, EmbeddingExecution, EmbeddingProvider, EmbeddingProviderConfig,
+    OPENVINO_LINUX_PLUGIN, embedding_provider_config, provider_from_config,
 };
 pub use indexer::BackgroundIndexer;
 pub use models::{

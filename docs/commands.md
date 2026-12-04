@@ -296,6 +296,11 @@ networks, point `[rag].fastembed_model_dir` or
 `PKMS_RAG_FASTEMBED_MODEL_DIR` at a local FastEmbed model directory. The
 environment variable overrides the config value.
 
+FastEmbed defaults to `auto`, which uses an available OpenVINO GPU and falls
+back to CPU. Set `PKMS_RAG_EMBEDDING_DEVICE=cpu` to select CPU or `gpu` to require
+GPU inference. Enable `PKMS_LOG=pkms_rag=debug` to see backend selection on
+stderr. See [GPU inference](rag.md#gpu-inference) for plugin setup.
+
 ## Statistics and Discovery
 
 ```bash

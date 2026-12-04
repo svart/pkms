@@ -90,6 +90,7 @@ pub struct TaskConfig {
 #[serde(deny_unknown_fields)]
 pub struct RagConfig {
     pub rag_db: Option<PathBuf>,
+    pub embedding_device: Option<String>,
     pub embedding_model: Option<String>,
     pub fastembed_model_dir: Option<PathBuf>,
 }
@@ -314,6 +315,11 @@ impl ResolvedConfig {
             .and_then(|rag| rag.embedding_model.as_deref())
             .map(str::trim)
             .filter(|model| !model.is_empty())
+    }
+
+    #[cfg(feature = "rag")]
+    pub fn rag_embedding_device(&self) -> Option<&str> {
+        self.rag.as_ref()?.embedding_device.as_deref()
     }
 
     pub fn task_state_config(&self) -> pkms_task::TaskStateConfig {
@@ -760,6 +766,7 @@ rag_database = "typo.sqlite3"
             tasks: None,
             agenda: None,
             rag: Some(RagConfig {
+                embedding_device: None,
                 rag_db: Some(PathBuf::from(".data/rag.sqlite3")),
                 embedding_model: Some("Xenova/bge-small-en-v1.5".to_string()),
                 fastembed_model_dir: Some(PathBuf::from("models/bge-small")),

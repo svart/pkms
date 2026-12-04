@@ -45,6 +45,7 @@ with `--features rag`.
 | `ndjson.rs` | Retrieval NDJSON parsing and loading. |
 | `chunking.rs` | Chunk construction, content hashes, and token/source metadata. |
 | `embeddings.rs` | Embedding provider trait, FastEmbed, hash provider, and typed provider config. |
+| `inference.rs` | Shared ONNX Runtime environment, OpenVINO plugin loading, and GPU discovery. |
 | `indexer.rs` | Synchronous and background rebuild orchestration. |
 | `retrieve.rs` | BM25, dense, and hybrid retrieval. |
 | `tags.rs` | Dense-neighbor tag recommendation, provenance separation, scoring, and query cleanup. |
@@ -87,6 +88,11 @@ with `--features rag`.
 - `PKMS_RAG_EMBEDDING_PROVIDER`: `fastembed` or `hash`.
 - `PKMS_RAG_EMBEDDING_MODEL` or `[rag].embedding_model`: FastEmbed model name.
   The environment variable takes precedence.
+- `PKMS_RAG_EMBEDDING_DEVICE` or `[rag].embedding_device`: FastEmbed inference
+  device policy. `auto` uses OpenVINO GPU inference when the configured graph
+  can run on it and retries a failed batch on CPU. `cpu` and `gpu` require
+  the respective backend. `PKMS_RAG_OPENVINO_PLUGIN` can set the plugin path.
+  Backend selection goes to debug tracing.
 - `pkms rag index --embedding-batch-size`: FastEmbed batch size for one index
   run.
 - `pkms rag index --embedding-max-body-chars`: body text budget used for

@@ -1,6 +1,7 @@
 use std::{
     mem::{size_of, size_of_val},
     path::{Path, PathBuf},
+    str::FromStr,
 };
 
 #[cfg(feature = "fastembed")]
@@ -26,6 +27,7 @@ pub const DEFAULT_EMBEDDING_MAX_BODY_CHARS: usize = 8000;
 pub const DEFAULT_FASTEMBED_MODEL: &str =
     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2";
 pub const DEFAULT_FASTEMBED_BATCH_SIZE: usize = 256;
+pub const OPENVINO_LINUX_PLUGIN: &str = "libonnxruntime_providers_openvino_plugin.so";
 
 #[cfg(feature = "fastembed")]
 const DEFAULT_FASTEMBED_MODEL_CODE: &str = "Xenova/paraphrase-multilingual-MiniLM-L12-v2";
@@ -49,7 +51,35 @@ pub enum EmbeddingProviderConfig {
         model_name: String,
         batch_size: usize,
         model_dir: Option<PathBuf>,
+        execution: EmbeddingExecution,
     },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EmbeddingExecution {
+    pub device: EmbeddingDevice,
+    pub openvino_plugin: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EmbeddingDevice {
+    #[default]
+    Auto,
+    Cpu,
+    Gpu,
+}
+
+impl FromStr for EmbeddingDevice {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
+            "cpu" => Ok(Self::Cpu),
+            "gpu" => Ok(Self::Gpu),
+            _ => bail!("invalid embedding device {value:?}; expected auto, cpu, or gpu"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,28 +137,118 @@ pub struct FastEmbeddingProvider {
     model_name: String,
     dimension: usize,
     batch_size: usize,
-    model: Mutex<TextEmbedding>,
+    model: Mutex<ActiveModel>,
+}
+
+#[cfg(feature = "fastembed")]
+struct ActiveModel {
+    embedding: TextEmbedding,
+    cpu_fallback: Option<ModelSource>,
+}
+
+#[cfg(feature = "fastembed")]
+struct ModelSource {
+    model: EmbeddingModel,
+    directory: Option<PathBuf>,
+}
+
+#[cfg(feature = "fastembed")]
+impl ModelSource {
+    fn initialize(&self, gpu: bool) -> Result<TextEmbedding> {
+        use ort::session::builder::AutoDevicePolicy;
+
+        let options = TextInitOptions::new(self.model.clone())
+            .with_environment(crate::inference::environment()?);
+        let options = if gpu {
+            // A GPU session must prove it can run the graph without CPU execution.
+            options
+                .with_auto_device(AutoDevicePolicy::PreferGPU)
+                .with_intra_threads(1)
+                .with_session_config("session.disable_cpu_ep_fallback", "1")
+        } else {
+            options
+                .with_execution_providers(vec![ort::ep::CPU::default().build().error_on_failure()])
+        };
+        match self.directory.as_deref() {
+            Some(directory) => {
+                text_embedding_from_model_dir(&self.model, directory, options.into())
+            }
+            None => Ok(TextEmbedding::try_new(options)?),
+        }
+    }
+
+    fn initialize_gpu(
+        &self,
+        execution: &EmbeddingExecution,
+        dimension: usize,
+    ) -> Result<TextEmbedding> {
+        crate::inference::require_gpu(execution.openvino_plugin.as_deref())?;
+        let mut embedding = self.initialize(true)?;
+        let vectors = embedding.embed(["PKMS embedding probe"], Some(1))?;
+        anyhow::ensure!(
+            matches!(vectors.as_slice(), [vector] if vector.len() == dimension && vector.iter().all(|value| value.is_finite())),
+            "GPU returned an invalid embedding during initialization"
+        );
+        Ok(embedding)
+    }
 }
 
 #[cfg(feature = "fastembed")]
 impl FastEmbeddingProvider {
-    pub fn try_new(model_name: &str, batch_size: usize, model_dir: Option<&Path>) -> Result<Self> {
+    fn try_new(
+        model_name: &str,
+        batch_size: usize,
+        model_dir: Option<&Path>,
+        execution: &EmbeddingExecution,
+    ) -> Result<Self> {
         anyhow::ensure!(batch_size > 0, "FastEmbed batch size must be positive");
         let model = parse_fastembed_model(model_name)?;
         let info = TextEmbedding::get_model_info(&model)
             .with_context(|| format!("failed to read FastEmbed model info for {model_name}"))?;
         let normalized_model_name = info.model_code.clone();
         let dimension = info.dim;
-        let model = match model_dir {
-            Some(model_dir) => text_embedding_from_model_dir(&model, model_dir),
-            None => TextEmbedding::try_new(TextInitOptions::new(model)),
-        }
-        .with_context(|| format!("failed to initialize FastEmbed model {normalized_model_name}"))?;
+        let source = ModelSource {
+            model,
+            directory: model_dir.map(Path::to_path_buf),
+        };
+        let model = Self::initialize(source, execution, dimension).with_context(|| {
+            format!("failed to initialize FastEmbed model {normalized_model_name}")
+        })?;
         Ok(Self {
             model_name: normalized_model_name,
             dimension,
             batch_size,
             model: Mutex::new(model),
+        })
+    }
+
+    fn initialize(
+        source: ModelSource,
+        execution: &EmbeddingExecution,
+        dimension: usize,
+    ) -> Result<ActiveModel> {
+        if execution.device != EmbeddingDevice::Cpu {
+            match source.initialize_gpu(execution, dimension) {
+                Ok(embedding) => {
+                    tracing::debug!(backend = "openvino-gpu", "selected RAG embedding backend");
+                    return Ok(ActiveModel {
+                        embedding,
+                        cpu_fallback: (execution.device == EmbeddingDevice::Auto).then_some(source),
+                    });
+                }
+                Err(error) if execution.device == EmbeddingDevice::Gpu => {
+                    return Err(error.context("GPU embedding requested"));
+                }
+                Err(error) => {
+                    tracing::debug!(error = %format_args!("{error:#}"), "GPU embedding unavailable");
+                }
+            }
+        }
+        let embedding = source.initialize(false)?;
+        tracing::debug!(backend = "cpu", "selected RAG embedding backend");
+        Ok(ActiveModel {
+            embedding,
+            cpu_fallback: None,
         })
     }
 }
@@ -152,7 +272,21 @@ impl EmbeddingProvider for FastEmbeddingProvider {
             .model
             .lock()
             .map_err(|_| anyhow::anyhow!("FastEmbed model lock is poisoned"))?;
-        model.embed(texts, Some(self.batch_size)).with_context(|| {
+        let result = model.embedding.embed(texts, Some(self.batch_size));
+        let result = match (result, &model.cpu_fallback) {
+            (Err(error), Some(source)) => {
+                tracing::debug!(%error, "GPU embedding failed; retrying on CPU");
+                let cpu = source.initialize(false).with_context(|| {
+                    format!("failed to initialize CPU fallback after GPU embedding failed: {error}")
+                })?;
+                model.embedding = cpu;
+                model.cpu_fallback = None;
+                tracing::debug!(backend = "cpu", "selected RAG embedding backend");
+                model.embedding.embed(texts, Some(self.batch_size))
+            }
+            (result, _) => result,
+        };
+        result.with_context(|| {
             format!(
                 "failed to embed texts with FastEmbed model {}",
                 self.model_name
@@ -166,6 +300,7 @@ pub fn default_embedding_provider_config() -> EmbeddingProviderConfig {
         model_name: DEFAULT_FASTEMBED_MODEL.to_string(),
         batch_size: DEFAULT_FASTEMBED_BATCH_SIZE,
         model_dir: None,
+        execution: EmbeddingExecution::default(),
     }
 }
 
@@ -187,6 +322,7 @@ pub fn embedding_provider_config(
                 .unwrap_or_else(|| DEFAULT_FASTEMBED_MODEL.to_string()),
             batch_size: DEFAULT_FASTEMBED_BATCH_SIZE,
             model_dir: model_dir.map(Path::to_path_buf),
+            execution: EmbeddingExecution::default(),
         }),
         _ => bail!(
             "unsupported embedding provider '{}'; expected '{}' or '{}'",
@@ -206,7 +342,8 @@ pub fn provider_from_config(
             model_name,
             batch_size,
             model_dir,
-        } => fastembed_provider_boxed(model_name, *batch_size, model_dir.as_deref()),
+            execution,
+        } => fastembed_provider_boxed(model_name, *batch_size, model_dir.as_deref(), execution),
     }
 }
 
@@ -215,9 +352,10 @@ fn fastembed_provider_boxed(
     model_name: &str,
     batch_size: usize,
     model_dir: Option<&Path>,
+    execution: &EmbeddingExecution,
 ) -> Result<Box<dyn EmbeddingProvider>> {
     Ok(Box::new(FastEmbeddingProvider::try_new(
-        model_name, batch_size, model_dir,
+        model_name, batch_size, model_dir, execution,
     )?))
 }
 
@@ -226,6 +364,7 @@ fn fastembed_provider_boxed(
     model_name: &str,
     _batch_size: usize,
     _model_dir: Option<&Path>,
+    _execution: &EmbeddingExecution,
 ) -> Result<Box<dyn EmbeddingProvider>> {
     bail!(
         "FastEmbed provider requested for model '{}', but pkms-rag was built without the 'fastembed' feature",
@@ -237,6 +376,7 @@ fn fastembed_provider_boxed(
 fn text_embedding_from_model_dir(
     model: &EmbeddingModel,
     model_dir: &Path,
+    options: InitOptionsUserDefined,
 ) -> Result<TextEmbedding> {
     let info = TextEmbedding::get_model_info(model)?;
     let tokenizer_files = TokenizerFiles {
@@ -260,7 +400,10 @@ fn text_embedding_from_model_dir(
         );
     }
     model_files.output_key = info.output_key.clone();
-    TextEmbedding::try_new_from_user_defined(model_files, InitOptionsUserDefined::default())
+    Ok(TextEmbedding::try_new_from_user_defined(
+        model_files,
+        options,
+    )?)
 }
 
 #[cfg(feature = "fastembed")]
@@ -463,6 +606,7 @@ mod tests {
                 model_name: DEFAULT_FASTEMBED_MODEL.to_string(),
                 batch_size: DEFAULT_FASTEMBED_BATCH_SIZE,
                 model_dir: None,
+                execution: EmbeddingExecution::default(),
             }
         );
     }
@@ -492,6 +636,7 @@ mod tests {
                 model_name: "Xenova/all-MiniLM-L12-v2".to_string(),
                 batch_size: DEFAULT_FASTEMBED_BATCH_SIZE,
                 model_dir: Some("/opt/pkms/models/all-minilm".into()),
+                execution: EmbeddingExecution::default(),
             }
         );
     }
@@ -508,6 +653,7 @@ mod tests {
                 model_name: "Xenova/bge-small-en-v1.5".to_string(),
                 batch_size: DEFAULT_FASTEMBED_BATCH_SIZE,
                 model_dir: None,
+                execution: EmbeddingExecution::default(),
             }
         );
     }
@@ -527,6 +673,7 @@ mod tests {
                 model_name: DEFAULT_FASTEMBED_MODEL.to_string(),
                 batch_size: DEFAULT_FASTEMBED_BATCH_SIZE,
                 model_dir: Some("/srv/pkms/models/bge-small".into()),
+                execution: EmbeddingExecution::default(),
             }
         );
     }
@@ -541,6 +688,7 @@ mod tests {
                 model_name: DEFAULT_FASTEMBED_MODEL.to_string(),
                 batch_size: DEFAULT_FASTEMBED_BATCH_SIZE,
                 model_dir: None,
+                execution: EmbeddingExecution::default(),
             }
         );
     }
@@ -580,6 +728,10 @@ mod tests {
             DEFAULT_FASTEMBED_MODEL,
             DEFAULT_FASTEMBED_BATCH_SIZE,
             Some(model_dir.path()),
+            &EmbeddingExecution {
+                device: EmbeddingDevice::Cpu,
+                ..Default::default()
+            },
         ) {
             Ok(_) => panic!("missing local model files should fail"),
             Err(err) => err,

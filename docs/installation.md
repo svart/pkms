@@ -65,3 +65,8 @@ deterministic local runs that avoid FastEmbed model setup. In restricted
 networks, set `PKMS_RAG_FASTEMBED_MODEL_DIR` to load a locally downloaded model
 directory without using the FastEmbed download path, or configure the same path
 persistently with `[rag].fastembed_model_dir`.
+
+The standard RAG build supports CPU inference. On Intel GPUs, install a
+compatible driver and OpenVINO execution-provider plugin to enable automatic
+GPU selection. See [GPU inference](rag.md#gpu-inference) for plugin discovery
+and CPU fallback.
