@@ -552,6 +552,77 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_rebuild_leaves_published_index_intact() {
+        const CHILD_ROOT: &str = "PKMS_TEST_INTERRUPTED_REBUILD_ROOT";
+        const READY: &str = "staged-transaction-open";
+        if let Some(root) = std::env::var_os(CHILD_ROOT).map(PathBuf::from) {
+            BackgroundIndexer::new(root.join("rag.sqlite3"), None, Some(root.clone()))
+                .with_force_rebuild(true)
+                .run_sync_with_provider_config_and_progress(
+                    &EmbeddingProviderConfig::Hash,
+                    |progress| {
+                        if progress.current_step == IndexStep::EmbedChunks {
+                            fs::write(root.join(READY), b"ready").unwrap();
+                            loop {
+                                thread::park();
+                            }
+                        }
+                    },
+                )
+                .unwrap();
+            panic!("Rebuild completed before opening a staged ingest transaction");
+        }
+
+        let tempdir = tempfile::tempdir().unwrap();
+        let root = tempdir.path();
+        let path = root.join("rag.sqlite3");
+        let indexer = BackgroundIndexer::new(path.clone(), None, Some(root.to_path_buf()))
+            .with_force_rebuild(true);
+        let provider = HashEmbeddingProvider::default();
+        fs::write(root.join("guide.md"), "# Guide\n\nOld landmark.\n").unwrap();
+        indexer.run_sync_with_provider(&provider).unwrap();
+        let published_bytes = fs::read(&path).unwrap();
+        let reader = crate::RagReadSnapshot::open(path.clone()).unwrap();
+        let old_hash = reader.notes().unwrap().remove(0).content_hash;
+
+        fs::write(root.join("guide.md"), "# Guide\n\nNew landmark.\n").unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "indexer::tests::interrupted_rebuild_leaves_published_index_intact",
+            ])
+            .env(CHILD_ROOT, root)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut staged = root.join(READY).is_file();
+        while !staged && std::time::Instant::now() < deadline {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+            staged = root.join(READY).is_file();
+        }
+        let killed = child.kill();
+        let exit = child.wait().unwrap();
+        assert!(
+            staged,
+            "Indexer exited or timed out before reaching staged ingest"
+        );
+        killed.unwrap();
+        assert!(!exit.success());
+
+        assert_eq!(fs::read(&path).unwrap(), published_bytes);
+        let surviving = crate::RagReadSnapshot::open(path.clone()).unwrap();
+        assert_eq!(surviving.notes().unwrap()[0].content_hash, old_hash);
+        indexer.run_sync_with_provider(&provider).unwrap();
+        let rebuilt = crate::RagReadSnapshot::open(path).unwrap();
+        assert_ne!(rebuilt.notes().unwrap()[0].content_hash, old_hash);
+        assert_eq!(reader.notes().unwrap()[0].content_hash, old_hash);
+    }
+
+    #[test]
     fn indexer_reports_idle_when_no_source_is_configured() {
         let tempdir = tempfile::tempdir().expect("tempdir");
         let indexer = BackgroundIndexer::new(tempdir.path().join("rag.sqlite3"), None, None);
