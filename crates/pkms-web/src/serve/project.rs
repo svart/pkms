@@ -11,10 +11,12 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 mod cli;
+mod linked;
 pub use cli::{
     ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,
     ProjectSearchHit,
 };
+pub use linked::{LinkedDocument, LinkedTarget};
 
 const INDEX: &str = ".pkms-graph.json";
 
@@ -57,6 +59,8 @@ pub(crate) struct Document {
     ids: Vec<(String, Option<usize>)>,
     declarations: BTreeMap<String, usize>,
     links: HashMap<String, Link>,
+    linked_root: Option<PathBuf>,
+    pub(super) linked_source: Option<String>,
 }
 
 enum Link {
@@ -75,6 +79,7 @@ pub struct Project {
     pub(super) relations: Vec<Relation>,
     pub(super) diagnostics: Vec<Diagnostic>,
     root: PathBuf,
+    linked_aliases: HashMap<String, String>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -140,22 +145,40 @@ pub(crate) fn href(id: &str) -> String {
     format!("/?file={}", percent_encode(id))
 }
 
-pub(super) fn line_href(id: &str, line: Option<usize>) -> String {
+pub(crate) fn line_href(id: &str, line: Option<usize>) -> String {
     let base = href(id);
     line.map_or_else(|| base.clone(), |line| format!("{base}#h-{line}"))
 }
 
 pub(crate) fn inventory(root: &Path) -> Result<crate::NoteInventory> {
+    inventory_scoped(root, &[])
+}
+
+pub(crate) fn inventory_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<crate::NoteInventory> {
     let mut files = Vec::new();
+    let selected_root = root.to_path_buf();
+    let prefixes = prefixes.to_vec();
     for entry in WalkBuilder::new(root)
         .parents(false)
         .require_git(false)
         .git_global(false)
         .follow_links(false)
-        .filter_entry(|entry| {
-            entry.depth() == 0
-                || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || !is_build_directory(&entry.file_name().to_string_lossy())
+        .filter_entry(move |entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            let directory = entry.file_type().is_some_and(|kind| kind.is_dir());
+            if directory && is_build_directory(&entry.file_name().to_string_lossy()) {
+                return false;
+            }
+            let relative = entry
+                .path()
+                .strip_prefix(&selected_root)
+                .unwrap_or(entry.path());
+            prefixes.is_empty()
+                || prefixes.iter().any(|prefix| {
+                    relative.starts_with(prefix) || (directory && prefix.starts_with(relative))
+                })
         })
         .build()
     {
@@ -219,6 +242,7 @@ impl Project {
             relations: Vec::new(),
             diagnostics: Vec::new(),
             root: root.to_owned(),
+            linked_aliases: HashMap::new(),
         };
         let index = root.join(INDEX);
         let overlay = if available.contains(index.as_path()) {
@@ -304,6 +328,10 @@ impl Project {
     }
 
     pub(crate) fn document(&self, id: &str) -> Option<&Document> {
+        let id = self.linked_aliases.get(id).map_or(id, String::as_str);
+        if let Some(document) = self.documents.get(id) {
+            return Some(document);
+        }
         let path = relative_path(id)?;
         let key = stable_id(&self.root, &self.root.join(path))?;
         self.documents.get(&key).or_else(|| {
@@ -320,13 +348,15 @@ impl Project {
         let Link::Asset { path, .. } = document.links.get(target)? else {
             return None;
         };
-        let path = safe_file(&self.root, path).filter(|resolved| resolved == path)?;
+        let root = document.linked_root.as_deref().unwrap_or(&self.root);
+        let path = safe_file(root, path).filter(|resolved| resolved == path)?;
         let mime = project_mime(&path);
         Some((mime, fs::read(path).ok()?))
     }
 
     pub(super) fn editor_path(&self, document: &Document) -> Option<PathBuf> {
-        safe_file(&self.root, &document.path).filter(|path| path == &document.path)
+        let root = document.linked_root.as_deref().unwrap_or(&self.root);
+        safe_file(root, &document.path).filter(|path| path == &document.path)
     }
 
     fn diagnose(&mut self, source: &str, target: &str, reason: &'static str) {
@@ -404,47 +434,14 @@ impl Project {
                 line,
             }));
         }
-        let target = target
-            .strip_prefix("file:")
-            .or_else(|| target.strip_prefix("pdf:"))
-            .unwrap_or(target);
-        if target.starts_with("//") || target.contains("://") || target.starts_with("mailto:") {
+        let Some(LocalLinkCandidate {
+            path: canonical,
+            fragment,
+            org_search,
+        }) = local_link_candidate(&source.path, source.format == Format::Org, target)?
+        else {
             return Ok(None);
-        }
-        let org_search = source.format == Format::Org && target.contains("::");
-        let (raw_path, fragment) =
-            if org_search && let Some((path, section)) = target.split_once("::") {
-                (path, Some(section))
-            } else {
-                target
-                    .split_once('#')
-                    .map_or((target, None), |(path, section)| (path, Some(section)))
-            };
-        let decoded = percent_decode_url_path(raw_path);
-        if decoded.contains(':') || decoded.starts_with("~/") || decoded.starts_with('?') {
-            return Ok(None);
-        }
-        let mut candidate = if decoded.is_empty() {
-            source.path.clone()
-        } else {
-            source.path.parent().unwrap_or(&self.root).join(decoded)
         };
-        if candidate.is_dir() {
-            candidate = [
-                "README.md",
-                "README.org",
-                "README.markdown",
-                "index.md",
-                "index.org",
-            ]
-            .iter()
-            .map(|name| candidate.join(name))
-            .find(|path| path.is_file())
-            .ok_or("directory has no documentation entry")?;
-        }
-        let canonical = candidate
-            .canonicalize()
-            .map_err(|_| "target missing or inaccessible")?;
         if !canonical.starts_with(&self.root) {
             return Err("target outside project");
         }
@@ -714,6 +711,8 @@ impl Document {
             ids,
             declarations,
             links: HashMap::new(),
+            linked_root: None,
+            linked_source: None,
         }
     }
 
@@ -740,18 +739,7 @@ impl Document {
                 .strip_prefix('/')
                 .and_then(|value| value.strip_suffix('/'))
         {
-            if pattern.len() > 4096 {
-                return None;
-            }
-            let regex = regex::RegexBuilder::new(pattern)
-                .size_limit(1024 * 1024)
-                .build()
-                .ok()?;
-            return self
-                .content
-                .lines()
-                .position(|line| regex.is_match(line))
-                .map(|index| index + 1);
+            return pkms_org::parser::find_regexp_line(&self.content, pattern);
         }
         let plain_search = org_search && !section.starts_with(['#', '*']);
         if plain_search && let Ok(line) = section.parse::<usize>() {
@@ -812,6 +800,70 @@ impl Document {
             .find(|heading| heading.line <= line)
             .map(|heading| heading.line)
     }
+}
+
+pub struct LocalLinkCandidate<'a> {
+    pub path: PathBuf,
+    pub fragment: Option<&'a str>,
+    pub org_search: bool,
+}
+
+/// Parse and locate a declared local file target without applying project scope.
+/// The caller checks the candidate against its own visible inventory.
+pub fn local_link_candidate<'a>(
+    source: &Path,
+    org: bool,
+    target: &'a str,
+) -> std::result::Result<Option<LocalLinkCandidate<'a>>, &'static str> {
+    let target = target
+        .strip_prefix("file:")
+        .or_else(|| target.strip_prefix("pdf:"))
+        .unwrap_or(target);
+    if target.starts_with("//") || target.contains("://") || target.starts_with("mailto:") {
+        return Ok(None);
+    }
+    let org_search = org && target.contains("::");
+    let (raw_path, fragment) = if org_search && let Some((path, section)) = target.split_once("::")
+    {
+        (path, Some(section))
+    } else {
+        target
+            .split_once('#')
+            .map_or((target, None), |(path, section)| (path, Some(section)))
+    };
+    let decoded = percent_decode_url_path(raw_path);
+    if decoded.contains(':') || decoded.starts_with("~/") || decoded.starts_with('?') {
+        return Ok(None);
+    }
+    let mut candidate = if decoded.is_empty() {
+        source.to_path_buf()
+    } else {
+        source
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .join(decoded)
+    };
+    if candidate.is_dir() {
+        candidate = [
+            "README.md",
+            "README.org",
+            "README.markdown",
+            "index.md",
+            "index.org",
+        ]
+        .iter()
+        .map(|name| candidate.join(name))
+        .find(|path| path.is_file())
+        .ok_or("directory has no documentation entry")?;
+    }
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|_| "target missing or inaccessible")?;
+    Ok(Some(LocalLinkCandidate {
+        path: canonical,
+        fragment,
+        org_search,
+    }))
 }
 
 fn slug(title: &str) -> String {

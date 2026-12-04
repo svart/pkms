@@ -49,6 +49,23 @@ startup URL opens the global graph with no note selected. Use a loopback bind
 for this mode. From the graph, open a note by double-clicking a node or using
 **Search**.
 
+## Browse linked sources
+
+```bash
+pkms --workspace personal serve --open
+pkms --workspace personal serve research:docs/guide.md
+```
+
+The viewer uses the workspace's recursive imports on loopback. Its reader,
+search results, backlinks, and graph use source-qualified file addresses.
+The search launcher and graph settings each have a **Source** selector.
+These selectors narrow the displayed results or nodes. Links can still open
+any visible source in the active workspace.
+The links in Org and Markdown documents resolve within the selected inventory.
+Citation text is displayed when its evidence document is visible. The view
+refreshes when files in its sources change. Restart the server after changing
+workspace configuration. See [linked workspace configuration](configuration.md#linked-workspaces).
+
 ## Browse a project
 
 For the one-shot CLI commands and project RAG, see [Project documentation](project.md).

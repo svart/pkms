@@ -51,6 +51,9 @@ const PALETTE: &str = r#"
   <ul id="launcher-results" role="listbox" aria-label="Results"></ul>
   <footer class="launcher-footer">
     <label><input type="checkbox" id="launcher-context" aria-controls="launcher-preview"> Context</label>
+    <label class="workspace-source" hidden>Source
+      <select id="launcher-source"><option value="">All sources</option></select>
+    </label>
   </footer>
   <aside id="launcher-preview" class="launcher-preview note-body" aria-label="Result context" tabindex="0" hidden></aside>
 </dialog>
@@ -159,6 +162,9 @@ pub(super) fn graph_page() -> String {
         <div id="graph-settings" class="graph-settings" popover role="region" aria-labelledby="graph-settings-title">
           <div class="graph-settings-controls">
             <h2 id="graph-settings-title">Graph settings</h2>
+            <label class="workspace-source" hidden>Source
+              <select id="graph-source"><option value="">All sources</option></select>
+            </label>
             <fieldset>
               <legend>Nodes</legend>
               <label><input type="radio" name="graph-nodes" value="all" checked> Notes and subnotes</label>

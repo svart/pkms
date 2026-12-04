@@ -1,4 +1,3 @@
-#[cfg(feature = "web")]
 use anyhow::Result;
 use pkms_org::Graph;
 use std::path::{Path, PathBuf};
@@ -51,7 +50,11 @@ pub fn target_for_note(
 #[cfg(feature = "web")]
 pub fn open_target(graph: &Graph, target: &str, editor: &str, line: Option<usize>) -> Result<()> {
     let target = target_for_note(graph, target, line)?;
-    match run_editor(editor, &target) {
+    open_checked(editor, &target)
+}
+
+pub fn open_checked(editor: &str, target: &EditorTarget) -> Result<()> {
+    match run_editor(editor, target) {
         Some((_, Ok(status))) if status.success() => Ok(()),
         Some((command, Ok(status))) => anyhow::bail!("{command} exited with {status}"),
         Some((command, Err(error))) => {

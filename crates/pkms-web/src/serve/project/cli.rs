@@ -1,9 +1,9 @@
-use super::{Diagnostic, Document, Link, Project, RelationKind, inventory, stable_id};
+use super::{Diagnostic, Document, Link, Project, RelationKind, inventory_scoped, stable_id};
 use anyhow::{Context, Result, ensure};
 use pkms_org::link_check::LocalFileLinkChecker;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize)]
 pub struct ProjectCheck {
@@ -57,6 +57,10 @@ pub struct ProjectDocument<'a> {
 impl Project {
     /// Load the same project corpus used by the viewer without opening a server.
     pub fn scan(root: &Path) -> Result<Self> {
+        Self::scan_scoped(root, &[])
+    }
+
+    pub fn scan_scoped(root: &Path, prefixes: &[PathBuf]) -> Result<Self> {
         let root = root
             .canonicalize()
             .with_context(|| format!("Cannot open project {}", root.display()))?;
@@ -65,11 +69,72 @@ impl Project {
             "Project root is not a directory: {}",
             root.display()
         );
-        Self::load(&root, &inventory(&root)?)
+        Self::load(&root, &inventory_scoped(&root, prefixes)?)
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub fn file_declarations(&self, path: &str) -> impl Iterator<Item = (&str, usize)> {
+        self.document(path).into_iter().flat_map(|doc| {
+            doc.declarations
+                .iter()
+                .map(|(target, line)| (target.as_str(), *line))
+        })
+    }
+
+    pub fn asset_location(&self, path: &str, target: &str) -> Option<(&Path, Option<&str>)> {
+        let Link::Asset { path, fragment } = self.document(path)?.links.get(target)? else {
+            return None;
+        };
+        Some((path, fragment.as_deref()))
+    }
+
+    pub fn pdf_marker_location(&self, path: &str, marker: &str) -> Option<(&Path, usize)> {
+        let target = pdf_marker_target(marker)?;
+        let (asset, fragment) = self.asset_location(path, target)?;
+        Some((asset, fragment?.strip_prefix("page=")?.parse().ok()?))
+    }
+
+    pub fn section_line(&self, path: &str, section: &str, org_search: bool) -> Option<usize> {
+        self.document(path)?
+            .resolve_section(&super::percent_decode_url_path(section), org_search)
+    }
+
+    pub fn headings(&self, path: &str) -> impl Iterator<Item = ProjectHeading<'_>> {
+        self.document(path).into_iter().flat_map(|doc| {
+            doc.sections.iter().map(|section| ProjectHeading {
+                title: &section.title,
+                level: section.level,
+                line: section.line,
+            })
+        })
+    }
+
+    pub fn overlay_links(&self) -> impl Iterator<Item = ProjectLink<'_>> {
+        self.relations
+            .iter()
+            .filter(|relation| relation.kind != RelationKind::Link)
+            .map(|relation| ProjectLink {
+                source: &relation.source,
+                target: &relation.target,
+                kind: match relation.kind {
+                    RelationKind::Link => "link",
+                    RelationKind::Citation => "citation",
+                    RelationKind::Bibliography => "bibliography",
+                },
+                source_line: relation
+                    .evidence
+                    .as_ref()
+                    .filter(|value| value.path == relation.source)
+                    .map(|value| value.line),
+                target_line: None,
+                evidence_path: relation.evidence.as_ref().map(|value| value.path.as_str()),
+                evidence_line: relation.evidence.as_ref().map(|value| value.line),
+                evidence: relation.evidence.as_ref().map(|value| value.text.as_str()),
+                fragment: None,
+            })
     }
 
     pub fn corpus(&self) -> impl Iterator<Item = ProjectDocument<'_>> {
@@ -189,24 +254,14 @@ impl Project {
             let mut pdf = None;
             for (index, text) in doc.content.lines().enumerate() {
                 let line = index + 1;
-                if let Some(marker) = text
-                    .trim()
-                    .strip_prefix("[[pdf:")
-                    .filter(|text| text.ends_with("]]"))
-                {
-                    pdf = marker
-                        .split(['[', ']'])
-                        .next()
-                        .and_then(|target| doc.links.get(&format!("pdf:{target}")))
-                        .and_then(|link| match link {
-                            Link::Asset {
-                                path,
-                                fragment: Some(fragment),
-                            } => Some(ProjectPdfLocation {
+                if pdf_marker_target(text).is_some() {
+                    pdf = self
+                        .pdf_marker_location(&doc.id, text)
+                        .and_then(|(path, page)| {
+                            Some(ProjectPdfLocation {
                                 path: path.strip_prefix(&self.root).ok()?.to_str()?,
-                                page: fragment.strip_prefix("page=")?.parse().ok()?,
-                            }),
-                            _ => None,
+                                page,
+                            })
                         });
                 }
                 if let Some(section) = headings.next_if(|section| section.line == line) {
@@ -279,39 +334,24 @@ impl Project {
                 }
             }
         }
-        links.extend(
-            self.relations
-                .iter()
-                .filter(|relation| {
-                    relation.kind != RelationKind::Link
-                        && if incoming {
-                            relation.target == doc.id
-                        } else {
-                            relation.source == doc.id
-                        }
-                })
-                .map(|relation| ProjectLink {
-                    source: &relation.source,
-                    target: &relation.target,
-                    kind: match relation.kind {
-                        RelationKind::Link => "link",
-                        RelationKind::Citation => "citation",
-                        RelationKind::Bibliography => "bibliography",
-                    },
-                    source_line: relation
-                        .evidence
-                        .as_ref()
-                        .filter(|value| value.path == relation.source)
-                        .map(|value| value.line),
-                    target_line: None,
-                    evidence_path: relation.evidence.as_ref().map(|value| value.path.as_str()),
-                    evidence_line: relation.evidence.as_ref().map(|value| value.line),
-                    evidence: relation.evidence.as_ref().map(|value| value.text.as_str()),
-                    fragment: None,
-                }),
-        );
+        links.extend(self.overlay_links().filter(|relation| {
+            if incoming {
+                relation.target == doc.id
+            } else {
+                relation.source == doc.id
+            }
+        }));
         Ok(links)
     }
+}
+
+fn pdf_marker_target(line: &str) -> Option<&str> {
+    let marker = line.trim().strip_prefix("[[")?;
+    marker
+        .starts_with("pdf:")
+        .then_some(marker.strip_suffix("]]")?)?
+        .split(['[', ']'])
+        .next()
 }
 
 impl Document {

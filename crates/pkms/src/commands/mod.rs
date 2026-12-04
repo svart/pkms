@@ -30,3 +30,4 @@ pub mod tags;
 pub mod task;
 pub mod task_common;
 pub mod validate;
+pub(crate) mod workspace;

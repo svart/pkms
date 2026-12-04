@@ -18,8 +18,9 @@ use serve::inline::{percent_decode, percent_encode, render_display_math, render_
 use serve::navigation::Navigation;
 use serve::project;
 pub use serve::project::{
-    Diagnostic as ProjectDiagnostic, Project, ProjectCheck, ProjectDocument, ProjectHeading,
-    ProjectLink, ProjectPdfLocation, ProjectSearchHit,
+    Diagnostic as ProjectDiagnostic, LinkedDocument, LinkedTarget, LocalLinkCandidate, Project,
+    ProjectCheck, ProjectDocument, ProjectHeading, ProjectLink, ProjectPdfLocation,
+    ProjectSearchHit, local_link_candidate,
 };
 use serve::{HttpResponse, http};
 #[cfg(test)]
@@ -173,8 +174,45 @@ pub fn serve(
     default_editor: &str,
     started: impl FnOnce(&ServeStarted) -> Result<()>,
 ) -> Result<()> {
+    serve_view(config, opts, open_target, default_editor, None, started)
+}
+
+pub trait LinkedView: Sync {
+    fn load(&self) -> Result<Project>;
+    fn inventory(&self) -> Result<NoteInventory>;
+    fn initial_line(&self) -> Option<usize> {
+        None
+    }
+}
+
+pub fn serve_linked(
+    config: &WebConfig,
+    opts: &ServeOptions,
+    open_target: OpenTargetFn,
+    default_editor: &str,
+    view: &dyn LinkedView,
+    started: impl FnOnce(&ServeStarted) -> Result<()>,
+) -> Result<()> {
+    serve_view(
+        config,
+        opts,
+        open_target,
+        default_editor,
+        Some(view),
+        started,
+    )
+}
+
+fn serve_view(
+    config: &WebConfig,
+    opts: &ServeOptions,
+    open_target: OpenTargetFn,
+    default_editor: &str,
+    linked: Option<&dyn LinkedView>,
+    started: impl FnOnce(&ServeStarted) -> Result<()>,
+) -> Result<()> {
     let mut scoped_config = config.clone();
-    if opts.project {
+    if opts.project && linked.is_none() {
         let root = config
             .resolved_db_root()
             .canonicalize()
@@ -183,12 +221,13 @@ pub fn serve(
         scoped_config.org.db_root = root;
     }
     let config = &scoped_config;
-    let inventory = note_inventory(config, opts.project);
+    let inventory = scan_inventory(config, opts.project, linked);
     let initial = Arc::new(Generation::load(
         config,
         opts.project,
         inventory.as_ref().ok(),
         epoch_millis(),
+        linked,
     )?);
     let graph = &initial.graph;
     let initial_target = opts
@@ -217,7 +256,7 @@ pub fn serve(
     let addr = listener.local_addr()?;
     let local_workspace = addr.ip().is_loopback();
     anyhow::ensure!(
-        !opts.project || local_workspace,
+        !(opts.project || linked.is_some()) || local_workspace,
         "Project viewing requires a loopback bind"
     );
     anyhow::ensure!(
@@ -230,7 +269,9 @@ pub fn serve(
             "/?file={}",
             serve::inline::percent_encode(&target.request_path)
         ),
-        Some(InitialTarget::Project(id)) => project::href(id),
+        Some(InitialTarget::Project(id)) => {
+            project::line_href(id, linked.and_then(LinkedView::initial_line))
+        }
         None => "/workspace/graph".to_owned(),
     };
 
@@ -238,6 +279,7 @@ pub fn serve(
         generation: RwLock::new(Arc::clone(&initial)),
         local_workspace,
         project: opts.project,
+        linked,
         refresh: Mutex::new(()),
         config,
         initial_target,
@@ -310,8 +352,14 @@ impl Generation {
         project_mode: bool,
         inventory: Option<&NoteInventory>,
         id: u64,
+        linked: Option<&dyn LinkedView>,
     ) -> Result<Self> {
-        let (graph, project) = if project_mode {
+        let (graph, project) = if let Some(view) = linked {
+            (
+                Graph::from_corpus(&pkms_org::Corpus::default()),
+                Some(view.load()?),
+            )
+        } else if project_mode {
             let root = config.resolved_db_root();
             let discovered;
             let inventory = if let Some(inventory) = inventory {
@@ -353,6 +401,7 @@ pub(crate) struct ServerState<'a> {
     generation: RwLock<Arc<Generation>>,
     local_workspace: bool,
     project: bool,
+    linked: Option<&'a dyn LinkedView>,
     refresh: Mutex<()>,
     config: &'a WebConfig,
     initial_target: Option<InitialTarget>,
@@ -375,6 +424,7 @@ impl ServerState<'_> {
             self.project,
             inventory,
             epoch_millis().max(current + 1),
+            self.linked,
         )?;
         if self.local_workspace {
             next.navigation();
@@ -387,7 +437,7 @@ impl ServerState<'_> {
         while let Err(mpsc::RecvTimeoutError::Timeout) =
             shutdown.recv_timeout(Duration::from_secs(1))
         {
-            let Ok(current) = note_inventory(self.config, self.project) else {
+            let Ok(current) = scan_inventory(self.config, self.project, self.linked) else {
                 continue;
             };
             if previous.as_ref() != Some(&current) {
@@ -401,19 +451,42 @@ impl ServerState<'_> {
     }
 }
 
-type NoteInventory = Vec<(PathBuf, SystemTime, u64)>;
+pub type NoteInventory = Vec<(PathBuf, SystemTime, u64)>;
 
-fn note_inventory(config: &WebConfig, project_mode: bool) -> Result<NoteInventory> {
-    if project_mode {
-        return project::inventory(config.resolved_db_root());
+fn scan_inventory(
+    config: &WebConfig,
+    project_mode: bool,
+    linked: Option<&dyn LinkedView>,
+) -> Result<NoteInventory> {
+    match linked {
+        Some(view) => view.inventory(),
+        None => note_inventory(
+            config.resolved_db_root(),
+            project_mode,
+            &config.org.ignore_patterns,
+        ),
     }
-    pkms_org::discovery::discover_files(config.resolved_db_root(), &config.org.ignore_patterns)?
+}
+
+pub fn note_inventory(
+    root: &Path,
+    project_mode: bool,
+    ignore_patterns: &[String],
+) -> Result<NoteInventory> {
+    if project_mode {
+        return project::inventory(root);
+    }
+    pkms_org::discovery::discover_files(root, ignore_patterns)?
         .into_iter()
         .map(|path| {
             let metadata = std::fs::metadata(&path)?;
             Ok((path, metadata.modified()?, metadata.len()))
         })
         .collect()
+}
+
+pub fn project_inventory(root: &Path, prefixes: &[PathBuf]) -> Result<NoteInventory> {
+    project::inventory_scoped(root, prefixes)
 }
 
 fn epoch_millis() -> u64 {

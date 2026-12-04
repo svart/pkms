@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
-use pkms_org::{Graph, OrgConfig};
+use pkms_org::{OrgConfig, parser::ParsedNote};
 use serde::Serialize;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -17,15 +17,15 @@ pub struct TagsOutput {
 
 pub fn execute(config: &OrgConfig) -> Result<TagsOutput> {
     let graph = crate::load_graph(config)?;
-    Ok(build_output(&graph))
+    Ok(summarize(graph.files().iter().map(|file| &file.parsed)))
 }
 
-fn build_output(graph: &Graph) -> TagsOutput {
+pub fn summarize<'a>(notes: impl IntoIterator<Item = &'a ParsedNote>) -> TagsOutput {
     let mut counts = HashMap::<String, usize>::new();
 
-    for file in graph.files() {
-        count_assignment(&file.parsed.filetags, &mut counts);
-        for heading in &file.parsed.headings {
+    for note in notes {
+        count_assignment(&note.filetags, &mut counts);
+        for heading in &note.headings {
             count_assignment(&heading.tags, &mut counts);
         }
     }

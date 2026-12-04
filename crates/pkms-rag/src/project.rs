@@ -69,15 +69,23 @@ impl ProjectSource<'_> {
 fn note_record(doc: &ProjectDocumentInput<'_>) -> NoteRecord {
     NoteRecord {
         schema_version: SUPPORTED_SCHEMA_VERSION,
-        note_id: format!("project:{}", content_hash(doc.path)),
+        note_id: project_note_id(doc.path),
         path: doc.path.to_owned(),
         title: doc.title.to_owned(),
         aliases: Vec::new(),
         tags: Vec::new(),
         // Project freshness is based on content, including overlay titles.
         updated_at: 0,
-        content_hash: content_hash(&format!("{}\n{}", doc.title, doc.text)),
+        content_hash: project_note_hash(doc.title, doc.text),
     }
+}
+
+pub fn project_note_id(path: &str) -> String {
+    format!("project:{}", content_hash(path))
+}
+
+pub fn project_note_hash(title: &str, text: &str) -> String {
+    content_hash(&format!("{title}\n{text}"))
 }
 
 fn chunks(

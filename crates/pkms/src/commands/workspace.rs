@@ -1,0 +1,447 @@
+use crate::{
+    cli::{Cli, Command},
+    config::{Config, workspace::Workspace},
+    environment::RuntimeInputs,
+    output::OutputContext,
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde::Serialize;
+use std::process::ExitCode;
+
+mod analytics;
+mod catalog;
+mod checks;
+mod links;
+mod mentions;
+mod resolve;
+#[cfg(feature = "rag")]
+mod retrieval;
+#[cfg(feature = "web")]
+mod web;
+
+pub(crate) fn run(cli: &Cli, name: &str, output: &OutputContext) -> Result<ExitCode> {
+    let runtime = RuntimeInputs::capture();
+    let config_dir = runtime
+        .config_dir
+        .as_deref()
+        .context("Could not find XDG config directory")?;
+    let config = Config::load_from(&config_dir.join("pkms.toml"))?;
+    let workspace = Workspace::resolve(&config, name, config_dir)?;
+    let home = runtime.home_dir.as_deref();
+    match &cli.command {
+        Command::Info => {
+            if output.is_structured() {
+                output.print_structured(&workspace)?;
+            } else {
+                println!("Workspace {} (home: {})", workspace.name, workspace.home);
+                for source in &workspace.sources {
+                    println!(
+                        "  {}: {} via {}",
+                        source.name,
+                        source.root.display(),
+                        source.via.join(" -> ")
+                    );
+                    if let Some(error) = &source.unavailable {
+                        println!("    unavailable: {error}");
+                    }
+                }
+            }
+        }
+        Command::Query(args) => query(&workspace, args, output)?,
+        Command::Resolve(args) => resolve::run(&workspace, args, output)?,
+        Command::Get(args) => get(&workspace, args, runtime.home_dir.as_deref(), output)?,
+        Command::Open(args) => open(&workspace, args, output)?,
+        Command::Path(args) => path(&workspace, args, runtime.home_dir.as_deref(), output)?,
+        Command::Check(args) => return checks::check(&workspace, args, home, output),
+        Command::Validate(args) => checks::validate(&workspace, args, home, output)?,
+        Command::Stats(args) => analytics::stats(&workspace, args, home, output)?,
+        Command::Orphans(args) => analytics::orphans(&workspace, args, home, output)?,
+        Command::Suggest(args) => analytics::suggest(&workspace, args, home, output)?,
+        Command::Mentions(args) => mentions::run(&workspace, args, home, output)?,
+        Command::Tags(args) => tags(&workspace, args, output)?,
+        #[cfg(feature = "rag")]
+        Command::Rag(args) => retrieval::run(&workspace, &config, &runtime, &args.command, output)?,
+        #[cfg(feature = "web")]
+        Command::Serve(args) => web::serve(&workspace, config, runtime, args, output)?,
+        command => bail!("'{}' does not support --workspace", command.name()),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn tags(workspace: &Workspace, args: &crate::cli::TagsArgs, output: &OutputContext) -> Result<()> {
+    #[cfg(not(feature = "rag"))]
+    let _ = args;
+    #[cfg(feature = "rag")]
+    ensure!(
+        args.command.is_none(),
+        "Run tag suggestions against a single owning Org database"
+    );
+    let catalog = catalog::load(workspace)?;
+    let tags = pkms_db::commands::tags::summarize(
+        analytics::unique_documents(&catalog).map(|doc| &doc.org),
+    );
+    if output.is_ndjson() {
+        output.print_ndjson(&tags.tags)
+    } else if output.is_structured() {
+        output.print_json(&tags)
+    } else {
+        println!("{}", pkms_db::commands::tags::render_text(&tags));
+        Ok(())
+    }
+}
+
+fn path(
+    workspace: &Workspace,
+    args: &crate::cli::PathArgs,
+    home: Option<&std::path::Path>,
+    output: &OutputContext,
+) -> Result<()> {
+    let catalog = catalog::load(workspace)?;
+    let (from, from_line) = catalog::resolve(workspace, &catalog.documents, &args.from)?;
+    let (to, _) = catalog::resolve(workspace, &catalog.documents, &args.to)?;
+    let edges = links::collect(&catalog, home);
+    let start = from.destination(from_line, None);
+    let route = links::shortest_path(&edges, &start, &to.path);
+    if output.is_structured() {
+        output.print_structured(&serde_json::json!({
+            "from": args.from,
+            "to": args.to,
+            "found": !route.is_empty(),
+            "hops": route.len().saturating_sub(1),
+            "path": route,
+        }))?;
+    } else if route.is_empty() {
+        println!("No path found between {} and {}", args.from, args.to);
+    } else {
+        for location in route {
+            println!(
+                "{}  {}:{}",
+                location.title, location.reference, location.line
+            );
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct Hit<'a> {
+    #[serde(flatten)]
+    destination: catalog::Destination<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    content_matches: Vec<ContentMatch<'a>>,
+    content_matches_total: usize,
+}
+
+#[derive(Serialize)]
+struct ContentMatch<'a> {
+    line: usize,
+    text: &'a str,
+}
+
+fn query(
+    workspace: &Workspace,
+    args: &crate::cli::QueryArgs,
+    output: &OutputContext,
+) -> Result<()> {
+    let terms = args
+        .terms
+        .as_deref()
+        .filter(|terms| !terms.trim().is_empty())
+        .context("No search terms specified. Provide terms")?;
+    let term = terms.to_lowercase();
+    if let Some(source) = &args.source {
+        ensure!(
+            workspace.sources.iter().any(|entry| &entry.name == source),
+            "Source '{source}' is outside workspace '{}'",
+            workspace.name
+        );
+    }
+    let restricted = args.title || args.tags || args.content;
+    let catalog = catalog::load_where(workspace, |source| {
+        args.source.as_ref().is_none_or(|name| name == &source.name)
+    })?;
+    let mut hits = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for doc in &catalog.documents {
+        let scope = super::scope::for_root(&args.scope, doc.source.root.clone());
+        if !scope.matches(&doc.path, &doc.org.filetags, true)
+            || (args.todos && !doc.org.has_todo_headings())
+        {
+            continue;
+        }
+        let metadata = ((!restricted || args.title)
+            && std::iter::once(&doc.title)
+                .chain(&doc.org.aliases)
+                .chain(&doc.org.roam_refs)
+                .any(|value| value.to_lowercase().contains(&term)))
+            || ((!restricted || args.tags)
+                && doc
+                    .org
+                    .filetags
+                    .iter()
+                    .any(|tag| tag.to_lowercase().contains(&term)));
+        let mut content_matches = Vec::new();
+        let mut content_matches_total = 0;
+        if !restricted || args.content {
+            let limit = if args.all_matches {
+                usize::MAX
+            } else {
+                args.max_matches_per_note.unwrap_or(3)
+            };
+            for (index, text) in doc
+                .text
+                .lines()
+                .enumerate()
+                .filter(|(_, line)| line.to_lowercase().contains(&term))
+            {
+                content_matches_total += 1;
+                if content_matches.len() < limit {
+                    content_matches.push(ContentMatch {
+                        line: index + 1,
+                        text,
+                    });
+                }
+            }
+        }
+        if (metadata || content_matches_total > 0) && seen.insert(&doc.path) {
+            let (line, text) = content_matches
+                .first()
+                .map_or((1, None), |found| (found.line, Some(found.text)));
+            hits.push(Hit {
+                destination: doc.destination(line, None),
+                text,
+                content_matches,
+                content_matches_total,
+            });
+        }
+    }
+    let total_results = hits.len();
+    if let Some(limit) = args.limit {
+        hits.truncate(limit);
+    }
+    if output.is_ndjson() {
+        output.print_ndjson(&hits)?;
+    } else if output.is_structured() {
+        output.print_json(
+            &serde_json::json!({"query": terms, "total_results": total_results, "results": hits}),
+        )?;
+    } else {
+        for hit in hits {
+            println!(
+                "{}  {}:{}",
+                hit.destination.title, hit.destination.reference, hit.destination.line
+            );
+            for found in hit.content_matches {
+                println!("  {}  {}", found.line, found.text);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct DocumentOutput<'a> {
+    #[serde(flatten)]
+    destination: catalog::Destination<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<std::borrow::Cow<'a, str>>,
+    estimated_tokens: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    headings: Option<Vec<catalog::OutlineHeading<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    links: Option<Vec<&'a links::Edge<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backlinks: Option<Vec<&'a links::Edge<'a>>>,
+}
+
+fn get(
+    workspace: &Workspace,
+    args: &crate::cli::GetArgs,
+    home: Option<&std::path::Path>,
+    output: &OutputContext,
+) -> Result<()> {
+    let targets = read_targets(args.target.as_deref(), args.from_stdin)?;
+    let catalog = catalog::load_where(workspace, |source| {
+        args.links
+            || targets
+                .iter()
+                .any(|(target, _)| catalog::target_parts(workspace, target).0 == source.name)
+    })?;
+    let edges = args.links.then(|| links::collect(&catalog, home));
+    let items = targets
+        .iter()
+        .map(|(target, position)| {
+            let (doc, line) = catalog::resolve(workspace, &catalog.documents, target)?;
+            let key = target
+                .split_once(':')
+                .map_or(target.as_str(), |(_, key)| key);
+            let id = doc.id_locations(key).next().map(|_| key);
+            let headings = if args.heading.is_some() || args.headings {
+                catalog::headings(
+                    doc,
+                    #[cfg(feature = "web")]
+                    &catalog,
+                )
+            } else {
+                Vec::new()
+            };
+            let (line, content) = match &args.heading {
+                Some(title) => {
+                    let mut matching = headings
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, heading)| heading.title == title);
+                    let (index, heading) = matching
+                        .next()
+                        .with_context(|| format!("Heading not found: {title}"))?;
+                    ensure!(matching.next().is_none(), "Ambiguous heading: {title}");
+                    let lines = doc.text.lines().skip(heading.line_number - 1);
+                    let end = headings[index + 1..]
+                        .iter()
+                        .find(|entry| entry.level <= heading.level);
+                    let length =
+                        end.map_or(usize::MAX, |entry| entry.line_number - heading.line_number);
+                    (
+                        heading.line_number,
+                        std::borrow::Cow::Owned(lines.take(length).collect::<Vec<_>>().join("\n")),
+                    )
+                }
+                None => (
+                    position.unwrap_or(line),
+                    std::borrow::Cow::Borrowed(doc.text.as_str()),
+                ),
+            };
+            let estimated_tokens = pkms_tokens::count_tokens(&content, args.encoding);
+            Ok(DocumentOutput {
+                destination: doc.destination(line, id),
+                content: (!args.no_content).then_some(content),
+                estimated_tokens,
+                headings: args.headings.then_some(headings),
+                links: edges.as_ref().map(|edges| {
+                    edges
+                        .iter()
+                        .filter(|edge| edge.source.path == doc.path)
+                        .collect()
+                }),
+                backlinks: edges.as_ref().map(|edges| {
+                    edges
+                        .iter()
+                        .filter(|edge| {
+                            edge.target
+                                .as_ref()
+                                .is_some_and(|target| target.path == doc.path)
+                        })
+                        .collect()
+                }),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    print_documents(output, items)
+}
+
+fn read_targets(target: Option<&str>, from_stdin: bool) -> Result<Vec<(String, Option<usize>)>> {
+    let targets = if from_stdin || (target.is_none() && crate::util::is_stdin_piped()) {
+        crate::util::read_stdin_ndjson_raw()?
+            .into_iter()
+            .map(|record| {
+                let target = record
+                    .get("ref")
+                    .or_else(|| record.get("uuid"))
+                    .and_then(|value| value.as_str())
+                    .map(str::to_owned)
+                    .context("Expected an NDJSON record with a ref or uuid")?;
+                let line = record
+                    .get("line")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|line| usize::try_from(line).ok())
+                    .filter(|line| *line > 0);
+                Ok((target, line))
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        vec![(
+            target
+                .context("Provide a target or use --from-stdin")?
+                .to_owned(),
+            None,
+        )]
+    };
+    ensure!(!targets.is_empty(), "No targets found on stdin");
+    Ok(targets)
+}
+
+fn print_documents(output: &OutputContext, items: Vec<DocumentOutput<'_>>) -> Result<()> {
+    if output.is_ndjson() {
+        output.print_ndjson(&items)?;
+    } else if output.is_structured() {
+        output.print_json_adaptive(&items)?;
+    } else {
+        for item in items {
+            if let Some(content) = item.content {
+                print!("{content}");
+            } else {
+                println!("{}  {}", item.destination.title, item.destination.reference);
+            }
+            if let Some(headings) = item.headings {
+                for heading in headings {
+                    println!("{} {}", "*".repeat(heading.level), heading.title);
+                }
+            }
+            if let Some(links) = item.links {
+                for edge in links {
+                    if let Some(target) = &edge.target {
+                        println!("  → {}:{}", target.reference, target.line);
+                    } else if let Some(issue) = edge.issue {
+                        println!("  → {} ({issue})", edge.declared_target);
+                    }
+                }
+            }
+            if let Some(backlinks) = item.backlinks {
+                for edge in backlinks {
+                    println!("  ← {}:{}", edge.source.reference, edge.source.line);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn open(workspace: &Workspace, args: &crate::cli::OpenArgs, output: &OutputContext) -> Result<()> {
+    let targets = read_targets(args.target.target.as_deref(), args.target.from_stdin)?;
+    let catalog = catalog::load_where(workspace, |source| {
+        targets
+            .iter()
+            .any(|(target, _)| catalog::target_parts(workspace, target).0 == source.name)
+    })?;
+    let destinations = targets
+        .iter()
+        .map(|(target, position)| {
+            let (doc, line) = catalog::resolve(workspace, &catalog.documents, target)?;
+            Ok(doc.destination(position.unwrap_or(line), None))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for location in &destinations {
+        let editor_target = crate::editor::EditorTarget {
+            path: location.path.to_owned(),
+            line_number: location.line,
+            title: location.title.to_owned(),
+        };
+        crate::editor::open_checked(&args.editor, &editor_target)?;
+    }
+    if output.is_ndjson() {
+        output.print_ndjson(&destinations)
+    } else if output.is_structured() {
+        output.print_json_adaptive(&destinations)
+    } else {
+        for location in &destinations {
+            println!(
+                "Opened {} (line {})",
+                location.path.display(),
+                location.line
+            );
+        }
+        Ok(())
+    }
+}

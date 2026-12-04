@@ -1,5 +1,33 @@
 # RAG Retrieval
 
+## Retrieve across linked workspaces
+
+```bash
+pkms --workspace personal rag status --output-format json
+pkms --workspace personal rag retrieve "evidence for the inference budget" --mode bm25
+pkms --workspace personal rag retrieve "workflow acceptance" --output-format ndjson |
+  pkms --workspace personal get --from-stdin
+```
+
+Each source uses its own index. Org sources can set `rag_db` under
+`[sources.NAME]`. Relative paths start at the source root. The configured
+personal database can reuse its global `[rag].rag_db`. Other Org sources
+default to `.data/pkms-rag.sqlite3` below their root. Project sources use the
+project's `.pkms.toml` index settings unless the source specifies `rag_db`.
+
+The workspace checks indexed paths and content against the current visible
+files before ranking passages. Changed and missing notes are reported by
+source. If an index is missing, keyword and hybrid queries use labeled live
+lexical results for that source. Dense queries require a compatible index.
+Refresh each index with `pkms rag index` or `pkms project index` against its
+owning source.
+
+Results from independent indexes are interleaved by local rank. A workspace
+applies one result limit and one passage token budget. JSON includes
+per-source index health. NDJSON emits just the passage records with
+source-qualified references and line positions. See
+[linked workspace configuration](configuration.md#linked-workspaces).
+
 `pkms rag` is available in builds made with `--features rag`. It provides local
 retrieval over an org-roam notes database, builds a SQLite index from current
 notes, can ingest retrieval NDJSON directly, stores sparse and dense retrieval

@@ -18,6 +18,7 @@ pub use api::{
     AppState, DEFAULT_RAG_DB, NoteViewer, NoteViewerMethod, NoteViewerRequest, NoteViewerResponse,
     RagServeOptions, RagServeStarted, router, serve, serve_with_note_viewer,
 };
+pub use chunking::content_hash as org_note_hash;
 pub use embeddings::{
     DEFAULT_EMBEDDING_MAX_BODY_CHARS, DEFAULT_FASTEMBED_BATCH_SIZE, DEFAULT_FASTEMBED_MODEL,
     EmbeddingProvider, EmbeddingProviderConfig, embedding_provider_config, provider_from_config,
@@ -31,6 +32,8 @@ pub use models::{
     TagRecommendationEvidence, TagRecommendationRequest, TagScope, TagSourceRange,
 };
 pub use ndjson::{NdjsonError, load_ndjson};
-pub use project::{ProjectDocumentInput, ProjectHeadingInput, ProjectSource};
-pub use storage::RagIndex;
+pub use project::{
+    ProjectDocumentInput, ProjectHeadingInput, ProjectSource, project_note_hash, project_note_id,
+};
+pub use storage::{RagIndex, RagReadSnapshot};
 pub use tags::tag_query_text;

@@ -5,6 +5,7 @@ import argparse
 import base64
 import json
 import math
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -673,6 +674,80 @@ def exercise_project_links(binary, browser, root):
         app.wait(timeout=10)
 
 
+def exercise_linked_sources(binary, browser, root):
+    root.mkdir()
+    (root / "notes").mkdir()
+    (root / "project").mkdir()
+    (root / "notes" / "guide.org").write_text(note(1, "Shared guide"))
+    (root / "project" / "guide.md").write_text(
+        "# Shared guide\n\n[Open the Org guide](../notes/guide.org)\n"
+    )
+    (root / "pkms.toml").write_text("""
+[sources.notes]
+root = "notes"
+[sources.docs]
+root = "project"
+kind = "project"
+[workspaces.linked]
+home = "notes"
+imports = ["docs"]
+[workspaces.docs]
+home = "docs"
+""")
+    driver, session = browser
+
+    def command(method, path, payload=None):
+        return driver(method, "/session/" + session + path, payload)
+
+    def element(selector):
+        result = command("POST", "/element", {"using": "css selector", "value": selector})
+        return "/element/" + next(iter(result.values()))
+
+    def click(selector):
+        command("POST", element(selector) + "/click", {})
+
+    def check(expression, message):
+        wait_for(lambda: command("POST", "/execute/sync", {
+            "script": "return " + expression + ";", "args": [],
+        }), message)
+
+    with subprocess.Popen(
+        [binary, "--workspace", "linked", "serve", "--port", "0"],
+        stdout=subprocess.PIPE, text=True, env={**os.environ, "XDG_CONFIG_HOME": str(root)},
+    ) as app:
+        try:
+            startup = app.stdout.readline().removeprefix("Serving ").strip()
+            command("POST", "/url", {"url": startup})
+            click("[data-search-open]")
+            check("document.querySelector('#launcher-source').options.length === 3", "Source options did not load")
+            click('#launcher-source option[value="docs"]')
+            command("POST", element("#launcher-query") + "/value", {"text": "Shared guide"})
+            check("""(() => {
+                const list = document.querySelector('#launcher-results');
+                const rows = [...list.children];
+                return !list.inert && rows.length && rows.every(row => row.textContent.includes('docs:guide.md'));
+            })()""", "Launcher returned a result from another source")
+            command("POST", element("#launcher-query") + "/value", {"text": "\ue007"})
+            check("new URL(location.href).searchParams.get('file') === 'docs:guide.md'", "The selected result opened the wrong source")
+            click("a[href*='notes%3Aguide.org']")
+            check("new URL(location.href).searchParams.get('file') === 'notes:guide.org'", "Cross-source links did not open")
+
+            command("POST", "/url", {"url": startup})
+            click("[data-graph-settings]")
+            check("document.querySelector('#graph-source').options.length === 3", "Graph source options did not load")
+            click('#graph-source option[value="docs"]')
+            click("[data-graph-settings]")
+            canvas = element(".graph-canvas")
+            command("POST", canvas + "/value", {"text": "\ue014"})
+            check("document.querySelector('[data-graph-selection]').textContent.endsWith(' · docs')",
+                  "Graph keyboard navigation selected a filtered node")
+            command("POST", canvas + "/value", {"text": "\ue007"})
+            check("new URL(location.href).searchParams.get('file') === 'docs:guide.md'", "Graph opened the wrong source")
+        finally:
+            app.terminate()
+            app.wait(timeout=10)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/debug/pkms"))
@@ -739,6 +814,7 @@ def main():
             }}})["sessionId"]
             exercise(app, (driver, session), root, args.screenshots)
             exercise_project_links(args.binary.resolve(), (driver, session), root / "project")
+            exercise_linked_sources(args.binary.resolve(), (driver, session), root / "linked")
             print("Workspace browser checks passed.")
         finally:
             try:

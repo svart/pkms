@@ -8,6 +8,7 @@ mod defaults;
 mod paths;
 #[cfg(feature = "web")]
 pub(crate) mod project;
+pub(crate) mod workspace;
 
 use columns::default_columns_for;
 pub use columns::{ColumnSource, ColumnView, ColumnsConfig};
@@ -26,6 +27,10 @@ pub struct Config {
     pub tasks: Option<TaskConfig>,
     pub agenda: Option<AgendaConfig>,
     pub rag: Option<RagConfig>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) sources: std::collections::BTreeMap<String, workspace::SourceConfig>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) workspaces: std::collections::BTreeMap<String, workspace::WorkspaceDefinition>,
 }
 
 #[derive(Debug, Clone)]
@@ -234,7 +239,7 @@ impl ResolvedConfig {
         self.ignore_patterns.clone().unwrap_or_default()
     }
 
-    #[cfg(feature = "rag")]
+    #[cfg(any(feature = "web", feature = "rag"))]
     pub fn resolved_db_root(&self) -> &Path {
         &self.db_root
     }

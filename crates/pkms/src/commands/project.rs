@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 #[cfg(feature = "rag")]
-mod retrieval;
+pub(super) mod retrieval;
 
 pub fn run(context: &CommandContext<'_>, args: &ProjectArgs) -> Result<ExitCode> {
     #[cfg(feature = "rag")]

@@ -139,3 +139,51 @@ SSH checks use strict `~/.ssh/known_hosts` verification and non-interactive
 public-key authentication. Standard passwordless identity files under `~/.ssh/`
 and the SSH agent are tried automatically. Password, passphrase, and
 keyboard-interactive prompts are never attempted.
+
+## Linked workspaces
+
+Define sources and workspaces in the user configuration file. Relative source
+roots are resolved from the directory containing `pkms.toml`.
+
+```toml
+[sources.notes]
+root = "/path/to/notes"
+
+[sources.research]
+root = "/path/to/research"
+kind = "project"
+include_paths = ["docs", "README.org"]
+
+[workspaces.personal]
+home = "notes"
+imports = ["research"]
+
+[workspaces.research]
+home = "research"
+```
+
+Imports follow outgoing links recursively. Cycles are allowed and each source
+is selected once. Use `pkms --workspace personal info` to see effective sources
+and the import chain for each one. The default source kind is `org`. Project
+sources require a build with the `web` feature. `include_paths` accepts
+source-relative file or directory prefixes.
+
+```sh
+pkms --workspace personal query "research model"
+pkms --workspace personal query "research model" --source research
+pkms --workspace personal resolve --title "research model"
+pkms --workspace personal get research:docs/guide.md
+pkms --workspace personal query "research model" --output-format ndjson |
+  pkms --workspace personal get --from-stdin
+pkms --workspace personal get notes:topic.org --links
+pkms --workspace personal open research:docs/guide.md
+```
+
+Bare Org IDs on the command line resolve in the workspace's home source.
+Use `source:ID` or `source:relative/path` for an imported destination. Workspace
+title resolution covers all visible sources. Use `resolve --uuid source:ID`
+when looking up an imported Org ID. Search records carry a `ref` field that
+can be passed directly to `get`.
+The same records can be piped into `open --from-stdin` to open the matched
+line in the editor. Org `id:` links inside documents resolve relative to the
+owning source. Declared Org file links can point to another visible source.

@@ -14,7 +14,7 @@ use crate::{
         RetrieveMode, RetrieveRequest, RetrieveResponse, RetrieveResult, ScoreBreakdown,
         SearchResult,
     },
-    storage::sqlite::{dense_search_filtered, row_to_stored_search_result, search_scoped},
+    storage::sqlite::{dense_search_filtered, row_to_stored_search_result, search_filtered},
 };
 
 #[derive(Debug, Clone)]
@@ -50,6 +50,25 @@ pub(crate) fn retrieve_results(
     embedding_provider: &dyn EmbeddingProvider,
     scope_filter: Option<&ScopeFilter>,
 ) -> Result<Vec<RetrieveResult>> {
+    let matches_scope = |result: &SearchResult| {
+        scope_filter.is_none_or(|filter| {
+            filter.matches(std::path::Path::new(&result.path), &result.tags, true)
+        })
+    };
+    retrieve_filtered(
+        conn,
+        request,
+        embedding_provider,
+        scope_filter.map(|_| &matches_scope as &dyn Fn(&SearchResult) -> bool),
+    )
+}
+
+pub(crate) fn retrieve_filtered(
+    conn: &Connection,
+    request: &RetrieveRequest,
+    embedding_provider: &dyn EmbeddingProvider,
+    matches_scope: Option<&dyn Fn(&SearchResult) -> bool>,
+) -> Result<Vec<RetrieveResult>> {
     let RetrieveRequest {
         query,
         limit,
@@ -69,15 +88,13 @@ pub(crate) fn retrieve_results(
     let bm25_results = if mode == RetrieveMode::Dense {
         Vec::new()
     } else {
-        search_scoped(conn, query, candidate_limit, scope_filter)?
+        search_filtered(conn, query, candidate_limit, matches_scope)?
     };
     let dense_results = if mode == RetrieveMode::Bm25 {
         Vec::new()
     } else {
         dense_search_filtered(conn, query, candidate_limit, embedding_provider, |result| {
-            scope_filter.is_none_or(|filter| {
-                filter.matches(std::path::Path::new(&result.path), &result.tags, true)
-            })
+            matches_scope.is_none_or(|matches| matches(result))
         })?
     };
 
@@ -94,7 +111,8 @@ pub(crate) fn retrieve_results(
         by_chunk.entry(result.chunk_id.clone()).or_insert(result);
     }
 
-    let graph_expansion_scores = expand_graph_candidates(conn, by_chunk.values(), candidate_limit)?;
+    let graph_expansion_scores =
+        expand_graph_candidates(conn, by_chunk.values(), candidate_limit, matches_scope)?;
     for (chunk_id, candidate) in &graph_expansion_scores {
         by_chunk
             .entry(chunk_id.clone())
@@ -139,15 +157,6 @@ pub(crate) fn retrieve_results(
             .unwrap_or(Ordering::Equal)
             .then_with(|| left.result.chunk_id.cmp(&right.result.chunk_id))
     });
-    if let Some(filter) = scope_filter {
-        retrieved.retain(|item| {
-            filter.matches(
-                std::path::Path::new(&item.result.path),
-                &item.result.tags,
-                true,
-            )
-        });
-    }
     Ok(trim_to_budget(retrieved, limit, max_token_budget))
 }
 
@@ -225,6 +234,7 @@ fn expand_graph_candidates<'a>(
     conn: &Connection,
     seeds: impl IntoIterator<Item = &'a SearchResult>,
     limit: usize,
+    matches_scope: Option<&dyn Fn(&SearchResult) -> bool>,
 ) -> Result<HashMap<String, GraphCandidate>> {
     let mut expanded = HashMap::new();
     for seed in seeds {
@@ -305,7 +315,10 @@ fn expand_graph_candidates<'a>(
         )?;
     }
 
-    let mut expanded = expanded.into_iter().collect::<Vec<_>>();
+    let mut expanded = expanded
+        .into_iter()
+        .filter(|(_, candidate)| matches_scope.is_none_or(|matches| matches(&candidate.result)))
+        .collect::<Vec<_>>();
     expanded.sort_by(|left, right| {
         right
             .1

@@ -292,6 +292,7 @@ struct ParseContext<'a> {
     in_src_block: bool,
     just_saw_heading: bool,
     heading_stack: Vec<usize>,
+    located_links: Option<Vec<(usize, Link)>>,
     todo_states: Option<&'a [String]>,
 }
 
@@ -311,6 +312,7 @@ impl<'a> ParseContext<'a> {
             in_src_block: false,
             just_saw_heading: false,
             heading_stack: Vec::new(),
+            located_links: None,
             todo_states,
         }
     }
@@ -402,7 +404,7 @@ impl<'a> ParseContext<'a> {
         }
 
         self.try_parse_scheduled_deadline(trimmed);
-        self.push_links_from_line(line);
+        self.push_links_from_line(line_idx + 1, line);
     }
 
     fn try_extract_title(&mut self, line: &str) {
@@ -490,7 +492,7 @@ impl<'a> ParseContext<'a> {
         });
         self.heading_stack.push(self.headings.len() - 1);
         self.just_saw_heading = true;
-        self.push_links_from_line(line);
+        self.push_links_from_line(line_idx + 1, line);
 
         true
     }
@@ -512,14 +514,14 @@ impl<'a> ParseContext<'a> {
         self.just_saw_heading = false;
     }
 
-    fn push_links_from_line(&mut self, line: &str) {
+    fn push_links_from_line(&mut self, line_number: usize, line: &str) {
         let mut org_link_spans = Vec::new();
         for cap in LINK_RE.captures_iter(line) {
             if let Some(full_match) = cap.get(0) {
                 org_link_spans.push(full_match.range());
             }
             if let Some(link) = parse_link(&cap[1]) {
-                self.push_link(link);
+                self.push_link(line_number, link);
             }
         }
         for file_uri in PLAIN_FILE_URI_RE.find_iter(line) {
@@ -530,12 +532,16 @@ impl<'a> ParseContext<'a> {
                 continue;
             }
             if let Some(target) = parse_plain_file_uri(file_uri.as_str()) {
-                self.push_link(Link::File(target));
+                self.push_link(line_number, Link::File(target));
             }
         }
     }
 
-    fn push_link(&mut self, link: Link) {
+    fn push_link(&mut self, line_number: usize, link: Link) {
+        if let Some(links) = &mut self.located_links {
+            links.push((line_number, link));
+            return;
+        }
         if let Some(&idx) = self.heading_stack.last() {
             self.headings[idx].outgoing.push(link);
         } else {
@@ -546,6 +552,31 @@ impl<'a> ParseContext<'a> {
 
 pub fn parse_note(content: &str) -> ParsedNote {
     parse_note_with_optional_todo_states(content, None)
+}
+
+/// Read declared links in document order with their one-based source lines.
+pub fn parse_located_links(content: &str) -> Vec<(usize, Link)> {
+    let mut ctx = ParseContext::new(None);
+    ctx.located_links = Some(Vec::new());
+    for (line_idx, line) in content.lines().enumerate() {
+        ctx.process_line(line_idx, line);
+    }
+    ctx.located_links.unwrap_or_default()
+}
+
+/// Find the first physical line matching an Org file-link regular expression.
+pub fn find_regexp_line(content: &str, pattern: &str) -> Option<usize> {
+    if pattern.len() > 4096 {
+        return None;
+    }
+    let regex = regex::RegexBuilder::new(pattern)
+        .size_limit(1024 * 1024)
+        .build()
+        .ok()?;
+    content
+        .lines()
+        .position(|line| regex.is_match(line))
+        .map(|line| line + 1)
 }
 
 pub fn parse_note_with_todo_states(content: &str, todo_states: &[String]) -> ParsedNote {

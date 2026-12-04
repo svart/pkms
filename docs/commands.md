@@ -12,7 +12,34 @@ database maintenance workflows, see
 | Flag | Description |
 |------|-------------|
 | `--db PATH` | Path to org-roam database root. Overrides config. |
+| `--workspace NAME` | Select the home source and recursive imports of a configured workspace. |
 | `--output-format FMT` | `text`, `json`, or `ndjson`. |
+
+## Linked workspaces
+
+```bash
+pkms --workspace personal info
+pkms --workspace personal query "workflow" --source breeze
+pkms --workspace personal get breeze:docs/guide.md --links
+pkms --workspace personal validate breeze:docs/guide.md
+pkms --workspace personal check --file-links
+pkms --workspace personal stats --hubs
+pkms --workspace personal suggest breeze:docs/guide.md
+pkms --workspace personal mentions --incoming breeze:docs/guide.md
+pkms --workspace personal tags
+```
+
+In a workspace, `check`, `validate`, `stats`, `orphans`, `path`, and
+`suggest` use the active document graph. A document with no resolved
+incoming or outgoing document links is an orphan. Hubs count distinct
+neighboring documents. Suggestions score direct links, shared tags, and
+shared title terms. Check diagnostics include the declaring source and
+line. `get --heading TITLE` selects an exact section title in an Org or
+Markdown document. Run remote checks, tag suggestions, authoring, repairs,
+and task mutations against their owning source.
+
+See [workspace configuration](configuration.md#linked-workspaces) and
+[workspace output](json-output.md#linked-workspace-output).
 
 ## Health
 

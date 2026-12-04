@@ -20,19 +20,25 @@ pub fn run(ctx: &CommandContext<'_>, args: &ServeArgs) -> Result<()> {
         &opts,
         editor::open_target,
         editor::DEFAULT_EDITOR,
-        |started| {
-            if output.is_structured() {
-                output.print_structured(started)?;
-            } else {
-                println!("Serving {}", started.url);
-            }
-            std::io::stdout().flush()?;
-            if args.open {
-                open_in_browser(&started.url);
-            }
-            Ok(())
-        },
+        |started| announce_start(output, args.open, started),
     )
+}
+
+pub(super) fn announce_start(
+    output: &crate::output::OutputContext,
+    open: bool,
+    started: &pkms_web::ServeStarted,
+) -> Result<()> {
+    if output.is_structured() {
+        output.print_structured(started)?;
+    } else {
+        println!("Serving {}", started.url);
+    }
+    std::io::stdout().flush()?;
+    if open {
+        open_in_browser(&started.url);
+    }
+    Ok(())
 }
 
 fn open_in_browser(url: &str) {

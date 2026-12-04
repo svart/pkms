@@ -99,7 +99,7 @@ fn run_retrieve(command_ctx: &CommandContext<'_>, args: &RagRetrieveArgs) -> Res
     let request = pkms_rag::RetrieveRequest {
         query: args.query.clone(),
         limit: args.limit,
-        mode: retrieve_mode(args.mode),
+        mode: retrieve_mode(args.mode.unwrap_or(RagRetrieveMode::Hybrid)),
         max_token_budget: args.max_token_budget,
         weights: pkms_rag::RetrieveWeights::default(),
     };

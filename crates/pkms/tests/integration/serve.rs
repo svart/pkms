@@ -803,7 +803,7 @@ fn wait_for_browser_marker(marker: &std::path::Path) -> String {
     }
 }
 
-fn http_get(host_port: &str, path: &str) -> String {
+pub(super) fn http_get(host_port: &str, path: &str) -> String {
     let mut stream = TcpStream::connect(host_port).unwrap();
     let write_result = write!(
         stream,

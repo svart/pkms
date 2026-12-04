@@ -8,6 +8,7 @@ use pkms_db::commands::query::{
 };
 
 pub fn options_from_args(args: &QueryArgs, config: &ResolvedConfig) -> Result<QueryOptions> {
+    anyhow::ensure!(args.source.is_none(), "--source requires --workspace");
     Ok(QueryOptions {
         terms: args
             .terms

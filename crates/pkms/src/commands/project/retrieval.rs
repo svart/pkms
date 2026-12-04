@@ -155,7 +155,7 @@ pub(super) fn run(context: &CommandContext<'_>, args: &ProjectArgs) -> Result<()
     }
 }
 
-fn index_path(root: &Path, relative_directory: &Path) -> Result<PathBuf> {
+pub(in crate::commands) fn index_path(root: &Path, relative_directory: &Path) -> Result<PathBuf> {
     use std::path::Component;
 
     ensure!(

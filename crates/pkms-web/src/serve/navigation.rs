@@ -16,6 +16,8 @@ pub(super) struct Destination {
     pub kind: &'static str,
     pub context: Arc<str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Arc<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<usize>,
 }
 
@@ -25,6 +27,7 @@ struct SearchLocation {
     context: Arc<str>,
     tags: Arc<[String]>,
     note: Arc<str>,
+    source: Option<Arc<str>>,
     level: Option<usize>,
 }
 
@@ -63,6 +66,8 @@ struct GraphNode {
     id: String,
     href: String,
     title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -139,6 +144,7 @@ impl Navigation {
                     }),
                 id,
                 title: node.title.clone(),
+                source: None,
                 bibliography_only: false,
                 index_only: false,
                 unindexed_title: None,
@@ -189,6 +195,7 @@ impl Navigation {
                 context: "".into(),
                 tags: Arc::clone(&note_tags),
                 note: Arc::clone(&href),
+                source: None,
                 level: None,
             };
             navigation.add_entry(&location, "Note", &title_match);
@@ -275,6 +282,7 @@ impl Navigation {
                 id: document.id.clone(),
                 href: base.to_string(),
                 title: document.title.clone(),
+                source: document.linked_source.clone(),
                 parent: None,
                 daily: false,
                 bibliography_only: document.bibliography_only,
@@ -285,6 +293,7 @@ impl Navigation {
                 title: Arc::from(document.title.as_str()),
                 href: Arc::clone(&base),
                 context: Arc::from(document.id.as_str()),
+                source: document.linked_source.as_deref().map(Arc::from),
                 tags: Arc::from([]),
                 note: Arc::clone(&base),
                 level: None,
@@ -300,7 +309,11 @@ impl Navigation {
                 start = section.line + 1;
                 location.title = Arc::from(section.title.as_str());
                 location.href = section_href(&base, section.line, generation).into();
-                location.context = Arc::from(document.title.as_str());
+                location.context = if document.linked_source.is_some() {
+                    Arc::from(document.id.as_str())
+                } else {
+                    Arc::from(document.title.as_str())
+                };
                 location.level = Some(section.level);
                 navigation.add_entry(&location, "Heading", &section.title);
             }
@@ -361,6 +374,7 @@ impl Navigation {
                 title: format!("#{tag}").into(),
                 href: "".into(),
                 kind: "Tag",
+                source: None,
                 context: "".into(),
                 level: None,
             });
@@ -373,6 +387,7 @@ impl Navigation {
                 href: Arc::clone(&location.href),
                 kind,
                 context: Arc::clone(&location.context),
+                source: location.source.clone(),
                 level: location.level,
             },
             text,
@@ -424,11 +439,19 @@ impl Navigation {
         }
     }
 
+    pub(super) fn sources(&self) -> BTreeSet<&str> {
+        self.nodes
+            .iter()
+            .filter_map(|node| node.source.as_deref())
+            .collect()
+    }
+
     pub(super) fn search(
         &self,
         input: &str,
         scope: &str,
         note: Option<&str>,
+        source: Option<&str>,
         limit: usize,
     ) -> Vec<SearchMatch<'_>> {
         let query = Query::parse(input);
@@ -439,9 +462,10 @@ impl Navigation {
             .collect::<Vec<_>>()
             .join(" ");
         let whole_words = query.terms.len() > 1;
-        let browse = input.trim().is_empty() && (scope != "All" || note.is_some());
+        let browse =
+            input.trim().is_empty() && (scope != "All" || note.is_some() || source.is_some());
         let mut scored = Vec::new();
-        if matches!(scope, "All" | "Tags") && note.is_none() {
+        if matches!(scope, "All" | "Tags") && note.is_none() && source.is_none() {
             let candidate = if scope == "Tags" || query.tags.is_empty() {
                 Some(input.trim().trim_start_matches('#'))
             } else if input.ends_with(char::is_whitespace) {
@@ -465,6 +489,7 @@ impl Navigation {
         if scope != "Tags" && (browse || !query.terms.is_empty() || !query.tags.is_empty()) {
             for entry in &self.entries {
                 if note.is_some_and(|note| entry.note.as_ref() != note)
+                    || source.is_some_and(|name| entry.destination.source.as_deref() != Some(name))
                     || !query.tags.iter().all(|tag| entry.tags.contains(tag))
                     || (scope != "All" && entry.destination.kind != scope)
                     || query

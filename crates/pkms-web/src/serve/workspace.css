@@ -60,9 +60,14 @@
 .launcher mark { background: var(--mark); color: var(--fg); }
 .result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .result-kind { font-size: .72rem; color: var(--muted); }
-.launcher-footer { padding-top: .45rem; border-top: 1px solid var(--border); }
+.launcher-footer { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding-top: .45rem; border-top: 1px solid var(--border); }
 .launcher-footer label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
 .launcher-footer input { accent-color: var(--accent); }
+.workspace-source[hidden] { display: none; }
+.workspace-source select {
+  max-width: 100%; padding: .25rem .4rem; border: 1px solid var(--border);
+  border-radius: .35rem; background: var(--surface); color: inherit; font: inherit;
+}
 .launcher-preview {
   overflow: auto; max-height: min(26vh, 16rem); overflow-wrap: anywhere;
   padding: .55rem .6rem; border: 1px solid var(--border); border-radius: .45rem;

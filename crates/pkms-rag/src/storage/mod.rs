@@ -16,6 +16,62 @@ pub struct RagIndex {
     db_path: PathBuf,
 }
 
+pub struct RagReadSnapshot {
+    connection: rusqlite::Connection,
+    path: PathBuf,
+}
+
+pub struct IndexedNote {
+    pub id: String,
+    pub path: String,
+    pub content_hash: String,
+}
+
+impl RagReadSnapshot {
+    /// Read an existing index without creating it or changing its schema.
+    pub fn open(path: PathBuf) -> Result<Self> {
+        let connection = sqlite::connect_read_only(&path)?;
+        connection.execute_batch("BEGIN DEFERRED")?;
+        Ok(Self { connection, path })
+    }
+
+    pub fn status(&self) -> Result<StatusResponse> {
+        sqlite::status(&self.connection, &self.path)
+    }
+
+    pub fn notes(&self) -> Result<Vec<IndexedNote>> {
+        let mut stmt = self
+            .connection
+            .prepare("SELECT note_id, path, content_hash FROM notes")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(IndexedNote {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                content_hash: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn search(
+        &self,
+        query: &str,
+        limit: usize,
+        matches: &dyn Fn(&SearchResult) -> bool,
+    ) -> Result<Vec<SearchResult>> {
+        sqlite::search_filtered(&self.connection, query, limit, Some(matches))
+    }
+
+    pub fn retrieve(
+        &self,
+        request: &RetrieveRequest,
+        provider: &dyn EmbeddingProvider,
+        matches: &dyn Fn(&SearchResult) -> bool,
+    ) -> Result<Vec<crate::RetrieveResult>> {
+        crate::retrieve::retrieve_filtered(&self.connection, request, provider, Some(matches))
+    }
+}
+
 impl RagIndex {
     pub fn open(db_path: impl Into<PathBuf>) -> Result<Self> {
         let index = Self {

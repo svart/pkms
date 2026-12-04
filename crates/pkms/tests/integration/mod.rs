@@ -28,6 +28,7 @@ mod suggest;
 mod tags;
 mod task;
 mod validate;
+mod workspace;
 
 use std::fs;
 use std::path::Path;

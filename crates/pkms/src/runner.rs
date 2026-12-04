@@ -10,6 +10,15 @@ use std::process::ExitCode;
 
 pub fn run(cli: Cli) -> ExitCode {
     tracing::debug!(command = cli.command.name(), "dispatching command");
+    if let Some(name) = &cli.workspace {
+        let output = OutputContext {
+            format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
+        };
+        return match commands::workspace::run(&cli, name, &output) {
+            Ok(code) => code,
+            Err(error) => app::command_error(&output, &error),
+        };
+    }
     let app = match App::from_cli(&cli) {
         Ok(app) => app,
         Err(e) => {
@@ -110,6 +119,7 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>) -> Result<ExitCode> {
                 },
             ))?
         }
+        Command::Open(_) => anyhow::bail!("open requires --workspace"),
         Command::Query(args) => success(commands::query::run(
             command_ctx,
             &commands::query::options_from_args(args, command_ctx.config())?,

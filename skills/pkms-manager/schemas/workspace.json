@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Linked workspace records",
+  "anyOf": [
+    { "$ref": "#/definitions/location" },
+    { "$ref": "#/definitions/info" },
+    { "$ref": "#/definitions/check" },
+    { "$ref": "#/definitions/index" },
+    { "$ref": "#/definitions/status" },
+    { "$ref": "#/definitions/retrieval" }
+  ],
+  "definitions": {
+    "location": {
+      "type": "object",
+      "required": ["ref", "source", "path", "title", "line"],
+      "properties": {
+        "ref": { "type": "string" },
+        "source": { "type": "string" },
+        "path": { "type": "string" },
+        "title": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "uuid": { "type": "string" },
+        "links": { "type": "array", "items": { "$ref": "#/definitions/link" } },
+        "backlinks": { "type": "array", "items": { "$ref": "#/definitions/link" } },
+        "healthy": { "type": "boolean" },
+        "issues": { "type": "array", "items": { "$ref": "#/definitions/issue" } }
+      }
+    },
+    "reference": {
+      "type": "object",
+      "required": ["ref", "source", "line"],
+      "properties": {
+        "ref": { "type": "string" },
+        "source": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": ["source", "target", "kind", "declared_target"],
+      "properties": {
+        "source": { "$ref": "#/definitions/reference" },
+        "target": { "anyOf": [{ "$ref": "#/definitions/reference" }, { "type": "null" }] },
+        "kind": { "enum": ["link", "asset", "citation", "bibliography"] },
+        "declared_target": { "type": "string" },
+        "issue": { "type": "string" },
+        "evidence": { "$ref": "#/definitions/reference" },
+        "evidence_text": { "type": "string" },
+        "asset": {
+          "type": "object",
+          "required": ["path", "fragment"],
+          "properties": {
+            "path": { "type": "string" },
+            "fragment": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "issue": {
+      "allOf": [
+        { "$ref": "#/definitions/reference" },
+        {
+          "type": "object",
+          "required": ["kind", "target", "message"],
+          "properties": {
+            "kind": { "type": "string" },
+            "target": { "type": "string" },
+            "message": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "check": {
+      "type": "object",
+      "required": ["workspace", "healthy", "issues"],
+      "properties": {
+        "workspace": { "type": "string" },
+        "healthy": { "type": "boolean" },
+        "issues": { "type": "array", "items": { "$ref": "#/definitions/issue" } }
+      }
+    },
+    "info": {
+      "type": "object",
+      "required": ["name", "home", "imports", "sources"],
+      "properties": {
+        "name": { "type": "string" },
+        "home": { "type": "string" },
+        "imports": { "type": "array", "items": { "type": "string" } },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "root", "kind", "via"],
+            "properties": {
+              "name": { "type": "string" },
+              "root": { "type": "string" },
+              "kind": { "enum": ["org", "project"] },
+              "via": { "type": "array", "items": { "type": "string" } },
+              "unavailable": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "index": {
+      "type": "object",
+      "required": ["source", "index_exists", "mode", "db_path", "last_indexed_at", "indexed_notes", "missing_notes", "changed_notes", "outside_scope_notes"],
+      "properties": {
+        "source": { "type": "string" },
+        "index_exists": { "type": "boolean" },
+        "mode": { "enum": ["bm25", "dense", "hybrid"] },
+        "db_path": { "type": "string" },
+        "last_indexed_at": { "type": ["integer", "null"] },
+        "indexed_notes": { "type": "integer", "minimum": 0 },
+        "missing_notes": { "type": "integer", "minimum": 0 },
+        "changed_notes": { "type": "integer", "minimum": 0 },
+        "outside_scope_notes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "retrieval": {
+      "type": "object",
+      "required": ["query", "results", "tokens", "sources"],
+      "properties": {
+        "query": { "type": "string" },
+        "results": { "type": "array", "items": { "$ref": "#/definitions/location" } },
+        "tokens": { "type": "integer", "minimum": 0 },
+        "sources": { "type": "array", "items": { "$ref": "#/definitions/index" } }
+      }
+    },
+    "status": {
+      "type": "object",
+      "required": ["sources"],
+      "properties": {
+        "sources": { "type": "array", "items": { "$ref": "#/definitions/index" } }
+      }
+    }
+  }
+}

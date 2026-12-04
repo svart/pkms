@@ -99,6 +99,9 @@ pub struct Cli {
     )]
     pub db: Option<PathBuf>,
 
+    #[arg(global = true, long, conflicts_with = "db", value_name = "NAME")]
+    pub workspace: Option<String>,
+
     #[arg(
         global = true,
         long,
@@ -136,6 +139,8 @@ pub enum Command {
     Extract(ExtractArgs),
     #[command(about = "Retrieve a note with its neighbors at specified depth")]
     Get(GetArgs),
+    #[command(about = "Open a workspace document in an editor")]
+    Open(OpenArgs),
     #[command(
         about = "Fuzzy search across note titles and content. Match sources: title, alias, ref, tag, content"
     )]
@@ -175,6 +180,7 @@ impl Command {
             Command::New(_) => "new",
             Command::Extract(_) => "extract",
             Command::Get(_) => "get",
+            Command::Open(_) => "open",
             Command::Query(_) => "query",
             Command::Info => "info",
             Command::InitConfig(_) => "init-config",
@@ -410,8 +416,12 @@ pub struct RagRetrieveArgs {
     pub query: String,
     #[arg(long, default_value_t = 10, help = "Maximum results")]
     pub limit: usize,
-    #[arg(long, value_enum, default_value_t = RagRetrieveMode::Hybrid, help = "Retrieval mode")]
-    pub mode: RagRetrieveMode,
+    #[arg(
+        long,
+        value_enum,
+        help = "Retrieval mode (default: configured mode or hybrid)"
+    )]
+    pub mode: Option<RagRetrieveMode>,
     #[arg(long, value_name = "N", help = "Maximum returned token budget")]
     pub max_token_budget: Option<usize>,
     #[arg(long, value_name = "PATH", help = "Path to RAG SQLite index")]
@@ -712,9 +722,19 @@ pub struct GetArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct OpenArgs {
+    #[command(flatten)]
+    pub target: TargetArgs,
+    #[arg(long, default_value = crate::editor::DEFAULT_EDITOR)]
+    pub editor: String,
+}
+
+#[derive(Debug, Args)]
 pub struct QueryArgs {
     #[arg(help = "Search terms")]
     pub terms: Option<String>,
+    #[arg(long, help = "Search a single visible workspace source")]
+    pub source: Option<String>,
     #[arg(long, help = "Maximum results (default: unlimited)")]
     pub limit: Option<usize>,
     #[arg(long, help = "Search only in filetags")]

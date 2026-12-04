@@ -6,6 +6,7 @@
   const preview = document.getElementById("launcher-preview");
   const context = document.getElementById("launcher-context");
   const scopes = palette.querySelector(".launcher-scopes");
+  const source = document.getElementById("launcher-source");
   const workspaceStatus = document.querySelector("body > .workspace-status");
   const note = () => document.getElementById("workspace-note")?.dataset.note;
   const graphLink = () => document.querySelector("[data-current-graph]");
@@ -23,6 +24,7 @@
   const tokens = /(?:\\(?:[\s\S]|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|[^\s"\\])+/gu;
   let searchScope = "All";
   let maximum = 30;
+  let sourcesLoaded = false;
 
   const readSession = (key, fallback) => {
     try { return JSON.parse(sessionStorage.getItem(key)) ?? fallback; }
@@ -171,12 +173,28 @@
     if (!palette.open) {
       origin = document.activeElement;
       palette.showModal();
+      loadSources();
     }
     if (typeof query === "string") input.value = query;
     input.focus();
     if (typeof query !== "string") input.select();
     queueSearch(0);
   }
+
+  async function loadSources() {
+    if (sourcesLoaded) return;
+    try {
+      const response = await fetch("/workspace/sources");
+      if (!response.ok) return;
+      const names = await response.json();
+      source.replaceChildren(new Option("All sources", ""),
+        ...names.map((name) => new Option(name, name)));
+      source.closest("label").hidden = !names.length;
+      sourcesLoaded = true;
+    } catch { /* Search still works with all sources. */ }
+  }
+
+  source.addEventListener("change", () => { maximum = 30; queueSearch(0); });
 
   document.addEventListener("click", (event) => {
     if (event.target.closest?.("[data-search-open]")) open();
@@ -240,6 +258,7 @@
     const directive = scopeToken(input.value);
     const scope = directive ? scopeTokens.get(directive[0].toLowerCase()) : searchScope;
     indicateScope(scope);
+    source.disabled = scope === "Current" || scope === "Tags";
     const query = directive
       ? input.value.slice(0, directive.index) + input.value.slice(directive.index + directive[0].length)
       : input.value;
@@ -249,7 +268,7 @@
   async function update(query, scope) {
     if (!palette.open) return;
     const command = query.startsWith(">");
-    if (command || (!query && scope === "All")) {
+    if (command || (!query && scope === "All" && !source.value)) {
       const words = command ? query.slice(1).toLowerCase().trim().split(/\s+/) : [];
       const matching = actions().filter((row) => words.every((word) => row.title.toLowerCase().includes(word)));
       const recent = command ? [] : recentReaders();
@@ -266,6 +285,7 @@
     request = controller;
     const params = new URLSearchParams({ q: query, scope: scope === "Current" ? "All" : scope, limit: String(maximum) });
     if (scope === "Current") params.set("note", localNote);
+    if (!source.disabled && source.value) params.set("source", source.value);
     try {
       const response = await fetch("/workspace/search?" + params, { signal: controller.signal });
       if (!response.ok) throw new Error("Search unavailable");

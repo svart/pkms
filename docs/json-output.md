@@ -1,5 +1,24 @@
 # JSON and NDJSON Output
 
+## Linked workspace output
+
+With `--workspace` selected, each navigable record carries `ref`, `source`,
+`path`, `title`, and a one-based `line`. Org records also carry `uuid` where
+available. Use `ref` and `line` together to identify a passage. Keep the
+same workspace on both sides of a pipeline. The workspace's `get`,
+`open`, `validate`, and `suggest` commands accept these NDJSON records.
+Legacy records with just a `uuid` resolve in the home source.
+
+Links return a declaring location and a destination, or an issue when the
+destination is unavailable. Citation and bibliography links also carry
+visible evidence locations when supplied. Validation and check results
+report a `healthy` flag and an `issues` array with source-qualified locations.
+Workspace RAG adds `ref`, `source`, and `line` to passage records and
+reports per-source index status in the JSON envelope.
+
+The [workspace schema](../skills/pkms-manager/schemas/workspace.json) describes
+these shared records and the workspace information and validation envelopes.
+
 Most commands accept structured output flags:
 
 ```bash

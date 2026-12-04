@@ -49,14 +49,15 @@ function parseRgb(value) {
     ? "#" + channels.map((value) => value.toString(16).padStart(2, "0")).join("") : null;
 }
 
-function project(data, preferences, previous) {
+function project(data, preferences, previous, source) {
   const useIndex = preferences.indexLinks !== false;
   const showBibliography = useIndex && preferences.bibliography;
   const nodes = [];
   const byId = new Map();
   const original = new Int32Array(data.nodes.length).fill(-1);
   for (const [index, node] of data.nodes.entries()) {
-    if ((node.daily && !preferences.dailies) || (node.parent && preferences.notesOnly)
+    if ((source && node.source !== source)
+        || (node.daily && !preferences.dailies) || (node.parent && preferences.notesOnly)
         || (!useIndex && node.index_only)
         || (useIndex && node.bibliography_only && !showBibliography)) continue;
     original[index] = nodes.length;
@@ -195,6 +196,7 @@ export function mountGraph(root) {
   const back = root.querySelector("[data-graph-back]");
   const modeButton = root.querySelector("[data-graph-mode]");
   const panel = root.querySelector(".graph-settings");
+  const source = panel.querySelector("#graph-source");
   const error = root.querySelector("[data-graph-error]");
   const announcement = root.querySelector("[data-graph-selection]");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -282,6 +284,11 @@ export function mountGraph(root) {
     if (group === "labels") schedule();
   });
   panel.addEventListener("change", ({ target }) => {
+    if (target === source) {
+      autoFit = true;
+      if (data) rebuild();
+      return;
+    }
     if (sliders.has(target)) {
       savePreferences();
       return;
@@ -411,7 +418,8 @@ export function mountGraph(root) {
         if (endpoints[i] === index) neighborhood.add(endpoints[i + 1]);
         if (endpoints[i + 1] === index) neighborhood.add(endpoints[i]);
       }
-      announcement.textContent = scene.nodes[index].title;
+      const { title, source: owner } = scene.nodes[index];
+      announcement.textContent = owner ? title + " · " + owner : title;
     } else {
       announcement.textContent = "";
       neighborMode = false;
@@ -432,7 +440,7 @@ export function mountGraph(root) {
   function rebuild(liveUpdate = false) {
     stopLayout();
     const firstScene = !scene;
-    scene = project(data, preferences, scene);
+    scene = project(data, preferences, scene, source.value);
     layoutHeat = firstScene ? "initial" : "change";
     const focus = visibleId(highlightId) || (firstScene ? visibleId(requestedFocus) : null);
     if (liveUpdate && !firstScene) autoFit = Boolean(cameraMotion);
@@ -460,6 +468,12 @@ export function mountGraph(root) {
       const next = await response.json();
       if (signal.aborted) return;
       data = next;
+      const names = [...new Set(data.nodes.map((node) => node.source).filter(Boolean))].sort();
+      const selectedSource = source.value;
+      source.replaceChildren(new Option("All sources", ""),
+        ...names.map((name) => new Option(name, name)));
+      if (names.includes(selectedSource)) source.value = selectedSource;
+      source.closest("label").hidden = !names.length;
       const biblioRow = bibliography.closest(".graph-link-row");
       biblioRow.hidden = !data.nodes.some((node) => node.bibliography_only)
         && !data.edges.some((edge) => edge.kind === "bibliography");
@@ -484,6 +498,10 @@ export function mountGraph(root) {
     requestedFocus = (fromHistory && lastSelection) || focus;
     back.href = reader;
     neighborMode = false;
+    if (focus && source.value && data?.nodes.some((node) => node.id === focus && node.source !== source.value)) {
+      source.value = "";
+      rebuild();
+    }
     select(requestedFocus, true);
     sizeObserver.observe(canvas);
     resize();

@@ -431,9 +431,17 @@ fn workspace_response(
             }
             let scope = query_param(query, "scope").unwrap_or_else(|| "All".into());
             let note = query_param(query, "note");
+            let source = query_param(query, "source");
             let limit = query_limit(query, 30, 100);
-            HttpResponse::json(&navigation.search(&input, &scope, note.as_deref(), limit))
+            HttpResponse::json(&navigation.search(
+                &input,
+                &scope,
+                note.as_deref(),
+                source.as_deref(),
+                limit,
+            ))
         }
+        "sources" => HttpResponse::json(&generation.navigation().sources()),
         "context" => search_context_response(state, generation, query),
         "generation" => HttpResponse::json(&generation.id),
         "graph-data" => HttpResponse::json(&generation.navigation().graph()),
