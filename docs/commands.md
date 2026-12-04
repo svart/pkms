@@ -355,6 +355,8 @@ pkms new "My Note" --create --aliases "Alias1,Alias2"
 pkms new "My Note" --create --body draft.org
 cat draft.org | pkms new "My Note" --create --body -
 pkms new "Existing Note" --create --heading "Heading"
+pkms new "Field Guide" --format markdown --create
+pkms new roam/field_guide.md --heading "Setup" --create
 pkms extract <heading-uuid>
 pkms extract <heading-uuid> "New Note Title" --apply
 pkms fix uuid <broken-uuid> <replacement-uuid>
@@ -364,7 +366,12 @@ pkms fix attach --apply
 pkms fix attach --apply --copy
 ```
 
-`new --body <PATH|->` appends org content from a file or stdin after the
+For Markdown, `--format markdown` creates a document with a top-level title
+and a title-derived filename. When `--heading` selects an existing Markdown
+document, PKMS appends a second-level heading and returns its anchor and line.
+Markdown creation accepts `--body` and uses the owning project's notes directory.
+
+`new --body <PATH|->` appends native document content from a file or stdin after the
 generated header; it requires `--create` and conflicts with `--heading`.
 
 `extract` is a dry run unless `--apply` is present. It accepts a heading-level

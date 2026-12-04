@@ -1,5 +1,7 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub mod edit;
 
 #[derive(Clone, Copy)]
 pub enum Mode {
@@ -26,6 +28,49 @@ pub struct MarkdownHeading {
     pub line_number: usize,
     pub title: String,
     pub explicit_id: Option<String>,
+}
+
+/// Assign anchors to headings in source order. Explicit IDs reserve their
+/// names before generated anchors are assigned.
+pub fn anchors(headings: &[MarkdownHeading]) -> Vec<String> {
+    let mut used: BTreeSet<_> = headings
+        .iter()
+        .filter_map(|heading| heading.explicit_id.clone())
+        .collect();
+    headings
+        .iter()
+        .map(|heading| {
+            if let Some(id) = &heading.explicit_id {
+                return id.clone();
+            }
+            let base: String = heading
+                .title
+                .to_lowercase()
+                .chars()
+                .filter_map(|ch| {
+                    if ch.is_alphanumeric() || matches!(ch, '-' | '_') {
+                        Some(ch)
+                    } else if ch.is_whitespace() {
+                        Some('-')
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let base = if base.is_empty() {
+                format!("h-{}", heading.line_number)
+            } else {
+                base
+            };
+            let mut anchor = base.clone();
+            let mut duplicate = 0;
+            while !used.insert(anchor.clone()) {
+                duplicate += 1;
+                anchor = format!("{base}-{duplicate}");
+            }
+            anchor
+        })
+        .collect()
 }
 
 pub struct ProjectMetadata {

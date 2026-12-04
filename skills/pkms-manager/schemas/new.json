@@ -5,11 +5,16 @@
   "additionalProperties": true,
   "properties": {
     "uuid": { "type": "string" },
+    "format": { "const": "markdown" },
     "filename": { "type": "string" },
     "path": { "type": "string" },
     "title": { "type": "string" },
     "created": { "type": "boolean" },
     "heading": { "type": "object", "additionalProperties": true }
   },
-  "required": ["uuid", "filename", "path", "title", "created"]
+  "required": ["filename", "path", "title", "created"],
+  "oneOf": [
+    { "required": ["uuid"] },
+    { "required": ["format"] }
+  ]
 }

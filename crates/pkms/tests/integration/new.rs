@@ -446,3 +446,66 @@ fn test_new_with_db_override_ignores_config_absolute_new_notes_dir() {
         "override_target"
     ));
 }
+
+#[test]
+fn test_new_markdown_creates_and_appends_native_headings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("authoring");
+    fs::create_dir(&root).unwrap();
+    write_file(&root, ".pkms.toml", "new_notes_dir = 'docs'\n");
+    let invoke = |args: &[&str]| super::check::run_mixed_check(&root, args);
+    let (preview, status) = invoke(&["new", "Field Guide", "--format", "markdown"]);
+    assert!(status.success(), "{preview}");
+    assert_eq!(preview["format"], "markdown");
+    assert_eq!(preview["created"], false);
+    assert!(!root.join("docs").exists());
+
+    let (created, status) = invoke(&["new", "Field Guide", "--format", "markdown", "--create"]);
+    assert!(status.success(), "{created}");
+    assert!(created.get("uuid").is_none());
+    let path = root.join("docs/field_guide.md");
+    assert_eq!(created["path"], path.to_str().unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Field Guide\n");
+    let (collision, status) = invoke(&["new", "Field Guide", "--format", "markdown", "--create"]);
+    assert!(!status.success(), "{collision}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Field Guide\n");
+
+    let original = "---\ntags: [leave-as-content]\n---\n\n# Field Guide\n\n- [ ] Leave this checkbox\n\n## Setup\n";
+    fs::write(&path, original).unwrap();
+    let (section, status) = invoke(&[
+        "new",
+        "docs/field_guide.md",
+        "--create",
+        "--heading",
+        "Setup",
+    ]);
+    assert!(status.success(), "{section}");
+    assert!(section.get("uuid").is_none());
+    assert_eq!(section["heading"]["anchor"], "setup-1");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{original}\n## Setup\n")
+    );
+    let (get, status) = invoke(&["get", "docs/field_guide.md#setup-1"]);
+    assert!(status.success(), "{get}");
+    assert_eq!(get["line"], section["heading"]["line"]);
+    assert_eq!(get["content"], "## Setup\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_new_markdown_rejects_symlinked_destination_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("authoring");
+    let outside = dir.path().join("outside");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&outside).unwrap();
+    write_file(&root, ".pkms.toml", "new_notes_dir = 'docs'\n");
+    std::os::unix::fs::symlink(&outside, root.join("docs")).unwrap();
+    let (report, status) = super::check::run_mixed_check(
+        &root,
+        &["new", "Field Guide", "--format", "markdown", "--create"],
+    );
+    assert!(!status.success(), "{report}");
+    assert!(fs::read_dir(outside).unwrap().next().is_none());
+}

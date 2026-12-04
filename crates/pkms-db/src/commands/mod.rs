@@ -4,6 +4,7 @@ pub mod fix;
 pub mod get;
 pub mod mentions;
 pub mod new;
+pub mod new_markdown;
 pub mod orphans;
 pub mod path;
 pub mod query;

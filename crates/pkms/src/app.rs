@@ -41,8 +41,10 @@ impl App {
             }
         }
         if let Some(root) = project_root {
-            ProjectConfig::load(root)?;
+            let local = ProjectConfig::load(root)?;
             let config = Config {
+                new_notes_dir: local.new_notes_dir,
+                ignore_patterns: local.ignore_patterns,
                 #[cfg(feature = "rag")]
                 rag: Some(crate::config::RagConfig {
                     rag_db: Some(pkms_rag::DEFAULT_RAG_DB.into()),

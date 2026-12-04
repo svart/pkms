@@ -648,9 +648,16 @@ pub struct MentionsArgs {
     pub with_dailies: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum NoteFormat {
+    Org,
+    #[value(alias = "md")]
+    Markdown,
+}
+
 #[derive(Debug, Args)]
 pub struct NewArgs {
-    #[arg(help = "Title of the new note")]
+    #[arg(help = "New note title or existing document target for --heading")]
     pub title: String,
     #[arg(long, help = "Actually write the boilerplate file")]
     pub create: bool,
@@ -672,7 +679,9 @@ pub struct NewArgs {
         value_parser = trim_delimited_value
     )]
     pub aliases: Option<Vec<String>>,
-    #[arg(long, help = "Heading title to generate :ID: for")]
+    #[arg(long, value_enum, help = "New document format (default: org)")]
+    pub format: Option<NoteFormat>,
+    #[arg(long, help = "Add an Org heading ID or append a Markdown heading")]
     pub heading: Option<String>,
     #[arg(
         long,

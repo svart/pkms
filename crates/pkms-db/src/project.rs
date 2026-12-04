@@ -592,12 +592,15 @@ impl Document {
                     .find(|heading| heading.level == 1)
                     .map(|heading| heading.title.clone());
                 declarations = metadata.declarations;
-                sections.extend(metadata.headings.into_iter().map(|heading| Section {
-                    title: heading.title,
-                    level: heading.level,
-                    line: heading.line_number,
-                    anchor: heading.explicit_id,
-                }));
+                let anchors = markdown::anchors(&metadata.headings);
+                sections.extend(metadata.headings.into_iter().zip(anchors).map(
+                    |(heading, anchor)| Section {
+                        title: heading.title,
+                        level: heading.level,
+                        line: heading.line_number,
+                        anchor: Some(anchor),
+                    },
+                ));
             }
             Format::Text => {}
         }
@@ -651,17 +654,19 @@ impl Document {
         {
             return Some(found.line);
         }
-        let mut used = BTreeSet::new();
-        for heading in &self.sections {
-            let base = slug(&heading.title);
-            let mut anchor = base.clone();
-            let mut duplicate = 0;
-            while !used.insert(anchor.clone()) {
-                duplicate += 1;
-                anchor = format!("{base}-{duplicate}");
-            }
-            if anchor == section {
-                return Some(heading.line);
+        if self.format == Format::Org {
+            let mut used = BTreeSet::new();
+            for heading in &self.sections {
+                let base = slug(&heading.title);
+                let mut anchor = base.clone();
+                let mut duplicate = 0;
+                while !used.insert(anchor.clone()) {
+                    duplicate += 1;
+                    anchor = format!("{base}-{duplicate}");
+                }
+                if anchor == section {
+                    return Some(heading.line);
+                }
             }
         }
         if let Some(line) = section

@@ -120,10 +120,7 @@ fn dispatch(cli: &Cli, command_ctx: &CommandContext<'_>, local_project: bool) ->
             command_ctx,
             &commands::mentions::options_from_args(args)?,
         ))?,
-        Command::New(args) => success(commands::new::run(
-            command_ctx,
-            &commands::new::options_from_args(args)?,
-        ))?,
+        Command::New(args) => success(commands::new::run(command_ctx, args))?,
         Command::Extract(args) => success(commands::extract::run(
             command_ctx,
             &commands::extract::options_from_args(args)?,
