@@ -683,18 +683,7 @@ def exercise_linked_sources(binary, browser, root):
     (root / "project" / "guide.md").write_text(
         "# Shared guide\n\n[Open the Org guide](../notes/guide.org)\n"
     )
-    (root / "pkms.toml").write_text("""
-[sources.notes]
-root = "notes"
-[sources.docs]
-root = "project"
-kind = "project"
-[workspaces.linked]
-home = "notes"
-imports = ["docs"]
-[workspaces.docs]
-home = "docs"
-""")
+    (root / "notes" / ".pkms.toml").write_text("[links]\ndocs = '../project'\n")
     driver, session = browser
 
     def command(method, path, payload=None):
@@ -713,7 +702,7 @@ home = "docs"
         }), message)
 
     with subprocess.Popen(
-        [binary, "--workspace", "linked", "serve", "--port", "0"],
+        [binary, "--project", root / "notes", "serve", "--port", "0"],
         stdout=subprocess.PIPE, text=True, env={**os.environ, "XDG_CONFIG_HOME": str(root)},
     ) as app:
         try:

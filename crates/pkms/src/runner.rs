@@ -25,55 +25,23 @@ pub fn run(cli: &Cli) -> ExitCode {
             Err(error) => app::command_error(&output, &error),
         };
     }
-    let explicit = cli.db.clone().or_else(|| {
-        runtime
-            .var_os("PKMS_PROJECT_ROOT")
-            .map(std::path::PathBuf::from)
-    });
-    let project_root = if cli.workspace.is_some() {
-        None
-    } else if let Some(path) = &explicit {
-        let root = config::canonicalize_or_abs(path, runtime.current_dir.as_deref());
-        root.join(config::project::PROJECT_CONFIG)
-            .is_file()
-            .then_some(root)
-    } else {
-        runtime
-            .current_dir
-            .as_deref()
-            .and_then(config::project::find_root)
-            .map(std::path::Path::to_path_buf)
+    let user = match App::load_user_config(&runtime) {
+        Ok(config) => config,
+        Err(error) => return app::startup_error(&output, &error),
     };
-    let mut user_config = None;
-    if cli.workspace.is_some()
-        || commands::workspace::catalog_scope(&cli.command)
-        || ((explicit.is_none() || project_root.is_some())
-            && commands::workspace::implicit_scope(cli))
-    {
-        let config = match App::load_user_config(&runtime) {
-            Ok(config) => config,
-            Err(error) => return app::startup_error(&output, &error),
-        };
-        match commands::workspace::select(cli, &config, &runtime, project_root.as_deref()) {
-            Ok(Some(workspace)) => {
-                return match commands::workspace::run(cli, &workspace, &config, &runtime, &output) {
-                    Ok(code) => code,
-                    Err(error) => app::command_error(&output, &error),
-                };
-            }
-            Ok(None) => user_config = Some(config),
-            Err(error)
-                if commands::workspace::catalog_scope(&cli.command) && cli.workspace.is_none() =>
-            {
-                return app::startup_error(&output, &error);
-            }
-            Err(error) => return app::command_error(&output, &error),
-        }
-    }
-    let app = match App::from_cli(cli, runtime, user_config, project_root.as_deref()) {
+    let app = match App::from_cli(cli, runtime, user.clone()) {
         Ok(app) => app,
-        Err(e) => return app::startup_error(&output, &e),
+        Err(error) => return app::startup_error(&output, &error),
     };
+    if commands::workspace::uses_catalog(&cli.command, &app.config) {
+        let result = config::workspace::Workspace::load(&user, &app.config).and_then(|workspace| {
+            commands::workspace::run(cli, &workspace, &user, &app.config, &output)
+        });
+        return match result {
+            Ok(code) => code,
+            Err(error) => app::command_error(&output, &error),
+        };
+    }
 
     let command_ctx = CommandContext::new(&app.config, &app.output);
     match dispatch(cli, &command_ctx) {

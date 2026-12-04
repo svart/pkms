@@ -2,9 +2,8 @@ use super::{analytics, catalog, links};
 use crate::{
     cli::ServeArgs,
     commands::serve::announce_start,
-    config::{Config, project::ProjectConfig, workspace::Workspace},
+    config::{ResolvedConfig, workspace::Workspace},
     editor,
-    environment::RuntimeInputs,
     output::OutputContext,
 };
 use anyhow::Result;
@@ -120,7 +119,7 @@ impl LinkedView for View<'_> {
         for source in &self.workspace.sources {
             entries.extend(pkms_db::project::inventory_with_rules(
                 &source.root,
-                &source.include_paths,
+                &[],
                 &source.ignore_patterns,
             )?);
         }
@@ -136,17 +135,13 @@ impl LinkedView for View<'_> {
 
 pub(super) fn serve(
     workspace: &Workspace,
-    config: &Config,
-    runtime: &RuntimeInputs,
+    config: &ResolvedConfig,
     args: &ServeArgs,
     output: &OutputContext,
 ) -> Result<()> {
     let root = &workspace.sources[0].root;
-    let mut resolved = config
-        .clone()
-        .resolve(Some(root.clone()), runtime.clone())?;
-    ProjectConfig::load(root)?.apply(&mut resolved);
-    let config = resolved.web_command_config();
+    let runtime = config.runtime_inputs();
+    let config = config.web_command_config();
 
     let mut target = None;
     let mut initial_line = None;

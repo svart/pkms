@@ -13,7 +13,12 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
     fs::create_dir_all(root.join("all-scenario/nested/.git")).unwrap();
     fs::write(
         root.join("config/pkms.toml"),
-        "default_project = \"../notes\"\nignore_patterns = [\"ignored-*\"]\n[links]\nphd = \"../phd\"\nall-scenario = \"../all-scenario\"\n",
+        r#"default_project = "../notes""#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("notes/.pkms.toml"),
+        "ignore_patterns = [\"ignored-*\"]\n[links]\nphd = \"../phd\"\nall-scenario = \"../all-scenario\"\n",
     )
     .unwrap();
     fs::write(
@@ -55,7 +60,7 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
     };
 
     let info = run("notes", &["info"]);
-    assert_eq!(info["home"], "pkms");
+    assert_eq!(info["home"], "notes");
     assert_eq!(info["sources"].as_array().unwrap().len(), 3);
     let info = run("phd", &["info"]);
     assert_eq!(info["home"], "phd");
@@ -67,8 +72,8 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
     let info = run("all-scenario/nested", &["info"]);
     assert_eq!(info["home"], "all-scenario");
     assert_eq!(info["sources"].as_array().unwrap().len(), 1);
-    let info = run("phd", &["--workspace", "pkms", "info"]);
-    assert_eq!(info["home"], "pkms");
+    let info = run("phd", &["--project", "../notes", "info"]);
+    assert_eq!(info["home"], "notes");
     let results = run("phd", &["query", "--title", "Shared result"]);
     assert_eq!(results["total_results"], 3);
     let results = run("all-scenario", &["query", "--title", "Shared result"]);
@@ -105,10 +110,10 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
 
     let results = run("notes", &["query", "--title", "Personal handbook"]);
     assert_eq!(results["total_results"], 1);
-    assert_eq!(results["results"][0]["ref"], "pkms:handbook.md");
+    assert_eq!(results["results"][0]["ref"], "notes:handbook.md");
     let clean = run("notes", &["check", "--file-links", "--id-links"]);
     assert_eq!(clean["healthy"], true);
-    for (name, source) in [("notes", "pkms"), ("phd", "phd")] {
+    for (name, source) in [("notes", "notes"), ("phd", "phd")] {
         let doc = run(
             "notes",
             &["get", &format!("{source}:related.org"), "--links"],
@@ -118,7 +123,7 @@ fn workspace_links_use_local_configs_and_visit_each_directory_once() {
         assert_eq!(target["title"], format!("Owner in {name}"));
         assert_eq!(target["uuid"], repeated_id);
     }
-    let handbook = run("notes", &["get", "pkms:handbook.md", "--links"]);
+    let handbook = run("notes", &["get", "notes:handbook.md", "--links"]);
     assert_eq!(
         handbook["links"][0]["target"]["ref"],
         "all-scenario:scenario.md"
@@ -222,45 +227,28 @@ fn workspace_info_follows_directed_imports_through_cycles_and_diamonds() {
     for name in ["personal", "phd", "breeze", "other"] {
         fs::create_dir(dir.path().join(name)).unwrap();
     }
-    fs::write(
-        dir.path().join("pkms.toml"),
-        r#"
-[sources.personal]
-root = "personal"
-[sources.phd]
-root = "phd"
-kind = "project"
-[sources.breeze]
-root = "breeze"
-kind = "project"
-[sources.other]
-root = "other"
-[sources.missing]
-root = "missing"
-
-[workspaces.personal]
-home = "personal"
-imports = ["phd", "breeze"]
-[workspaces.phd]
-home = "phd"
-imports = ["personal", "breeze"]
-[workspaces.breeze]
-home = "breeze"
-imports = ["breeze"]
-[workspaces.other]
-home = "other"
-imports = ["breeze"]
-[workspaces.missing]
-home = "missing"
-"#,
-    )
-    .unwrap();
+    for (name, links) in [
+        (
+            "personal",
+            "[links]\nphd = '../phd'\nbreeze = '../breeze'\n",
+        ),
+        (
+            "phd",
+            "[links]\npersonal = '../personal'\nbreeze = '../breeze'\n",
+        ),
+        ("breeze", "[links]\nbreeze = '.'\n"),
+        ("other", "[links]\nbreeze = '../breeze'\n"),
+    ] {
+        fs::write(dir.path().join(name).join(".pkms.toml"), links).unwrap();
+    }
 
     let info = |name| {
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, dir.path());
         let output = command
-            .args(["--workspace", name, "info", "--output-format", "json"])
+            .arg("--project")
+            .arg(dir.path().join(name))
+            .args(["info", "--output-format", "json"])
             .output()
             .unwrap();
         assert!(
@@ -280,8 +268,8 @@ home = "missing"
             .map(|source| source["name"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
-    assert_eq!(sources("personal"), ["personal", "phd", "breeze"]);
-    assert_eq!(sources("phd"), ["phd", "personal", "breeze"]);
+    assert_eq!(sources("personal"), ["personal", "breeze", "phd"]);
+    assert_eq!(sources("phd"), ["phd", "breeze", "personal"]);
     assert_eq!(sources("other"), ["other", "breeze"]);
     assert_eq!(sources("breeze"), ["breeze"]);
     assert!(info("missing")["sources"][0]["unavailable"].is_string());
@@ -289,8 +277,8 @@ home = "missing"
     configure_test_command(&mut command, dir.path());
     let unavailable = command
         .args([
-            "--workspace",
-            "missing",
+            "--project",
+            dir.path().join("missing").to_str().unwrap(),
             "query",
             "example",
             "--output-format",
@@ -324,24 +312,20 @@ fn workspace_lookup_keeps_org_ids_local_and_search_references_round_trip() {
         .unwrap();
     }
     fs::write(
-        dir.path().join("pkms.toml"),
-        r#"
-[sources.home]
-root = "home"
-[sources.imported]
-root = "imported"
-[workspaces.home]
-home = "home"
-imports = ["imported"]
-[workspaces.imported]
-home = "imported"
-"#,
+        dir.path().join("home/.pkms.toml"),
+        "[links]\nimported = '../imported'\n",
     )
     .unwrap();
+    fs::write(dir.path().join("imported/.pkms.toml"), "").unwrap();
     let command = |workspace| {
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, dir.path());
-        command.args(["--workspace", workspace, "--output-format", "ndjson"]);
+        command.args([
+            "--project",
+            dir.path().join(workspace).to_str().unwrap(),
+            "--output-format",
+            "ndjson",
+        ]);
         command
     };
     let bare = command("home").args(["get", id]).output().unwrap();
@@ -483,35 +467,33 @@ fn workspace_searches_transitive_project_docs_with_source_filters() {
     }"#,
     )
     .unwrap();
+    let bridge = dir.path().join("bridge");
+    fs::create_dir(&bridge).unwrap();
     fs::write(
-        dir.path().join("pkms.toml"),
-        r#"
-[sources.notes]
-root = "notes"
-[sources.project]
-kind = "project"
-root = "project"
-include_paths = ["docs"]
-[sources.notes-alias]
-root = "notes"
-[workspaces.home]
-home = "notes"
-imports = ["bridge", "notes-alias"]
-[workspaces.bridge]
-home = "notes"
-imports = ["project"]
-[workspaces.project]
-home = "project"
-[workspaces.notes-alias]
-home = "notes-alias"
-"#,
+        notes.join(".pkms.toml"),
+        "[links]\nbridge = '../bridge'\nnotes-alias = '.'\n",
+    )
+    .unwrap();
+    fs::write(
+        bridge.join(".pkms.toml"),
+        "[links]\nproject = '../project'\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join(".pkms.toml"),
+        "ignore_patterns = ['excluded.md']\n",
     )
     .unwrap();
     let run = |args: &[&str]| {
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, dir.path());
         let output = command
-            .args(["--workspace", "home", "--output-format", "json"])
+            .args([
+                "--project",
+                notes.to_str().unwrap(),
+                "--output-format",
+                "json",
+            ])
             .args(args)
             .output()
             .unwrap();
@@ -589,8 +571,8 @@ home = "notes-alias"
     configure_test_command(&mut command, dir.path());
     let mut child = command
         .args([
-            "--workspace",
-            "home",
+            "--project",
+            notes.to_str().unwrap(),
             "serve",
             "project:docs/guide.md",
             "--port",
@@ -618,7 +600,6 @@ home = "notes-alias"
         host,
         "/workspace/context?file=project%3Adocs%2Fguide.md&line=7",
     );
-    let alias = http_get(host, "/?file=notes-alias%3Aguide.org");
     let attachment = http_get(
         host,
         "/project-asset?file=notes%3Aguide.org&target=attachment%3Aproof.pdf%3A%3A2",
@@ -665,7 +646,6 @@ home = "notes-alias"
     assert!(!project_page.contains("Excluded evidence"));
     assert!(org_page.contains("project%3Adocs%2Fguide.md"));
     assert!(preview.contains("Separate project passage."));
-    assert!(alias.contains("Shared guide"));
     assert!(org_page.contains("attachment%3Aproof.pdf%3A%3A2#page=2"));
     assert!(attachment.contains("linked attachment"));
     assert!(denied_attachment.contains("404"));
@@ -702,28 +682,19 @@ fn workspace_links_use_the_declaring_source_and_report_cross_source_backlinks() 
     )
     .unwrap();
     fs::write(
-        dir.path().join("pkms.toml"),
-        r#"
-[sources.home]
-root = "home"
-[sources.imported]
-root = "imported"
-[workspaces.home]
-home = "home"
-imports = ["imported"]
-[workspaces.imported]
-home = "imported"
-"#,
+        dir.path().join("home/.pkms.toml"),
+        "[links]\nimported = '../imported'\n",
     )
     .unwrap();
+    fs::write(dir.path().join("imported/.pkms.toml"), "").unwrap();
 
     let run = |workspace, target| {
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, dir.path());
         let output = command
             .args([
-                "--workspace",
-                workspace,
+                "--project",
+                dir.path().join(workspace).to_str().unwrap(),
                 "get",
                 target,
                 "--links",
@@ -764,8 +735,8 @@ home = "imported"
     configure_test_command(&mut command, dir.path());
     let route = command
         .args([
-            "--workspace",
-            "home",
+            "--project",
+            dir.path().join("home").to_str().unwrap(),
             "path",
             "home:target.org",
             "imported:start.org",
@@ -789,7 +760,12 @@ home = "imported"
         let mut command = Command::new(pkms_binary());
         configure_test_command(&mut command, dir.path());
         let output = command
-            .args(["--workspace", workspace, "--output-format", "json"])
+            .args([
+                "--project",
+                dir.path().join(workspace).to_str().unwrap(),
+                "--output-format",
+                "json",
+            ])
             .args(args)
             .output()
             .unwrap();
@@ -906,32 +882,16 @@ fn workspace_retrieval_uses_fresh_visible_passages_from_independent_indexes() {
     .unwrap();
     fs::write(
         project.join(".pkms.toml"),
-        "[rag]\nmode = \"bm25\"\nembedding_provider = \"hash\"\n",
+        "ignore_patterns = ['excluded.md']\n[rag]\nmode = \"bm25\"\nembedding_provider = \"hash\"\n",
     )
     .unwrap();
     fs::write(
-        dir.path().join("pkms.toml"),
-        r#"
-[sources.notes]
-root = "notes"
-rag_db = ".data/pkms-rag.sqlite3"
-[sources.project]
-kind = "project"
-root = "project"
-include_paths = ["docs"]
-[sources.missing]
-root = "missing"
-[workspaces.home]
-home = "notes"
-imports = ["project"]
-[workspaces.project]
-home = "project"
-[workspaces.missing]
-home = "missing"
-"#,
+        notes.join(".pkms.toml"),
+        "[links]\nproject = '../project'\n",
     )
     .unwrap();
     fs::create_dir(dir.path().join("missing")).unwrap();
+    fs::write(dir.path().join("missing/.pkms.toml"), "").unwrap();
     fs::write(
         dir.path().join("missing/guide.org"),
         "#+title: Offline guide\n\nJade evidence without an index.\n",
@@ -966,8 +926,8 @@ home = "missing"
     run(&["--project", project.to_str().unwrap(), "rag", "index"]);
     let query = |budget| {
         serde_json::from_str::<Value>(&run(&[
-            "--workspace",
-            "home",
+            "--project",
+            notes.to_str().unwrap(),
             "rag",
             "retrieve",
             "Aster routing",
@@ -1000,8 +960,8 @@ home = "missing"
     );
     assert!(query("1")["results"].as_array().unwrap().is_empty());
     let paper: Value = serde_json::from_str(&run(&[
-        "--workspace",
-        "home",
+        "--project",
+        notes.to_str().unwrap(),
         "rag",
         "retrieve",
         "Jade evidence",
@@ -1018,8 +978,8 @@ home = "missing"
     assert!(selected.get("uuid").is_none());
     let mut get = command()
         .args([
-            "--workspace",
-            "home",
+            "--project",
+            notes.to_str().unwrap(),
             "get",
             "--from-stdin",
             "--output-format",
@@ -1043,8 +1003,8 @@ home = "missing"
     );
     let mut open = command()
         .args([
-            "--workspace",
-            "home",
+            "--project",
+            notes.to_str().unwrap(),
             "open",
             "--from-stdin",
             "--editor",
@@ -1078,8 +1038,8 @@ home = "missing"
     assert_eq!(changed["sources"][1]["changed_notes"], 1);
 
     let missing: Value = serde_json::from_str(&run(&[
-        "--workspace",
-        "missing",
+        "--project",
+        dir.path().join("missing").to_str().unwrap(),
         "rag",
         "status",
         "--output-format",
@@ -1088,8 +1048,8 @@ home = "missing"
     .unwrap();
     assert_eq!(missing["sources"][0]["index_exists"], false);
     let fallback: Value = serde_json::from_str(&run(&[
-        "--workspace",
-        "missing",
+        "--project",
+        dir.path().join("missing").to_str().unwrap(),
         "rag",
         "retrieve",
         "Jade evidence",
@@ -1145,5 +1105,46 @@ fn shared_graph_preserves_mixed_paths_hubs_orphans_and_mentions() {
             .unwrap()
             .iter()
             .any(|entry| { entry["title"] == "Quiet notebook" && entry.get("uuid").is_none() })
+    );
+}
+
+#[test]
+fn linked_project_names_are_unique_even_when_a_root_has_already_been_visited() {
+    let dir = tempfile::tempdir().unwrap();
+    let roots = dir.path();
+    for name in ["main", "first", "second", "branch"] {
+        fs::create_dir(roots.join(name)).unwrap();
+    }
+    fs::write(
+        roots.join("main/.pkms.toml"),
+        "[links]
+a = '../first'
+b = '../branch'
+visible = '../second'
+",
+    )
+    .unwrap();
+    fs::write(
+        roots.join("branch/.pkms.toml"),
+        "[links]
+a = '../second'
+",
+    )
+    .unwrap();
+    let mut command = Command::new(pkms_binary());
+    configure_test_command(&mut command, roots);
+    let output = command
+        .arg("--project")
+        .arg(roots.join("main"))
+        .args(["info", "--output-format", "json"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("multiple directories named 'a'")
     );
 }

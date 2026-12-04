@@ -19,8 +19,8 @@ navigation. Each root owns the index used by `rag status`, `rag index`, and
 ## Linked workspaces
 
 Use `pkms info` to confirm the active home source and recursive links.
-Use `--workspace NAME` to choose a configured workspace explicitly. Keep
-the same workspace when searching and opening a result.
+Use `--project PATH` to select the home project explicitly. Keep the same
+project selected when searching and opening a result.
 `query --source SOURCE` narrows live search to one source. Use the result's
 `ref` and `line` to open an exact location, or pass NDJSON into
 `get --from-stdin --links`. Use a qualified reference for an imported

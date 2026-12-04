@@ -1,7 +1,7 @@
 use crate::cli::ExtractArgs;
 use crate::command_context::CommandContext;
 use crate::output::OutputContext;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use pkms_db::commands::{
     extract::{self, ExtractOptions, ExtractOutput},
     extract_markdown::{self, LinkedRoot},
@@ -23,22 +23,11 @@ pub fn run(ctx: &CommandContext<'_>, args: &ExtractArgs) -> Result<()> {
     if args.section.contains('#') {
         let runtime = ctx.config().runtime_inputs();
         let user = crate::app::App::load_user_config(runtime)?;
-        let config_dir = runtime
-            .config_dir
-            .as_deref()
-            .context("Could not find XDG config directory")?;
-        let root = config.org.db_root.canonicalize()?;
-        let linked = crate::config::workspace::resolve_linked(
-            &user,
-            config_dir,
-            runtime,
-            None,
-            Some(&root),
-        )?;
-        let linked: Vec<_> = linked
+        let workspace = crate::config::workspace::Workspace::load(&user, ctx.config())?;
+        let linked: Vec<_> = workspace
+            .sources
             .into_iter()
-            .flat_map(|workspace| workspace.sources)
-            .filter(|source| source.root != root)
+            .filter(|source| source.root != ctx.config().db_root)
             .map(|source| LinkedRoot {
                 root: source.root,
                 ignore_patterns: source.ignore_patterns,

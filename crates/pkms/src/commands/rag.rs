@@ -534,18 +534,7 @@ fn resolve_index_sources(
     }
 }
 
-pub(super) fn resolve_embedding_provider_config(
-    config: &ResolvedConfig,
-) -> Result<pkms_rag::EmbeddingProviderConfig> {
-    resolve_embedding_with_defaults(
-        config,
-        None,
-        config.rag_embedding_model(),
-        config.resolve_rag_fastembed_model_dir(),
-    )
-}
-
-pub(super) fn resolve_embedding_with_defaults(
+fn resolve_embedding_with_defaults(
     config: &ResolvedConfig,
     provider: Option<&str>,
     model: Option<&str>,
@@ -708,7 +697,8 @@ mod tests {
             fastembed_model_dir: Some(PathBuf::from("models/bge-small")),
         });
 
-        let provider_config = resolve_embedding_provider_config(&config).expect("config resolves");
+        let provider_config =
+            project_embedding(&config, &ProjectRagConfig::default()).expect("config resolves");
 
         assert_eq!(
             provider_config,
@@ -741,7 +731,8 @@ mod tests {
             fastembed_model_dir: Some(PathBuf::from("config/pkms/models")),
         });
 
-        let provider_config = resolve_embedding_provider_config(&config).expect("config resolves");
+        let provider_config =
+            project_embedding(&config, &ProjectRagConfig::default()).expect("config resolves");
 
         assert_eq!(
             provider_config,
@@ -763,7 +754,8 @@ mod tests {
         config.runtime =
             crate::environment::RuntimeInputs::from_values(&[(RAG_EMBEDDING_PROVIDER_ENV, "hash")]);
 
-        let provider_config = resolve_embedding_provider_config(&config).expect("config resolves");
+        let provider_config =
+            project_embedding(&config, &ProjectRagConfig::default()).expect("config resolves");
 
         assert_eq!(provider_config, pkms_rag::EmbeddingProviderConfig::Hash);
     }
@@ -790,7 +782,8 @@ mod tests {
             "unknown",
         )]);
 
-        let err = resolve_embedding_provider_config(&config).expect_err("provider is rejected");
+        let err = project_embedding(&config, &ProjectRagConfig::default())
+            .expect_err("provider is rejected");
 
         assert!(format!("{err:#}").contains("unsupported embedding provider"));
     }

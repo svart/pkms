@@ -53,8 +53,8 @@ double-clicking its node or using **Search**.
 ## Browse linked sources
 
 ```bash
-pkms --workspace pkms serve --open
-pkms --workspace pkms serve all-scenario:docs/guide.md
+pkms --project ~/Documents/org serve --open
+pkms --project ~/Documents/org serve all-scenario:docs/guide.md
 ```
 
 The viewer uses the workspace's recursive imports on loopback. Its reader,

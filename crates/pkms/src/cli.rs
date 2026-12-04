@@ -99,9 +99,6 @@ pub struct Cli {
     )]
     pub db: Option<PathBuf>,
 
-    #[arg(global = true, long, conflicts_with = "db", value_name = "NAME")]
-    pub workspace: Option<String>,
-
     #[arg(
         global = true,
         long,

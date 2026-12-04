@@ -4,7 +4,7 @@ use crate::{
     commands::{rag, scope},
     config::{
         Config, ResolvedConfig,
-        workspace::{SourceKind, Workspace, WorkspaceSource},
+        workspace::{Workspace, WorkspaceSource},
     },
     environment::RuntimeInputs,
     output::OutputContext,
@@ -104,7 +104,7 @@ pub(super) fn run(
     };
     ensure!(
         index_override.is_none(),
-        "Use rag_db on each workspace source instead of --rag-db"
+        "Use each project's index_dir to select indexes for linked retrieval"
     );
     let home = workspace
         .sources
@@ -120,13 +120,22 @@ pub(super) fn run(
     let mut statuses = Vec::new();
     let mut candidates = Vec::new();
     for (source_order, source) in workspace.sources.iter().enumerate() {
-        let source_config = if source.kind == SourceKind::Project {
-            Config::default()
-        } else {
-            config.clone()
-        }
-        .resolve(Some(source.root.clone()), runtime.clone())?;
-        let plan = IndexPlan::new(source, config, &source_config)?;
+        let source_config = config
+            .clone()
+            .resolve(Some(source.root.clone()), runtime.clone())?;
+        let local = crate::config::project::ProjectConfig::load(&source.root)?.rag;
+        let path = rag::project_index_path(
+            &source.root,
+            local
+                .index_dir
+                .as_deref()
+                .unwrap_or_else(|| Path::new(".data")),
+        )?;
+        let plan = IndexPlan {
+            path,
+            default_mode: local.mode.unwrap_or(RagRetrieveMode::Hybrid),
+            settings: local,
+        };
         let (status, hits) = read_source(
             source,
             &plan,
@@ -192,59 +201,10 @@ pub(super) fn run(
 struct IndexPlan {
     path: PathBuf,
     default_mode: RagRetrieveMode,
-    project: Option<crate::config::project::ProjectRagConfig>,
+    settings: crate::config::project::ProjectRagConfig,
 }
 
 impl IndexPlan {
-    fn new(source: &WorkspaceSource, user: &Config, config: &ResolvedConfig) -> Result<Self> {
-        if source.kind == SourceKind::Project || source.root.join(".pkms.toml").is_file() {
-            let project = crate::config::project::ProjectConfig::load(&source.root)?.rag;
-            let path = source.rag_db.clone().map_or_else(
-                || {
-                    rag::project_index_path(
-                        &source.root,
-                        project
-                            .index_dir
-                            .as_deref()
-                            .unwrap_or_else(|| Path::new(".data")),
-                    )
-                },
-                Ok,
-            )?;
-            return Ok(Self {
-                path,
-                default_mode: project.mode.unwrap_or(RagRetrieveMode::Hybrid),
-                project: Some(project),
-            });
-        }
-        ensure!(
-            source.kind == SourceKind::Org,
-            "Project sources require the web feature"
-        );
-        let primary = source.is_personal
-            || user
-                .db_root
-                .as_deref()
-                .and_then(|path| path.canonicalize().ok())
-                .is_some_and(|root| root == source.root);
-        let path = source
-            .rag_db
-            .clone()
-            .or_else(|| {
-                if primary {
-                    config.resolve_rag_db()
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| source.root.join(pkms_rag::DEFAULT_RAG_DB));
-        Ok(Self {
-            path,
-            default_mode: RagRetrieveMode::Hybrid,
-            project: None,
-        })
-    }
-
     fn embedding(
         &self,
         config: &ResolvedConfig,
@@ -253,18 +213,7 @@ impl IndexPlan {
         if mode == RetrieveMode::Bm25 {
             return Ok(EmbeddingProviderConfig::Hash);
         }
-        if let Some(project) = &self.project {
-            return rag::resolve_embedding_with_defaults(
-                config,
-                project.embedding_provider.as_deref(),
-                project.embedding_model.as_deref(),
-                project
-                    .fastembed_model_dir
-                    .as_ref()
-                    .map(|path| config.resolved_db_root().join(path)),
-            );
-        }
-        rag::resolve_embedding_provider_config(config)
+        rag::project_embedding(config, &self.settings)
     }
 }
 

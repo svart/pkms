@@ -12,7 +12,6 @@ database maintenance workflows, see
 | Flag | Description |
 |------|-------------|
 | `--project PATH` | Path to org-roam database root. Overrides config. |
-| `--workspace NAME` | Select the home source and recursive imports of a configured workspace. |
 | `--output-format FMT` | `text`, `json`, or `ndjson`. |
 
 ## Linked workspaces
@@ -25,7 +24,7 @@ directory.
 
 ```bash
 pkms info
-pkms --workspace pkms query "workflow" --source all-scenario
+pkms --project ~/Documents/org query "workflow" --source all-scenario
 pkms get all-scenario:docs/guide.md --links
 pkms validate all-scenario:docs/guide.md
 pkms check --file-links

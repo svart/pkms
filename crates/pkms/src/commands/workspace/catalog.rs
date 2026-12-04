@@ -189,9 +189,8 @@ fn read_project<'a>(
     source: &'a WorkspaceSource,
     documents: &mut Vec<Document<'a>>,
 ) -> Result<Project> {
-    let project =
-        Project::scan_with_rules(&source.root, &source.include_paths, &source.ignore_patterns)
-            .with_context(|| format!("Cannot scan project source '{}'", source.name))?;
+    let project = Project::scan_with_rules(&source.root, &[], &source.ignore_patterns)
+        .with_context(|| format!("Cannot scan project source '{}'", source.name))?;
     for doc in project.corpus() {
         let path = source.root.join(doc.path);
         if !source.includes(&path) {
@@ -324,10 +323,6 @@ pub(super) fn target_parts<'a>(workspace: &'a Workspace, target: &'a str) -> (&'
 
 impl WorkspaceSource {
     pub(super) fn includes(&self, path: &Path) -> bool {
-        self.include_paths.is_empty()
-            || self.include_paths.iter().any(|prefix| {
-                path.strip_prefix(&self.root)
-                    .is_ok_and(|relative| relative.starts_with(prefix))
-            })
+        path.starts_with(&self.root)
     }
 }

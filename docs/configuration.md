@@ -157,69 +157,38 @@ keyboard-interactive prompts are never attempted.
 
 ## Linked workspaces
 
-Put the personal database's outgoing links in `~/.config/pkms.toml`.
-Each entry maps a source name to a local workspace directory.
+Declare outgoing links in each project's root `.pkms.toml`. For example,
+the personal project at `~/Documents/org/.pkms.toml` can link to two others:
 
 ```toml
-default_project = "/home/user/Documents/org"
-
 [links]
 phd = "~/work/phd"
 all-scenario = "~/work/all-scenario"
 ```
 
-A project declares its own outgoing links in its root `.pkms.toml`. For
-example, `~/work/phd/.pkms.toml` can link back to the personal database and
-to all-scenario.
+A linked project can declare its own outgoing links. For example, at
+`~/work/phd/.pkms.toml`:
 
 ```toml
 [links]
-pkms = "~/Documents/org"
+org = "~/Documents/org"
 all-scenario = "../all-scenario"
 ```
 
 Paths can be absolute, start with `~/`, or be relative to the file that
-declares them. PKMS follows the links recursively and visits each canonical
-directory once, including when links form a cycle or use symbolic links.
-A source name must identify a single directory in the selected workspace.
-A project with no outgoing links can omit the table. Links to the personal
-`db_root` use the settings in `pkms.toml`; projects keep their RAG settings
-in their own `.pkms.toml`. Linked CLI reads, including `check` and
-`validate`, scan Markdown and Org in project sources with the default build.
-The same linked inventory also scans Markdown in the configured personal
-root. Discovery honors ignore files inside each root and the root's
-`ignore_patterns` filename globs. A local `.pkms.toml` can set those globs
-for its owning root. For the configured personal root, the user config
-provides the globs when the local config omits them.
-
-The foreground viewer uses the `web` feature.
-
-For [supported commands](commands.md#linked-workspaces), PKMS selects the
-nearest directory with `.pkms.toml`. It uses that root's alias from the user
-links when available, or its directory name. If no local config is found, PKMS
-can also select an enclosing project named in the user links. Otherwise, the user `[links]`
-table enables the personal workspace. Run `pkms info` to see the effective
-sources and the chain by which PKMS reached each one.
-
-Use `--workspace pkms` or `--workspace NAME` with a name from the user links
-to select a workspace explicitly. `--project` and `PKMS_PROJECT_ROOT`
-bypass automatic workspace selection. For example, use `pkms --project PATH check`
-to check only that Org database. Indexing and mutations operate on a single
-owning source.
-
-The `[sources.NAME]` and `[workspaces.NAME]` registry is also supported for
-explicit `--workspace` selection. Each registered source sets `root` and
-can set `kind` (`org` or `project`), `include_paths`, `ignore_patterns`,
-or `rag_db`. Each registered workspace sets `home` and optional `imports`.
+declares them. PKMS follows links recursively and visits each canonical
+directory once. An alias identifies one source in the selected catalog.
+Each root owns its scan rules and index settings. Read commands can use the
+linked catalog. Indexing and edits operate on the selected owning project.
+Run `pkms info` to see the active root, sources, and how each was reached.
 
 ```sh
 pkms query "research model"
-pkms --workspace pkms query "research model" --source phd
-pkms --workspace phd resolve --title "research model"
-pkms --workspace phd get all-scenario:docs/guide.md
+pkms --project ~/Documents/org query "research model" --source phd
+pkms --project ~/work/phd resolve --title "research model"
+pkms --project ~/work/phd get all-scenario:docs/guide.md
 pkms query "research model" --output-format ndjson | pkms get --from-stdin
-pkms --workspace pkms get pkms:topic.org --links
-pkms --workspace phd open all-scenario:docs/guide.md
+pkms --project ~/work/phd open all-scenario:docs/guide.md
 ```
 
 Bare Org IDs and relative paths on the command line resolve in the workspace's

@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "InfoOutput",
   "type": "object",
+  "allOf": [{ "$ref": "workspace.json#/definitions/info" }],
   "additionalProperties": true,
   "properties": {
     "config": {

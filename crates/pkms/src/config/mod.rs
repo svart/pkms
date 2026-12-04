@@ -27,12 +27,6 @@ pub struct Config {
     pub tasks: Option<TaskConfig>,
     pub agenda: Option<AgendaConfig>,
     pub rag: Option<RagConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) links: Option<workspace::Links>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub(crate) sources: std::collections::BTreeMap<String, workspace::SourceConfig>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub(crate) workspaces: std::collections::BTreeMap<String, workspace::WorkspaceDefinition>,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +130,8 @@ impl Config {
             (db_root, "cli")
         } else if let Some(db_root) = runtime.var_os("PKMS_PROJECT_ROOT").map(PathBuf::from) {
             (db_root, "env")
+        } else if let Some(db_root) = runtime.current_dir.as_deref().and_then(project::find_root) {
+            (db_root.to_owned(), "local")
         } else if let Some(db_root) = &default {
             (db_root.clone(), "config")
         } else {

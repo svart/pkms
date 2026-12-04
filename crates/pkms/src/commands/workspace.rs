@@ -1,10 +1,6 @@
 use crate::{
     cli::{Cli, Command},
-    config::{
-        Config,
-        workspace::{Workspace, resolve_linked},
-    },
-    environment::RuntimeInputs,
+    config::{Config, ResolvedConfig, workspace::Workspace},
     output::OutputContext,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -22,108 +18,76 @@ mod retrieval;
 #[cfg(feature = "web")]
 mod web;
 
-pub(crate) fn catalog_scope(command: &Command) -> bool {
-    if matches!(command, Command::Check(args) if args.path_prefix.is_some()) {
-        return true;
-    }
-    #[cfg(feature = "web")]
-    if matches!(command, Command::Serve(_)) {
-        return true;
-    }
-    matches!(
-        command,
-        Command::Query(_)
-            | Command::Resolve(_)
-            | Command::Get(_)
-            | Command::Open(_)
-            | Command::Stats(_)
-            | Command::Orphans(_)
-            | Command::Suggest(_)
-            | Command::Mentions(_)
-            | Command::Path(_)
-    )
-}
-
-pub(crate) fn implicit_scope(cli: &Cli) -> bool {
-    match &cli.command {
+pub(crate) fn uses_catalog(command: &Command, config: &ResolvedConfig) -> bool {
+    let marked = config
+        .db_root
+        .join(crate::config::project::PROJECT_CONFIG)
+        .is_file();
+    match command {
         Command::Info
         | Command::Query(_)
         | Command::Resolve(_)
         | Command::Get(_)
         | Command::Open(_)
         | Command::Path(_)
-        | Command::Validate(_)
         | Command::Stats(_)
         | Command::Orphans(_)
         | Command::Suggest(_)
         | Command::Mentions(_) => true,
-        Command::Check(args) => !args.remote_file_links,
+        Command::Validate(_) => marked,
+        Command::Check(args) => !args.remote_file_links && (marked || args.path_prefix.is_some()),
         #[cfg(not(feature = "rag"))]
-        Command::Tags(_) => true,
+        Command::Tags(_) => marked,
         #[cfg(feature = "rag")]
-        Command::Tags(args) => args.command.is_none(),
+        Command::Tags(args) => marked && args.command.is_none(),
         #[cfg(feature = "rag")]
-        Command::Rag(args) => match &args.command {
-            crate::cli::RagCommand::Status(args) => args.rag_db.is_none(),
-            crate::cli::RagCommand::Search(args) => args.rag_db.is_none(),
-            crate::cli::RagCommand::Retrieve(args) => args.rag_db.is_none(),
-            _ => false,
-        },
+        Command::Rag(args) => {
+            marked
+                && match &args.command {
+                    crate::cli::RagCommand::Status(args) => args.rag_db.is_none(),
+                    crate::cli::RagCommand::Search(args) => args.rag_db.is_none(),
+                    crate::cli::RagCommand::Retrieve(args) => args.rag_db.is_none(),
+                    _ => false,
+                }
+        }
+        #[cfg(feature = "web")]
+        Command::Serve(_) => true,
         _ => false,
     }
-}
-
-pub(crate) fn select(
-    cli: &Cli,
-    config: &Config,
-    runtime: &RuntimeInputs,
-    project_root: Option<&Path>,
-) -> Result<Option<Workspace>> {
-    let config_dir = runtime
-        .config_dir
-        .as_deref()
-        .context("Could not find XDG config directory")?;
-    if cli.workspace.is_none() && catalog_scope(&cli.command) {
-        let root = config
-            .clone()
-            .resolve(
-                cli.db.clone().or_else(|| project_root.map(Path::to_owned)),
-                runtime.clone(),
-            )?
-            .db_root;
-        return resolve_linked(config, config_dir, runtime, None, Some(&root));
-    }
-    if let Some(workspace) = resolve_linked(
-        config,
-        config_dir,
-        runtime,
-        cli.workspace.as_deref(),
-        project_root,
-    )? {
-        return Ok(Some(workspace));
-    }
-    cli.workspace
-        .as_deref()
-        .map(|name| Workspace::resolve(config, name, config_dir))
-        .transpose()
 }
 
 pub(crate) fn run(
     cli: &Cli,
     workspace: &Workspace,
-    config: &Config,
-    runtime: &RuntimeInputs,
+    user: &Config,
+    config: &ResolvedConfig,
     output: &OutputContext,
 ) -> Result<ExitCode> {
-    #[cfg(not(any(feature = "rag", feature = "web")))]
-    let _ = config;
+    #[cfg(not(feature = "rag"))]
+    let _ = user;
+    let runtime = config.runtime_inputs();
     let home = runtime.home_dir.as_deref();
     match &cli.command {
         Command::Info => {
             if output.is_structured() {
-                output.print_structured(workspace)?;
+                #[derive(Serialize)]
+                struct ProjectInfo<'a> {
+                    #[serde(flatten)]
+                    configuration: crate::commands::info::InfoOutput,
+                    #[serde(flatten)]
+                    sources: &'a Workspace,
+                }
+                output.print_structured(&ProjectInfo {
+                    configuration: crate::commands::info::build_output(config),
+                    sources: workspace,
+                })?;
             } else {
-                println!("Workspace {} (home: {})", workspace.name, workspace.home);
+                println!(
+                    "{}",
+                    crate::commands::info::render_text(&crate::commands::info::build_output(
+                        config
+                    ))
+                );
                 for source in &workspace.sources {
                     println!(
                         "  {}: {} via {}",
@@ -150,10 +114,10 @@ pub(crate) fn run(
         Command::Mentions(args) => mentions::run(workspace, args, home, output)?,
         Command::Tags(args) => tags(workspace, args, output)?,
         #[cfg(feature = "rag")]
-        Command::Rag(args) => retrieval::run(workspace, config, runtime, &args.command, output)?,
+        Command::Rag(args) => retrieval::run(workspace, user, runtime, &args.command, output)?,
         #[cfg(feature = "web")]
-        Command::Serve(args) => web::serve(workspace, config, runtime, args, output)?,
-        command => bail!("'{}' does not support --workspace", command.name()),
+        Command::Serve(args) => web::serve(workspace, config, args, output)?,
+        command => bail!("'{}' does not use the project catalog", command.name()),
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -10,9 +10,8 @@ and preserving user note data over background state.
 1. `pkms` parses CLI arguments with `clap`.
 2. The command selects its scope. Single-database commands resolve the Org
    root from `--project`, then `PKMS_PROJECT_ROOT`, then the nearest directory with
-   `.pkms.toml`, then the user config. Supported
-   commands can resolve a linked workspace from an explicit name or the
-   current directory.
+   `.pkms.toml`, then the user config. Supported reads follow links declared
+   in each project's configuration.
 3. `pkms` resolves process environment inputs and passes typed parameters into
    domain crates.
 4. Commands load only the data they need: configuration only, a graph, one
@@ -121,8 +120,8 @@ See [Project documentation](project.md).
 ### Linked Workspaces
 
 `pkms` follows directional links from the home source and visits each
-canonical root once. It combines Org scans and project inventories into
-a source-aware catalog for lookup, link checks, and graph analytics.
+canonical root once. It loads a mixed catalog for lookup, link checks, and
+graph analytics.
 Source-qualified references preserve access to separate ID namespaces.
 The viewer adapter supplies the catalog to `pkms-web` through `LinkedView`.
 Workspace retrieval reads independent indexes and checks passages against

@@ -3,7 +3,6 @@ use crate::config::{Config, ResolvedConfig, project::ProjectConfig};
 use crate::environment::RuntimeInputs;
 use crate::output::OutputContext;
 use anyhow::Result;
-use std::path::Path;
 use std::process::ExitCode;
 
 pub struct App {
@@ -12,23 +11,11 @@ pub struct App {
 }
 
 impl App {
-    pub fn from_cli(
-        cli: &Cli,
-        runtime: RuntimeInputs,
-        user_config: Option<Config>,
-        project_root: Option<&Path>,
-    ) -> Result<Self> {
+    pub fn from_cli(cli: &Cli, runtime: RuntimeInputs, user: Config) -> Result<Self> {
         let output = OutputContext {
             format: cli.output_format.clone().unwrap_or(OutputFormat::Text),
         };
-        let user = match user_config {
-            Some(config) => config,
-            None => Self::load_user_config(&runtime)?,
-        };
-        let mut config = user.resolve(
-            cli.db.clone().or_else(|| project_root.map(Path::to_owned)),
-            runtime,
-        )?;
+        let mut config = user.resolve(cli.db.clone(), runtime)?;
         let local = ProjectConfig::load(&config.db_root)?;
         local.apply(&mut config);
         tracing::debug!(output_format = ?output.format, "app initialized");

@@ -96,11 +96,11 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["name", "root", "kind", "via"],
+            "required": ["name", "root", "ignore_patterns", "via"],
             "properties": {
               "name": { "type": "string" },
               "root": { "type": "string" },
-              "kind": { "enum": ["org", "project"] },
+              "ignore_patterns": { "type": "array", "items": { "type": "string" } },
               "via": { "type": "array", "items": { "type": "string" } },
               "unavailable": { "type": "string" }
             }
