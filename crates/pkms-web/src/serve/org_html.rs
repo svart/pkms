@@ -36,11 +36,15 @@ pub(super) fn render_project_org_body(
     node: &Node,
     document: &Document,
     content: &str,
+    requested_line: Option<usize>,
 ) -> String {
     let mut renderer = OrgBodyRenderer::new(graph, config, node, content);
     renderer.context.document = Some(document);
     if content == document.content {
         renderer.source_anchors = Some(&document.source_anchors);
+        renderer.requested_line = requested_line.filter(|line| {
+            !document.source_anchors.contains(line) && !renderer.headings_by_line.contains_key(line)
+        });
     }
     renderer.render()
 }
@@ -54,6 +58,7 @@ struct OrgBodyRenderer<'a> {
     list_stack: Vec<ListFrame>,
     pending_caption: Option<String>,
     source_anchors: Option<&'a std::collections::BTreeSet<usize>>,
+    requested_line: Option<usize>,
 }
 
 impl<'a> OrgBodyRenderer<'a> {
@@ -79,6 +84,7 @@ impl<'a> OrgBodyRenderer<'a> {
             list_stack: Vec::new(),
             pending_caption: None,
             source_anchors: None,
+            requested_line: None,
         }
     }
 
@@ -89,7 +95,9 @@ impl<'a> OrgBodyRenderer<'a> {
             let next = self.render_line(i);
             if let Some(anchors) = self.source_anchors {
                 let mut markers = String::new();
-                for line in anchors.range(i + 1..=next) {
+                let range = i + 1..=next;
+                let requested = self.requested_line.filter(|line| range.contains(line));
+                for line in anchors.range(range).copied().chain(requested) {
                     let _ = write!(
                         markers,
                         "<span id=\"h-{line}\" class=\"project-line-anchor\"></span>"

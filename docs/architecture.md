@@ -1,6 +1,6 @@
 # Architecture
 
-`pkms` is a local-first CLI over Org notes and project documents. A normal invocation
+`pkms` is a local-first CLI for projects containing Org and Markdown documents. A normal invocation
 resolves configuration, scans files, computes one result, prints to stdout, and
 exits. The design favors predictable command-line behavior, parseable output,
 and preserving user note data over background state.
@@ -46,7 +46,7 @@ The dependency direction is intentionally one-way:
 - `pkms-db`, `pkms-rag`, `pkms-task`, and `pkms-web` may depend on `pkms-org`.
 - `pkms` and `pkms-rag` use the leaf `pkms-tokens` crate.
 - `pkms-db` and `pkms-web` use `pkms-md` for Markdown parsing.
-- `pkms-web` uses the mixed document inventory and resolver from `pkms-db`.
+- `pkms-rag` and `pkms-web` use the mixed document inventory from `pkms-db`.
 - Leaf crates have no dependencies on other PKMS crates.
 - Domain crates must not depend on `pkms` or on each other unless the boundary
   check explicitly allows it.
@@ -79,8 +79,8 @@ Reusable behavior belongs in domain crates:
   policy.
 - RAG indexing, embedding, storage, search, retrieval, and API behavior go in
   `pkms-rag`; callers use `RagIndex` rather than SQLite connections.
-- Project document discovery and link resolution, web rendering, and HTTP
-  routes for `pkms serve` go in `pkms-web`.
+- Mixed document discovery and link resolution go in `pkms-db`. Web rendering
+  and viewer routes go in `pkms-web`.
 
 ## Public Facades
 
@@ -146,17 +146,20 @@ Syntect, and preview behavior live in `pkms-web`. See [Web Viewer](web.md).
 
 ### RAG Retrieval
 
-`pkms rag` is compiled only with `--features rag`. It uses `pkms-rag` to export
-notes through `pkms-org`, chunk them, embed chunks, persist a local SQLite
-retrieval index, search with FTS, retrieve with BM25/dense/hybrid scoring, and
-serve a foreground local HTTP API/UI. See [RAG Retrieval](rag.md).
+`pkms rag` is compiled only with `--features rag`. CLI and HTTP builds export the
+mixed inventory from `pkms-db`, preserve native Org metadata, and write one
+SQLite index per project. `pkms-rag` owns chunking, embeddings, SQLite storage,
+BM25, dense and hybrid retrieval, and the foreground HTTP API. With `web`
+enabled, the loopback RAG UI opens citations in the shared project viewer.
+See [RAG Retrieval](rag.md).
 
 ## Output Contracts
 
 User-facing commands should support `--output-format json` unless their command
 contract explicitly documents a text-only exception, such as `pkms rag index`.
 Stream-like commands should support `ndjson` when practical. NDJSON producers
-emit one JSON object per line, usually with `uuid`; consumers read targets from
+emit one JSON object per line. Mixed document results carry a qualified `ref`
+and include `uuid` when the target has an Org ID. Consumers read targets from
 stdin via automatic pipe detection or `--from-stdin`.
 
 See [JSON and NDJSON Output](json-output.md) and [Pipelining](pipelining.md).

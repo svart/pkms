@@ -607,12 +607,13 @@ fn render_project_response(
         generation,
         line,
     );
-    let page = render_project_html(state.graph, state.config, project, document);
+    let location = line.and_then(|line| document.location_line(line));
+    let page = render_project_html(state.graph, state.config, project, document, location);
     HttpResponse::html(workspace::reader(
         &page,
         Some(&base),
         Some(&document.id),
-        line.and_then(|line| document.location_line(line)),
+        location,
         stale_location(generation, query),
         Some(&editor),
     ))

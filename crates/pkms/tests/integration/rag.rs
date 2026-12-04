@@ -1098,6 +1098,11 @@ RAG result titles open the rendered note viewer.
     assert!(response.contains("data-preview-url=\"/preview\""));
     assert!(response.contains("Open in Emacs"));
 
+    let org_citation = http_get(host_port, "/?path=roam%2Frag-viewer.org&line=7");
+    assert!(org_citation.contains("HTTP/1.1 200 OK"));
+    assert!(org_citation.contains("data-section=\"h-7\""));
+    assert!(org_citation.contains("id=\"h-7\" class=\"project-line-anchor\""));
+
     let reader = "/?path=guide+%2B+notes.md&line=5";
     let response = http_get(host_port, reader);
     assert!(response.contains("HTTP/1.1 200 OK"), "{response}");

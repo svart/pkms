@@ -3,15 +3,17 @@
 `crates/pkms-web` owns the local viewer used
 by `pkms serve`. It provides a browser reader, launcher, and interactive graph
 through a foreground HTTP server. Loopback routes share a versioned in-memory
-snapshot. The embedded RAG reader uses the rendering facade.
+snapshot. The embedded RAG reader uses the same catalog and routes. A result
+opens its Org source line or Markdown section, with the original source line
+available to the editor.
 
 ## Responsibilities
 
 - Render the mixed project catalog from the umbrella crate's `LinkedView`
   adapter. Refresh discovered documents, links, and diagnostics in one
   generation using source-qualified destinations.
-- Resolve the initial Org target from UUID, path, or title, or a standalone Org
-  or Markdown target from any readable file path.
+- Display the initial project document or section selected by the CLI.
+  Render an explicitly opened external Org or Markdown file directly.
 - Render org content to HTML, including headings, lists, tables, planning
   badges, tags, source blocks, persisted Babel result panels, inline formatting,
   formulas, and links.
@@ -62,8 +64,8 @@ snapshot. The embedded RAG reader uses the rendering facade.
   changes. Derived state stays in memory.
 - Local `file:` and `attachment:` targets are served only when the rendered
   note declares the exact link.
-- File targets must resolve under the database root; attachment targets must
-  resolve under supported org-attach roots.
+- Project assets must resolve under the owning project's root. Attachment
+  targets must resolve under supported org-attach roots.
 - Internal `id:` links navigate through the viewer instead of exposing raw
   filesystem paths.
 - External files are served only when they match the canonical startup target;

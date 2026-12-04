@@ -87,10 +87,11 @@ pub(super) fn render_project_html(
     config: &WebConfig,
     project: &Project,
     document: &Document,
+    requested_line: Option<usize>,
 ) -> String {
     let (body, contents, has_heading, body_class) = match document.format {
         Format::Org => (
-            project_org_body(graph, config, document, &document.content),
+            project_org_body(graph, config, document, &document.content, requested_line),
             render_contents_panel(config, &document.content),
             false,
             "org-file-body",
@@ -175,7 +176,7 @@ pub(super) fn render_project_context(
         std::borrow::Cow::Borrowed(document.content.as_str())
     };
     Some(match document.format {
-        Format::Org => project_org_body(graph, config, document, &content),
+        Format::Org => project_org_body(graph, config, document, &content, None),
         Format::Markdown => {
             render_markdown_with_links(&content, &|target| {
                 project_markdown_destination(document, target)
@@ -191,9 +192,10 @@ fn project_org_body(
     config: &WebConfig,
     document: &Document,
     content: &str,
+    requested_line: Option<usize>,
 ) -> String {
     let node = standalone_org_node(&document.path, &document.content);
-    render_project_org_body(graph, config, &node, document, content)
+    render_project_org_body(graph, config, &node, document, content, requested_line)
 }
 
 fn project_markdown_destination(document: &Document, target: &str) -> String {
