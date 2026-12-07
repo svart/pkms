@@ -147,6 +147,7 @@ result, Enter to open it, and Escape to return to the reader.
 | Input | Result |
 | --- | --- |
 | `routing` | Search titles, aliases, headings, tags, and note text together. |
+| `4ac1657d-c10c-4c1a-86ff-3ee49be5326d` | Find an Org note by its full `:ID:` within the active search scope. |
 | `#network routing` | Search for routing in destinations tagged network. Multiple tags combine with AND. |
 | `title:routing`, `heading:routing`, `text:routing` | Limit a query to one field. The launcher also provides scope buttons. |
 | `@all`, `@notes`, `@headings`, `@text`, `@tags`, `@local` | Select All, Notes, Headings, Text, Tags, or In this note. The first scope token sets the scope. Later tokens are searched as text. |

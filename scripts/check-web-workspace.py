@@ -152,6 +152,8 @@ def exercise(app, browser, root, screenshots):
       return label.right < all.left && label.top < all.bottom && all.top < label.bottom
         && close.top === all.top && close.height === all.height;
     """)
+    search(note_id(1), "All")
+    assert inspect(f"return {selected}.querySelector('.result-title').textContent;") == "Routing notes"
     search("@tags field", "Tags")
     assert inspect(f"return {selected}.querySelector('.result-title').textContent;") == "#field"
     search("@text", "Text")

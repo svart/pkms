@@ -947,6 +947,13 @@ fn test_serve_workspace_search_graph_and_refresh() {
             )
             .unwrap()
         };
+        let matches = search("/workspace/search?q=BBBBBBBB-BBBB-4BBB-BBBB-BBBBBBBBBBBB");
+        assert!(!matches.is_empty(), "Expected an exact note ID match");
+        assert_eq!(matches[0]["kind"], "Note");
+        assert_eq!(matches[0]["title"], "Note B");
+        let note_reader = http_get(host, matches[0]["href"].as_str().unwrap());
+        assert!(note_reader.contains("<h1>Note B</h1>"));
+
         let matches = search(phrase);
         assert_eq!(matches.len(), 1, "{matches:?}");
         assert_eq!(matches[0]["kind"], "Heading");

@@ -1,5 +1,6 @@
 use super::inline::{percent_encode, strip_org_emphasis};
 use super::project::{self, Format, Project, RelationKind};
+use pkms_org::NoteId;
 use pkms_org::graph::Graph;
 use pkms_org::parser::{Link, inherited_heading_tags, strip_org_links};
 use serde::Serialize;
@@ -35,6 +36,7 @@ struct Entry {
     destination: Destination,
     text: String,
     original: Option<String>,
+    note_ids: Box<[NoteId]>,
     tags: Arc<[String]>,
     note: Arc<str>,
 }
@@ -198,7 +200,7 @@ impl Navigation {
                 source: None,
                 level: None,
             };
-            navigation.add_entry(&location, "Note", &title_match);
+            navigation.add_entry(&location, "Note", &title_match, &parsed.uuids);
             let mut heading_stack: Vec<(usize, &str)> = Vec::new();
             let mut graph_parents: Vec<(usize, &str)> = Vec::new();
             let mut start = 1;
@@ -244,7 +246,7 @@ impl Navigation {
                     .collect::<Vec<_>>()
                     .join(" / ")
                     .into();
-                navigation.add_entry(&location, "Heading", &heading.title);
+                navigation.add_entry(&location, "Heading", &heading.title, &[]);
                 if let Some(id) = heading_id {
                     if let Some(parent) = graph_parents
                         .last()
@@ -343,7 +345,12 @@ impl Navigation {
                     searchable.push_str(alias);
                 }
             }
-            navigation.add_entry(&location, "Note", &searchable);
+            navigation.add_entry(
+                &location,
+                "Note",
+                &searchable,
+                document.org().map_or(&[], |parsed| parsed.uuids.as_slice()),
+            );
             let mut start = 1;
             let mut lines = document.content.lines();
             let mut parents: Vec<(usize, &str, Option<String>)> = Vec::new();
@@ -396,7 +403,7 @@ impl Navigation {
                         graph_id = Some(id);
                     }
                 }
-                navigation.add_entry(&location, "Heading", &section.title);
+                navigation.add_entry(&location, "Heading", &section.title, &[]);
                 parents.push((section.level, &section.title, graph_id));
             }
             if document.format == Format::Text {
@@ -405,7 +412,7 @@ impl Navigation {
                     .filter(|(_, line)| !line.trim().is_empty())
                 {
                     location.href = section_href(&base, index + 1, generation).into();
-                    navigation.add_entry(&location, "Text", line);
+                    navigation.add_entry(&location, "Text", line, &[]);
                 }
             } else {
                 navigation.add_passages(lines, &location);
@@ -450,7 +457,13 @@ impl Navigation {
         }
     }
 
-    fn add_entry(&mut self, location: &SearchLocation, kind: &'static str, searchable: &str) {
+    fn add_entry(
+        &mut self,
+        location: &SearchLocation,
+        kind: &'static str,
+        searchable: &str,
+        note_ids: &[NoteId],
+    ) {
         for tag in location.tags.iter() {
             self.tags.entry(tag.clone()).or_insert_with(|| Destination {
                 title: format!("#{tag}").into(),
@@ -474,6 +487,7 @@ impl Navigation {
             },
             text,
             original,
+            note_ids: note_ids.into(),
             tags: Arc::clone(&location.tags),
             note: Arc::clone(&location.note),
         });
@@ -498,7 +512,7 @@ impl Navigation {
                 continue;
             }
             if line.is_empty() && !passage.is_empty() {
-                self.add_entry(location, "Text", &strip_org_emphasis(&passage));
+                self.add_entry(location, "Text", &strip_org_emphasis(&passage), &[]);
                 passage.clear();
             }
             if !line.starts_with("#+") && !line.is_empty() {
@@ -509,7 +523,7 @@ impl Navigation {
             }
         }
         if !passage.trim().is_empty() {
-            self.add_entry(location, "Text", &strip_org_emphasis(&passage));
+            self.add_entry(location, "Text", &strip_org_emphasis(&passage), &[]);
         }
     }
 
@@ -581,6 +595,15 @@ impl Navigation {
                 {
                     continue;
                 }
+                if !full_text.is_empty()
+                    && entry
+                        .note_ids
+                        .iter()
+                        .any(|id| id.as_str().eq_ignore_ascii_case(&full_text))
+                {
+                    scored.push((0, &entry.destination, entry.text.as_str(), None));
+                    continue;
+                }
                 let is_text = entry.destination.kind == "Text";
                 let score = if is_text {
                     40
@@ -611,7 +634,8 @@ impl Navigation {
                         rank = 0;
                     }
                     let passage = is_text.then(|| entry.original.as_deref().unwrap_or(text));
-                    scored.push((rank, &entry.destination, text, passage));
+                    // Rank zero is reserved for exact note IDs.
+                    scored.push((rank + 1, &entry.destination, text, passage));
                 }
             }
         }
