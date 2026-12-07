@@ -152,6 +152,53 @@ fn note_viewer_rejects_external_paths_without_a_matching_startup_target() {
 }
 
 #[test]
+fn renders_multiline_table_el_cells_in_one_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    fs::write(
+        root.join("table.org"),
+        r#":PROPERTIES:
+:ID:       aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa
+:END:
+#+title: Tables
+
++------------+---------------------------------+
+| Stage      | Responsibility                  |
++------------+---------------------------------+
+| Run        | 中 | *launch the                |
+|            | workload*                       |
++------------+---------------------------------+
+| Collect    | Save logs.                      |
++------------+---------------------------------+
+Text after the table.
+
+| Ordinary | Table |
+|----------+-------|
+| One      | Two   |
+"#,
+    )
+    .unwrap();
+    let viewer = OrgFixtureViewer::new(web_config(root)).unwrap();
+    let response = viewer
+        .respond(&ViewerRequest {
+            method: ViewerMethod::Get,
+            path: "/".to_string(),
+            query: Some("id=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".to_string()),
+        })
+        .unwrap();
+    let html = String::from_utf8(response.body).unwrap();
+
+    assert_eq!(response.status, 200);
+    assert_eq!(html.matches("<table>").count(), 2);
+    assert!(
+        html.contains("<tr><td>Run</td><td>中 | <strong>launch the workload</strong></td></tr>")
+    );
+    assert!(html.contains("<tr><td>Collect</td><td>Save logs.</td></tr>"));
+    assert!(html.contains("<p>Text after the table.</p>"));
+    assert!(html.contains("<tr><td>One</td><td>Two</td></tr>"));
+}
+
+#[test]
 fn renders_persisted_org_results_by_shape() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();

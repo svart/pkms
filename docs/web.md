@@ -222,7 +222,8 @@ below the cursor near the top edge. The browser saves both settings.
 - Hover previews for internal note links.
 - Org tables, lists, tags, TODO states, priorities, planning badges, inline
   markup, source blocks, syntax highlighting, and static KaTeX formula HTML.
-  Inline formulas follow the surrounding text size.
+  Rectangular `table.el` tables render as one table, with wrapped lines joined
+  within each cell. Inline formulas follow the surrounding text size.
 - Persisted Org Babel results as result panels paired with their source blocks.
   Fixed-width output drops Org's leading colon marker, while tables, lists,
   links, drawers, and wrapped results retain their rendered Org shape. The

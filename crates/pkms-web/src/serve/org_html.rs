@@ -14,7 +14,7 @@ mod lists;
 #[path = "org_html/results.rs"]
 mod results;
 
-use blocks::{read_org_block, render_org_block, render_table};
+use blocks::{read_org_block, read_table_el, render_org_block, render_table, render_table_el};
 use lists::{
     ListFrame, append_list_continuation as append_list_continuation_html, close_lists, list_item,
     render_list_item as render_list_item_html,
@@ -143,6 +143,13 @@ impl<'a> OrgBodyRenderer<'a> {
         }
         if trimmed == r"\[" {
             return self.render_display_math(i);
+        }
+        if trimmed.starts_with("+-")
+            && let Some((rows, next_i)) = read_table_el(&self.lines, i)
+        {
+            self.end_flow_and_drop_caption();
+            self.html.push_str(&render_table_el(&rows, &self.context));
+            return next_i;
         }
         if trimmed.starts_with('|') {
             return self.render_table(i);

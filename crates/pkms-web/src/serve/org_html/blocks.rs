@@ -1,6 +1,7 @@
 use super::super::highlight::highlight_code;
 use super::super::inline::{escape_html, render_display_math, render_formatted_text};
 use super::OrgRenderContext;
+use unicode_width::UnicodeWidthChar;
 
 pub(super) struct OrgBlock<'a> {
     kind: OrgBlockKind,
@@ -205,25 +206,122 @@ pub(super) fn render_table(lines: &[&str], context: &OrgRenderContext<'_>) -> St
         {
             continue;
         }
-        html.push_str("<tr>");
-        for cell in cells {
-            if is_header {
-                html.push_str("<th scope=\"col\">");
-            } else {
-                html.push_str("<td>");
-            }
-            html.push_str(&context.render_inline(cell));
-            if is_header {
-                html.push_str("</th>");
-            } else {
-                html.push_str("</td>");
-            }
-        }
-        html.push_str("</tr>\n");
+        push_table_row(&mut html, cells, is_header, context);
         is_header = false;
     }
     html.push_str("</tbody>\n</table>\n");
     html
+}
+
+pub(super) fn read_table_el(lines: &[&str], start: usize) -> Option<(Vec<Vec<String>>, usize)> {
+    let border = lines[start].trim();
+    let segments = border.strip_prefix('+')?.strip_suffix('+')?;
+    if !segments
+        .split('+')
+        .all(|segment| !segment.is_empty() && segment.bytes().all(|byte| byte == b'-'))
+    {
+        return None;
+    }
+    let boundaries: Vec<_> = border
+        .match_indices('+')
+        .skip(1)
+        .map(|(index, _)| index)
+        .collect();
+    let body = &lines[start + 1..];
+    let length = body
+        .iter()
+        .take_while(|line| {
+            line.trim_start().starts_with('|') || line.trim_start().starts_with("+-")
+        })
+        .count();
+    let (closing, body) = body[..length].split_last()?;
+    if closing.trim() != border {
+        return None;
+    }
+
+    let rows = body
+        .split(|line| line.trim() == border)
+        .map(|row| read_table_el_row(row, &boundaries))
+        .collect::<Option<Vec<_>>>()?;
+    Some((rows, start + 1 + length))
+}
+
+fn read_table_el_row(lines: &[&str], boundaries: &[usize]) -> Option<Vec<String>> {
+    if lines.is_empty() {
+        return None;
+    }
+
+    let mut cells = vec![String::new(); boundaries.len()];
+    for line in lines {
+        let segments = split_table_el_line(line.trim(), boundaries)?;
+        for (cell, text) in cells
+            .iter_mut()
+            .zip(segments)
+            .filter(|(_, text)| !text.is_empty())
+        {
+            if !cell.is_empty() {
+                cell.push(' ');
+            }
+            cell.push_str(text);
+        }
+    }
+    Some(cells)
+}
+
+fn split_table_el_line<'a>(line: &'a str, boundaries: &[usize]) -> Option<Vec<&'a str>> {
+    let line = line.strip_prefix('|')?;
+    // The top border fixes the display columns of the separators. A pipe
+    // inside a cell is text, and wide characters occupy more than one column.
+    let mut chars = line.char_indices().scan(1, |column, (offset, ch)| {
+        let position = *column;
+        *column += ch.width()?;
+        Some((position, offset, ch))
+    });
+    let mut cells = Vec::with_capacity(boundaries.len());
+    let mut start = 0;
+    for &boundary in boundaries {
+        let (column, offset, ch) = chars.find(|&(column, _, _)| column >= boundary)?;
+        if column != boundary || ch != '|' {
+            return None;
+        }
+        cells.push(line[start..offset].trim());
+        start = offset + 1;
+    }
+    (start == line.len()).then_some(cells)
+}
+
+pub(super) fn render_table_el(rows: &[Vec<String>], context: &OrgRenderContext<'_>) -> String {
+    let mut html = String::from("<table>\n<tbody>\n");
+    for (index, row) in rows.iter().enumerate() {
+        push_table_row(
+            &mut html,
+            row.iter().map(String::as_str),
+            index == 0,
+            context,
+        );
+    }
+    html.push_str("</tbody>\n</table>\n");
+    html
+}
+
+fn push_table_row<'a>(
+    html: &mut String,
+    cells: impl IntoIterator<Item = &'a str>,
+    is_header: bool,
+    context: &OrgRenderContext<'_>,
+) {
+    let (open, close) = if is_header {
+        ("<th scope=\"col\">", "</th>")
+    } else {
+        ("<td>", "</td>")
+    };
+    html.push_str("<tr>");
+    for cell in cells {
+        html.push_str(open);
+        html.push_str(&context.render_inline(cell));
+        html.push_str(close);
+    }
+    html.push_str("</tr>\n");
 }
 
 #[cfg(test)]
