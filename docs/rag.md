@@ -17,7 +17,9 @@ The workspace checks indexed paths and content against the current visible
 files before ranking passages. Changed and missing notes are reported by
 source. If an index is missing, keyword and hybrid queries use labeled live
 lexical results for that source. Dense queries require a compatible index.
-Refresh each index by running `pkms rag index` against its owning source.
+Run `pkms rag index` against an owning source to refresh its index. Run
+`pkms rag index --workspace` from the selected project to refresh its index
+and all recursively linked indexes in one invocation.
 
 Results from independent indexes are interleaved by local rank. A workspace
 applies one result limit and one passage token budget. JSON includes

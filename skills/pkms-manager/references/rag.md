@@ -19,8 +19,9 @@ Set `[rag].index_dir` in its `.pkms.toml` to change the directory.
 Status JSON uses the `status` definition in `schemas/workspace.json`.
 Inspect `sources[].missing_notes`, `sources[].changed_notes`, and
 `sources[].outside_scope_notes` for drift. Retrieval checks passages against
-current files before ranking them. Use `pkms rag index` at each owning root
-to refresh affected indexes. Use `sources[].last_indexed_at` to see when each
+current files before ranking them. Use `pkms rag index` at an owning root
+to refresh its index, or `pkms rag index --workspace` to refresh the selected
+root and every recursively linked source. Use `sources[].last_indexed_at` to see when each
 source last completed a rebuild. With `--rag-db`, status describes the
 selected index directly using `schemas/rag-status.json`.
 

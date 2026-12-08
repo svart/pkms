@@ -229,6 +229,7 @@ When built with `--features rag`:
 pkms rag status
 pkms rag ingest retrieval-export.ndjson
 pkms rag index
+pkms rag index --workspace
 pkms rag index --force-rebuild
 pkms rag index --embedding-batch-size 128 --embedding-max-body-chars 8000
 pkms rag search "externalHostname"
@@ -247,8 +248,13 @@ last successful full rebuild in UTC. Default JSON reports each source under
 completed rebuild.
 
 `pkms rag index` rebuilds from the selected project's Org and Markdown
-documents. Use `pkms rag ingest retrieval-export.ndjson` to upsert retrieval
-NDJSON.
+documents. Add `--workspace` to index the selected project and all recursively
+linked projects once each, using their own settings and index paths. Projects
+are processed sequentially. If a project's indexing fails, the command
+continues with the remaining projects and exits nonzero after reporting the
+results. `--workspace` accepts `--force-rebuild` and conflicts with `--rag-db`.
+
+Use `pkms rag ingest retrieval-export.ndjson` to upsert retrieval NDJSON.
 
 `pkms rag index --force-rebuild` builds a fresh SQLite index alongside the current
 index and publishes it after a successful rebuild.

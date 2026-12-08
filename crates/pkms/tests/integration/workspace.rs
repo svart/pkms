@@ -856,6 +856,77 @@ fn workspace_links_use_the_declaring_source_and_report_cross_source_backlinks() 
 
 #[cfg(feature = "rag")]
 #[test]
+fn workspace_index_refreshes_each_root_and_reports_source_failures() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for name in ["notes", "project", "research"] {
+        fs::create_dir(root.join(name)).unwrap();
+        fs::write(
+            root.join(name).join("guide.md"),
+            "# Guide\n\nIndex this document.\n",
+        )
+        .unwrap();
+    }
+    fs::write(
+        root.join("notes/.pkms.toml"),
+        "[links]\nmissing = '../missing'\nproject = '../project'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("project/.pkms.toml"),
+        "[rag]\nindex_dir = 'index'\n[links]\nnotes = '../notes'\nresearch = '../research'\n",
+    )
+    .unwrap();
+    let index = |args: &[&str]| {
+        let mut command = Command::new(pkms_binary());
+        configure_test_command(&mut command, root);
+        command
+            .env("PKMS_RAG_EMBEDDING_PROVIDER", "hash")
+            .current_dir(root.join("notes"))
+            .args(["rag", "index"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let out = index(&[]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(root.join("notes/.data/pkms-rag.sqlite3").is_file());
+    assert!(!root.join("project/index/pkms-rag.sqlite3").exists());
+
+    let out = index(&["--workspace", "--force-rebuild"]);
+    assert!(!out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("Index failed for source 'missing'"),
+        "{stderr}"
+    );
+    assert!(stdout.contains("3 indexed, 1 failed"), "{stdout}");
+    assert!(root.join("project/index/pkms-rag.sqlite3").is_file());
+    assert!(root.join("research/.data/pkms-rag.sqlite3").is_file());
+    assert!(!root.join("missing").exists());
+
+    let out = index(&["--workspace", "--rag-db", "custom.sqlite3"]);
+    assert!(!out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--workspace") && stderr.contains("--rag-db"),
+        "{stderr}"
+    );
+    assert!(!root.join("notes/custom.sqlite3").exists());
+
+    fs::create_dir(root.join("missing")).unwrap();
+    fs::write(root.join("missing/guide.md"), "# Guide\n\nAvailable now.\n").unwrap();
+    let out = index(&["--workspace"]);
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("4 indexed, 0 failed"), "{stdout}");
+    assert!(root.join("missing/.data/pkms-rag.sqlite3").is_file());
+}
+
+#[cfg(feature = "rag")]
+#[test]
 fn workspace_retrieval_uses_fresh_visible_passages_from_independent_indexes() {
     use std::{io::Write, process::Stdio};
     let dir = tempfile::tempdir().unwrap();

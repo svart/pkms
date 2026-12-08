@@ -137,14 +137,16 @@ are resolved under the selected project root. Environment path overrides are use
 | `[rag].fastembed_model_dir` | `PKMS_RAG_FASTEMBED_MODEL_DIR` | - | Local FastEmbed model directory. The environment variable overrides the config value. |
 | - | `PKMS_RAG_EMBEDDING_PROVIDER` | - | Embedding provider: `fastembed` by default, or `hash` for deterministic local tests and fixtures. |
 | - | - | `pkms rag index --embedding-batch-size N` | FastEmbed batch size for one index run. Defaults to `256`. |
+| - | - | `pkms rag index --workspace` | Index the selected project and all recursively linked projects using each project's local settings. |
 | - | - | `pkms rag index --embedding-max-body-chars N` | Maximum body characters included in embedding text for one index run. Defaults to `8000`. |
 | - | - | `pkms rag serve --index-source PATH` | One-run retrieval NDJSON source override for the foreground RAG server. |
 | - | - | `pkms rag serve --host HOST` | RAG HTTP bind host. Defaults to `127.0.0.1`. |
 | - | - | `pkms rag serve --port PORT` | RAG HTTP bind port. Defaults to `7337`. |
 
 `pkms rag index` is text-only. It indexes Org and Markdown in the selected project
-using its local settings. `pkms rag serve` uses that same root by default and
-accepts `--index-source` to rebuild from retrieval NDJSON.
+using its local settings. With `--workspace`, it also indexes linked projects
+using their own local settings. `pkms rag serve` uses the selected root by
+default and accepts `--index-source` to rebuild from retrieval NDJSON.
 
 ## Diagnostics And Output
 

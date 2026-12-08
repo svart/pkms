@@ -270,6 +270,12 @@ pub struct RagIngestArgs {
 #[cfg(feature = "rag")]
 #[derive(Debug, Args)]
 pub struct RagIndexArgs {
+    #[arg(
+        long,
+        conflicts_with = "rag_db",
+        help = "Index the selected project and all linked projects"
+    )]
+    pub workspace: bool,
     #[arg(long, value_name = "PATH", help = "Path to RAG SQLite index")]
     pub rag_db: Option<PathBuf>,
     #[arg(
@@ -1005,6 +1011,7 @@ mod tests {
         index.write_long_help(&mut help).expect("help renders");
         let help = String::from_utf8(help).expect("help is utf8");
 
+        assert!(help.contains("--workspace"));
         assert!(help.contains("--force-rebuild"));
         assert!(help.contains("--rag-db"));
         assert!(help.contains("--embedding-batch-size"));

@@ -19,6 +19,7 @@ use crate::{
     config::{
         Config, ResolvedConfig,
         project::{ProjectConfig, ProjectRagConfig},
+        workspace::Workspace,
     },
     output::OutputContext,
 };
@@ -35,7 +36,7 @@ pub fn run(command_ctx: &CommandContext<'_>, command: &RagCommand, user: &Config
     match command {
         RagCommand::Status(args) => run_status(command_ctx, args),
         RagCommand::Ingest(args) => run_ingest(command_ctx, args),
-        RagCommand::Index(args) => run_index(command_ctx, args),
+        RagCommand::Index(args) => run_index(command_ctx, args, user),
         RagCommand::Search(args) => run_search(command_ctx, args),
         RagCommand::Retrieve(args) => run_retrieve(command_ctx, args),
         RagCommand::Serve(args) => run_serve(command_ctx, args, user),
@@ -65,18 +66,62 @@ fn run_ingest(command_ctx: &CommandContext<'_>, args: &RagIngestArgs) -> Result<
     render_ingest_summary(command_ctx.output(), &summary)
 }
 
-fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()> {
-    if args.output_format.is_some() || command_ctx.output().is_structured() {
+fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs, user: &Config) -> Result<()> {
+    let output = command_ctx.output();
+    if args.output_format.is_some() || output.is_structured() {
         bail!("--output-format is not supported by pkms rag index");
     }
+
     let config = command_ctx.config();
+    if !args.workspace {
+        return index_project(config, output, args);
+    }
+
+    let workspace = Workspace::load(user, config)?;
+    let mut failed = 0;
+    for source in &workspace.sources {
+        println!(
+            "Indexing source '{}' ({})",
+            source.name,
+            source.root.display()
+        );
+        let result = match &source.unavailable {
+            Some(error) => Err(anyhow::anyhow!("Source unavailable: {error}")),
+            None => user
+                .clone()
+                .resolve(Some(source.root.clone()), config.runtime_inputs().clone())
+                .and_then(|config| index_project(&config, output, args)),
+        };
+        if let Err(error) = result {
+            failed += 1;
+            eprintln!("Index failed for source '{}': {error:#}", source.name);
+        }
+    }
+
+    let indexed = workspace.sources.len() - failed;
+    println!("Workspace indexing complete: {indexed} indexed, {failed} failed");
+    ensure!(
+        failed == 0,
+        "Workspace indexing failed for {failed} source(s)"
+    );
+    Ok(())
+}
+
+fn index_project(
+    config: &ResolvedConfig,
+    output: &OutputContext,
+    args: &RagIndexArgs,
+) -> Result<()> {
     let root = config.resolved_db_root();
     let local = ProjectConfig::load(root)?;
     let path = scoped_index_path(args.rag_db.as_ref(), root, &local.rag)?;
     let mut provider = project_embedding(config, &local.rag)?;
     apply_embedding_batch_size(&mut provider, args.embedding_batch_size);
+    let ignore = local
+        .ignore_patterns
+        .unwrap_or_else(|| config.resolve_ignore_patterns());
     let indexer = pkms_rag::BackgroundIndexer::new(path, None, Some(root.to_path_buf()))
-        .with_ignore_patterns(config.resolve_ignore_patterns())
+        .with_ignore_patterns(ignore)
         .with_embedding_max_body_chars(
             args.embedding_max_body_chars
                 .unwrap_or(pkms_rag::DEFAULT_EMBEDDING_MAX_BODY_CHARS),
@@ -86,7 +131,7 @@ fn run_index(command_ctx: &CommandContext<'_>, args: &RagIndexArgs) -> Result<()
     let progress = indexer.run_sync_with_provider_config_and_progress(&provider, |progress| {
         progress_printer.borrow_mut().render(progress);
     })?;
-    render_index_progress(command_ctx.output(), &progress)
+    render_index_progress(output, &progress)
 }
 
 fn run_search(command_ctx: &CommandContext<'_>, args: &RagSearchArgs) -> Result<()> {
