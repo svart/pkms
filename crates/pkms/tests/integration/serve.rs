@@ -878,6 +878,11 @@ fn test_serve_workspace_search_graph_and_refresh() {
         "# Manual\n\n## Revision\n\n[Research](navigation-fixture.org#h-4)\n",
     )
     .unwrap();
+    std::fs::write(
+        root.join("smart-case.org"),
+        ":PROPERTIES:\n:ROAM_ALIASES: \"Release Notes\"\n:END:\n#+title: Révision Guide\n#+filetags: :LabNotes:\n\n* Révision checklist\nLabTools and labtools.\n",
+    )
+    .unwrap();
     let mut get = Command::new(pkms_binary());
     configure_test_command(&mut get, config_home.path());
     let resolved = get
@@ -940,13 +945,71 @@ fn test_serve_workspace_search_graph_and_refresh() {
         assert!(reader.contains("data-section=\"h-4\""));
 
         let phrase = "/workspace/search?q=the%20engine%20checks%20filters%20that%20read";
-        let search = |path| {
+        let search = |path: &str| {
             let response = http_get(host, path);
             serde_json::from_str::<Vec<serde_json::Value>>(
                 response.split_once("\r\n\r\n").unwrap().1,
             )
             .unwrap()
         };
+        for (lowercase, exact_case, wrong_case, title) in [
+            (
+                "title:révision guide",
+                "title:Révision Guide",
+                "title:Révision guide",
+                "Révision Guide",
+            ),
+            (
+                "title:release notes",
+                "title:Release Notes",
+                "title:Release notes",
+                "Révision Guide",
+            ),
+            (
+                "heading:révision",
+                "heading:Révision",
+                "heading:RÉVISION",
+                "Révision checklist",
+            ),
+        ] {
+            for query in [lowercase, exact_case] {
+                assert_eq!(
+                    search(&format!("/workspace/search?q={}", percent_encode(query)))[0]["title"],
+                    title,
+                );
+            }
+            assert!(
+                search(&format!(
+                    "/workspace/search?q={}",
+                    percent_encode(wrong_case)
+                ))
+                .is_empty(),
+                "{wrong_case}",
+            );
+        }
+        let tags = search("/workspace/search?q=LabN&scope=Tags");
+        assert_eq!(tags[0]["title"], "#LabNotes");
+        assert!(search("/workspace/search?q=Labn&scope=Tags").is_empty());
+        assert_eq!(
+            search("/workspace/search?q=%23labnotes&scope=Note")[0]["title"],
+            "Révision Guide"
+        );
+        assert_eq!(
+            search("/workspace/search?q=%23LabNotes&scope=Note")[0]["title"],
+            "Révision Guide"
+        );
+        assert!(search("/workspace/search?q=%23Labnotes&scope=Note").is_empty());
+        let text = search("/workspace/search?q=text:%22LabTools%22");
+        let marked: Vec<_> = text[0]["excerpt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|part| part["matched"] == true)
+            .map(|part| part["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(marked, ["LabTools"]);
+        assert!(search("/workspace/search?q=text:Labtools").is_empty());
+
         let matches = search("/workspace/search?q=BBBBBBBB-BBBB-4BBB-BBBB-BBBBBBBBBBBB");
         assert!(!matches.is_empty(), "Expected an exact note ID match");
         assert_eq!(matches[0]["kind"], "Note");

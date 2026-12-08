@@ -202,6 +202,13 @@ def exercise(app, browser, root, screenshots):
           "document.querySelector('#launcher-preview strong mark')?.textContent === 'engine' && "
           "[...document.querySelectorAll('#launcher-preview mark')].some(mark => mark.textContent.trim() === 'reports')",
           "Context lost its setting or failed to highlight a phrase across Org formatting")
+    search("@text Engine", "Text")
+    check("""(
+      [...document.querySelectorAll('#launcher-preview mark')].map(mark => mark.textContent).join() === 'Engine'
+        && document.querySelector('#launcher-results .result-excerpt mark')?.textContent === 'Engine'
+    )""", "Smart case did not restrict the excerpt and preview highlights")
+    search("@text ENgine", "Text")
+    assert inspect("return !document.querySelector('#launcher-results').children.length;")
     search("@headings", "Heading")
     send_keys(query, "\ue015")  # ArrowDown
     check("document.querySelector('#launcher-preview .heading-uuid')?.textContent === " + json.dumps(note_id(500)),
@@ -823,7 +830,8 @@ def main():
             "** Calibration @notes\nThe *verified* reading.\n\n"
             "The engine estimates the current response window by measuring a sequence of earlier operations. "
             "On timeout, the *engine* reports an error and advances the queue. "
-            "Long-running operations may resume after the system clears the remaining work.\n"
+            "Long-running operations may resume after the system clears the remaining work.\n\n"
+            "Engine diagnostics include the current engine state.\n"
             "* Outside context\n"))
         (root / "next.org").write_text(note(1, "Routing notes"))
         for i in range(2, 451):

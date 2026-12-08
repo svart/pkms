@@ -4,6 +4,7 @@ use pkms_org::NoteId;
 use pkms_org::graph::Graph;
 use pkms_org::parser::{Link, inherited_heading_tags, strip_org_links};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -49,6 +50,8 @@ pub(super) struct SearchMatch<'a> {
     excerpt: Vec<ExcerptPart>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     highlights: Vec<Highlight>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    case_sensitive: bool,
 }
 
 #[derive(Serialize)]
@@ -178,12 +181,7 @@ impl Navigation {
                 navigation.files.insert(handle.clone(), index);
                 format!("/?note={handle}")
             };
-            let note_tags: Arc<_> = parsed
-                .filetags
-                .iter()
-                .map(|tag| tag.to_lowercase())
-                .collect::<Vec<_>>()
-                .into();
+            let note_tags: Arc<_> = parsed.filetags.clone().into();
             let mut title_match = title.clone();
             for alias in &parsed.aliases {
                 title_match.push('\n');
@@ -234,7 +232,7 @@ impl Navigation {
                 let tags = note_tags
                     .iter()
                     .cloned()
-                    .chain(inherited.iter().map(|tag| tag.to_lowercase()))
+                    .chain(inherited.iter().cloned())
                     .collect::<Vec<_>>();
                 location.tags = tags.into();
                 location.context = std::iter::once(title.as_ref())
@@ -311,13 +309,7 @@ impl Navigation {
             });
             let note_tags: Arc<[_]> = document
                 .org()
-                .map_or_else(Vec::new, |parsed| {
-                    parsed
-                        .filetags
-                        .iter()
-                        .map(|tag| tag.to_lowercase())
-                        .collect()
-                })
+                .map_or_else(Vec::new, |parsed| parsed.filetags.clone())
                 .into();
             let mut location = SearchLocation {
                 title: Arc::from(document.title.as_str()),
@@ -375,7 +367,7 @@ impl Navigation {
                     location.tags = note_tags
                         .iter()
                         .cloned()
-                        .chain(inherited.iter().map(|tag| tag.to_lowercase()))
+                        .chain(inherited.iter().cloned())
                         .collect::<Vec<_>>()
                         .into();
                     if heading.uuid.is_some() {
@@ -475,7 +467,7 @@ impl Navigation {
             });
         }
         let text = searchable.to_lowercase();
-        let original = (kind == "Text" && text != searchable).then(|| searchable.to_owned());
+        let original = (text != searchable).then(|| searchable.to_owned());
         self.entries.push(Entry {
             destination: Destination {
                 title: Arc::clone(&location.title),
@@ -573,10 +565,13 @@ impl Navigation {
                     .and_then(|word| word.strip_prefix('#'))
             };
             if let Some(candidate) = candidate {
-                let candidate = candidate.to_lowercase();
+                let candidate = query.search_text(candidate);
                 for (name, tag) in &self.tags {
-                    if (scope == "Tags" || !candidate.is_empty()) && name.starts_with(&candidate) {
-                        let rank = if name == &candidate { 3 } else { 10 };
+                    let name = query.search_text(name);
+                    if (scope == "Tags" || !candidate.is_empty())
+                        && name.starts_with(candidate.as_ref())
+                    {
+                        let rank = if name == candidate { 3 } else { 10 };
                         scored.push((rank, tag, "", None));
                     }
                 }
@@ -586,7 +581,12 @@ impl Navigation {
             for entry in &self.entries {
                 if note.is_some_and(|note| entry.note.as_ref() != note)
                     || source.is_some_and(|name| entry.destination.source.as_deref() != Some(name))
-                    || !query.tags.iter().all(|tag| entry.tags.contains(tag))
+                    || !query.tags.iter().all(|tag| {
+                        entry
+                            .tags
+                            .iter()
+                            .any(|name| name == tag || query.search_text(name) == tag.as_str())
+                    })
                     || (scope != "All" && entry.destination.kind != scope)
                     || query
                         .kind
@@ -612,8 +612,13 @@ impl Navigation {
                 } else {
                     0
                 };
-                let rank = entry
-                    .text
+                let original = entry.original.as_deref().unwrap_or(&entry.text);
+                let searchable = if query.case_sensitive {
+                    original
+                } else {
+                    &entry.text
+                };
+                let rank = searchable
                     .lines()
                     .filter_map(|text| {
                         let rank =
@@ -621,19 +626,25 @@ impl Navigation {
                                 .terms
                                 .iter()
                                 .try_fold(score, |score, (term, phrase)| {
-                                    match_rank(text, term, *phrase, whole_words)
-                                        .map(|rank| score + rank)
+                                    match_rank(
+                                        text,
+                                        term,
+                                        *phrase,
+                                        whole_words,
+                                        !query.case_sensitive,
+                                    )
+                                    .map(|rank| score + rank)
                                 })?;
                         Some((rank, text))
                     })
                     .min_by_key(|(rank, _)| *rank);
                 if let Some((mut rank, text)) = rank {
                     if entry.destination.kind == "Note"
-                        && entry.text.lines().any(|title| title == full_text)
+                        && searchable.lines().any(|title| title == full_text)
                     {
                         rank = 0;
                     }
-                    let passage = is_text.then(|| entry.original.as_deref().unwrap_or(text));
+                    let passage = is_text.then_some(original);
                     // Rank zero is reserved for exact note IDs.
                     scored.push((rank + 1, &entry.destination, text, passage));
                 }
@@ -671,7 +682,8 @@ impl Navigation {
                         .get(&destination.href)
                         .map_or_else(Vec::new, |(text, original)| {
                             let passage_highlights = query.highlights(text);
-                            let excerpt = excerpt(original, &passage_highlights);
+                            let excerpt =
+                                excerpt(original, text, &passage_highlights, query.case_sensitive);
                             for highlight in passage_highlights {
                                 if !highlights
                                     .iter()
@@ -686,6 +698,7 @@ impl Navigation {
                     destination,
                     excerpt,
                     highlights,
+                    case_sensitive: query.case_sensitive,
                 }
             })
             .collect()
@@ -697,15 +710,25 @@ struct Query {
     terms: Vec<(String, bool)>,
     tags: Vec<String>,
     kind: Option<&'static str>,
+    case_sensitive: bool,
 }
 
 impl Query {
+    fn search_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if self.case_sensitive {
+            Cow::Borrowed(text)
+        } else {
+            Cow::Owned(text.to_lowercase())
+        }
+    }
+
     fn highlights(&self, text: &str) -> Vec<Highlight> {
         self.terms
             .iter()
             .map(|(term, phrase)| {
                 let whole_word = !phrase && (self.terms.len() > 1 || term.starts_with('@'));
-                if !phrase
+                if !self.case_sensitive
+                    && !phrase
                     && !whole_word
                     && !text.contains(term)
                     && term.chars().count() >= 4
@@ -727,7 +750,10 @@ impl Query {
     }
 
     fn parse(input: &str) -> Self {
-        let mut query = Self::default();
+        let mut query = Self {
+            case_sensitive: input.chars().any(char::is_uppercase),
+            ..Self::default()
+        };
         let mut term = String::new();
         let mut quoted = false;
         let mut phrase = false;
@@ -763,7 +789,7 @@ impl Query {
         }
         if !literal {
             if let Some(tag) = term.strip_prefix('#').filter(|tag| !tag.is_empty()) {
-                self.tags.push(tag.to_lowercase());
+                self.tags.push(self.search_text(tag).into_owned());
                 return;
             }
             for (prefix, kind) in [
@@ -778,11 +804,18 @@ impl Query {
                 }
             }
         }
-        self.terms.push((term.to_lowercase(), phrase));
+        self.terms
+            .push((self.search_text(term).into_owned(), phrase));
     }
 }
 
-fn match_rank(text: &str, term: &str, phrase: bool, whole_words: bool) -> Option<usize> {
+fn match_rank(
+    text: &str,
+    term: &str,
+    phrase: bool,
+    whole_words: bool,
+    fuzzy: bool,
+) -> Option<usize> {
     if text == term {
         return Some(0);
     }
@@ -798,7 +831,8 @@ fn match_rank(text: &str, term: &str, phrase: bool, whole_words: bool) -> Option
     if text.contains(term) {
         return Some(3);
     }
-    if term.chars().count() >= 4
+    if fuzzy
+        && term.chars().count() >= 4
         && text
             .split(|ch| !word_character(ch))
             .any(|word| one_edit(word, term))
@@ -823,19 +857,26 @@ fn occurrences<'a>(
         })
 }
 
-fn excerpt(text: &str, terms: &[Highlight]) -> Vec<ExcerptPart> {
+fn excerpt(
+    text: &str,
+    searchable: &str,
+    terms: &[Highlight],
+    case_sensitive: bool,
+) -> Vec<ExcerptPart> {
     let chars: Vec<_> = text.chars().collect();
-    let lower = text.to_lowercase();
     let mut offsets = Vec::new();
     for (index, ch) in chars.iter().enumerate() {
-        for ch in ch.to_lowercase() {
-            offsets.extend(std::iter::repeat_n(index, ch.len_utf8()));
-        }
+        let width = if case_sensitive {
+            ch.len_utf8()
+        } else {
+            ch.to_lowercase().map(char::len_utf8).sum()
+        };
+        offsets.extend(std::iter::repeat_n(index, width));
     }
     let mut hits = Vec::new();
     for (index, term) in terms.iter().enumerate() {
         hits.extend(
-            occurrences(&lower, &term.value, term.whole_word)
+            occurrences(searchable, &term.value, term.whole_word)
                 .map(|range| (offsets[range.start]..offsets[range.end - 1] + 1, index)),
         );
     }
@@ -977,7 +1018,7 @@ mod tests {
     #[test]
     fn parses_quoted_fields_and_literal_prefixes() {
         let query = Query::parse(r#"#Network text:"routing table" \#literal https://example.com"#);
-        assert_eq!(query.tags, ["network"]);
+        assert_eq!(query.tags, ["Network"]);
         assert_eq!(query.kind, Some("Text"));
         assert_eq!(
             query.terms,
@@ -992,17 +1033,20 @@ mod tests {
     #[test]
     fn ranks_exact_names_and_handles_unicode_and_transpositions() {
         assert!(
-            match_rank("routing", "routing", false, false)
-                < match_rank("routing cache", "routing", false, false)
+            match_rank("routing", "routing", false, false, true)
+                < match_rank("routing cache", "routing", false, false, true)
         );
         assert!(!one_edit("tunnel", "tun nn el"));
         assert!(one_edit("buffer", "bufefr"));
         assert!(one_edit("балтика", "балитка"));
         assert!(!one_edit("routing", "ratting"));
-        assert_eq!(match_rank("firewall and proxy", "wall", false, true), None);
-        assert!(match_rank("the *engine* checks", "engine", false, true).is_some());
-        assert!(match_rank("pour la révision", "révision", false, true).is_some());
-        assert_eq!(match_rank("@notess", "@notes", false, false), None);
+        assert_eq!(
+            match_rank("firewall and proxy", "wall", false, true, true),
+            None
+        );
+        assert!(match_rank("the *engine* checks", "engine", false, true, true).is_some());
+        assert!(match_rank("pour la révision", "révision", false, true, true).is_some());
+        assert_eq!(match_rank("@notess", "@notes", false, false, true), None);
     }
 
     #[test]
@@ -1012,7 +1056,8 @@ mod tests {
             "with more detail ".repeat(12)
         );
         let query = Query::parse("révision 接続");
-        let parts = excerpt(&text, &query.highlights(&text.to_lowercase()));
+        let searchable = text.to_lowercase();
+        let parts = excerpt(&text, &searchable, &query.highlights(&searchable), false);
         assert_eq!(
             parts
                 .iter()

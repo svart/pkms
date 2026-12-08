@@ -147,6 +147,7 @@ result, Enter to open it, and Escape to return to the reader.
 | Input | Result |
 | --- | --- |
 | `routing` | Search titles, aliases, headings, tags, and note text together. |
+| `Routing` | Match this capitalization in titles, aliases, headings, tags, and note text. |
 | `4ac1657d-c10c-4c1a-86ff-3ee49be5326d` | Find an Org note by its full `:ID:` within the active search scope. |
 | `#network routing` | Search for routing in destinations tagged network. Multiple tags combine with AND. |
 | `title:routing`, `heading:routing`, `text:routing` | Limit a query to one field. The launcher also provides scope buttons. |
@@ -158,7 +159,9 @@ Search covers readable documents in the active scope. Org notes without IDs
 appear in search. Each destination appears once, and heading
 results show the Org heading level. A multi-word search requires every word
 in a single title, alias, heading, or paragraph. A blank line separates
-paragraphs. Single-word searches still accept partial matches and typos.
+paragraphs. Search ignores case until the query contains an uppercase letter.
+Single-word searches accept partial matches, and lowercase searches also
+accept typos. Full note IDs match regardless of case.
 Text matches show a short excerpt with the matching words highlighted.
 Select **Context** below the results to render the selected note or heading
 subtree with matching words highlighted. The browser remembers this setting.

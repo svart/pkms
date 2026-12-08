@@ -370,12 +370,13 @@
     }
   }
 
-  function highlightContext(root, terms) {
+  function highlightContext(root, terms, caseSensitive) {
     if (!terms?.length) return;
     const word = "[\\p{Alphabetic}\\p{Number}+_#]";
     const patterns = terms.map(({ value, whole_word }) => {
       const literal = value.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
-      return new RegExp(whole_word ? "(?<!" + word + ")" + literal + "(?!" + word + ")" : literal, "giu");
+      return new RegExp(whole_word ? "(?<!" + word + ")" + literal + "(?!" + word + ")" : literal,
+        caseSensitive ? "gu" : "giu");
     });
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const blockSelector = "p,h1,h2,h3,h4,h5,h6,li,pre,td,th,summary,figcaption,div";
@@ -450,7 +451,7 @@
         const body = document.createElement("template");
         body.innerHTML = html;
         body.content.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
-        highlightContext(body.content, row.highlights);
+        highlightContext(body.content, row.highlights, row.case_sensitive);
         preview.replaceChildren(body.content);
         if (!preview.textContent.trim() && !preview.querySelector("img")) {
           preview.textContent = "No content.";
