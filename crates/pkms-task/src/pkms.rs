@@ -1,7 +1,7 @@
 use crate::clock::TaskClock;
 use crate::config::PkmsTaskConfig;
 use crate::id::TaskId;
-use crate::model::{TaskDate, TaskItem, TaskSourceKind, TaskStatus};
+use crate::model::{TaskDate, TaskItem, TaskStatus};
 use crate::task_index::{
     TaskRecord, TaskRecordQuery, assign_canonical_ids, collect_agenda_records, collect_todo_records,
 };
@@ -342,14 +342,11 @@ fn retain_agenda_view_records(records: &mut Vec<TaskRecord>, view: AgendaView, t
 
 pub fn record_to_task_item(task_states: &TaskStateConfig, record: TaskRecord) -> TaskItem {
     let id = TaskId::Pkms(record.id);
-    let source_id = id.source_id();
     let display_id = id.display_id();
     let status = pkms_status(task_states, record.todo_state.as_deref());
     TaskItem {
         id,
         display_id,
-        source: TaskSourceKind::Pkms,
-        source_id,
         title: record.heading_title,
         body: None,
         status,
@@ -517,7 +514,6 @@ mod tests {
         let item = record_to_task_item(&task_states(), record());
         assert_eq!(item.id, TaskId::Pkms(7));
         assert_eq!(item.display_id, "7");
-        assert_eq!(item.source, TaskSourceKind::Pkms);
         assert_eq!(item.status, TaskStatus::Open);
         assert_eq!(item.title, "Call supplier");
         assert_eq!(item.note_title.as_deref(), Some("Note A"));

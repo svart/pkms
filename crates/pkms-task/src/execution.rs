@@ -8,14 +8,14 @@ use crate::common::{
     retain_agenda_window_task_items_on, sort_task_items,
 };
 use crate::config::PkmsTaskConfig;
-use crate::filter::{SourceSelection, TaskFilterContext, TaskFilterCriteria, TaskFilters};
+use crate::filter::{TaskFilterContext, TaskFilterCriteria};
 use crate::model::TaskItem;
 use crate::provider::TaskListView;
 use crate::providers::{self, TaskProviderEnvironment};
 use crate::scope::ResolvedScope;
 
 pub struct TaskListRequest {
-    pub filters: TaskFilters,
+    pub filters: TaskFilterCriteria,
     pub scope: Vec<String>,
     pub sort: Option<String>,
     pub limit: Option<usize>,
@@ -24,17 +24,12 @@ pub struct TaskListRequest {
 }
 
 pub struct AgendaRequest {
-    pub filters: TaskFilters,
+    pub filters: TaskFilterCriteria,
     pub sort: Option<String>,
     pub limit: Option<usize>,
     pub window: AgendaWindow,
     pub clock: TaskClock,
     pub view: TaskListView,
-}
-
-pub struct TaskListExecution {
-    pub source: SourceSelection,
-    pub items: TaskListItems,
 }
 
 pub enum TaskListItems {
@@ -50,7 +45,6 @@ pub enum TaskListItems {
 }
 
 pub struct AgendaExecution {
-    pub source: SourceSelection,
     pub items: Vec<TaskItem>,
     pub limit: Option<usize>,
     pub window: AgendaWindow,
@@ -61,14 +55,9 @@ pub fn execute_task_list<E: TaskProviderEnvironment>(
     environment: &E,
     config: &PkmsTaskConfig,
     request: &TaskListRequest,
-) -> Result<TaskListExecution> {
-    let mut items = providers::collect_task_items(
-        environment,
-        &request.filters,
-        TaskListView::All,
-        request.clock,
-    )?;
-    let mut criteria = request.filters.criteria.clone();
+) -> Result<TaskListItems> {
+    let mut items = providers::collect_task_items(environment, TaskListView::All, request.clock)?;
+    let mut criteria = request.filters.clone();
     criteria.scope = request.scope.clone();
     apply_task_filter_criteria_on(config, &mut items, &criteria, request.clock.today)?;
     let sort = request.sort.as_deref().unwrap_or("date,priority");
@@ -88,10 +77,7 @@ pub fn execute_task_list<E: TaskProviderEnvironment>(
             limit: request.limit,
         }
     };
-    Ok(TaskListExecution {
-        source: request.filters.source,
-        items,
-    })
+    Ok(items)
 }
 
 pub fn collect_shortcut_items_on<E: TaskProviderEnvironment>(
@@ -100,13 +86,12 @@ pub fn collect_shortcut_items_on<E: TaskProviderEnvironment>(
     raw_filters: &[String],
     view: TaskListView,
     clock: TaskClock,
-) -> Result<(SourceSelection, Vec<TaskItem>)> {
+) -> Result<Vec<TaskItem>> {
     let filters = crate::filter::parse_task_filters_on(raw_filters, clock.today)?;
-    let source = filters.source;
-    let mut items = providers::collect_task_items(environment, &filters, view, clock)?;
-    apply_task_filter_criteria_on(config, &mut items, &filters.criteria, clock.today)?;
+    let mut items = providers::collect_task_items(environment, view, clock)?;
+    apply_task_filter_criteria_on(config, &mut items, &filters, clock.today)?;
     sort_task_items(&mut items, &[TaskSortField::Priority]);
-    Ok((source, items))
+    Ok(items)
 }
 
 pub fn execute_task_agenda<E: TaskProviderEnvironment>(
@@ -114,14 +99,8 @@ pub fn execute_task_agenda<E: TaskProviderEnvironment>(
     config: &PkmsTaskConfig,
     request: &AgendaRequest,
 ) -> Result<AgendaExecution> {
-    let mut items =
-        providers::collect_task_items(environment, &request.filters, request.view, request.clock)?;
-    apply_task_filter_criteria_on(
-        config,
-        &mut items,
-        &request.filters.criteria,
-        request.clock.today,
-    )?;
+    let mut items = providers::collect_task_items(environment, request.view, request.clock)?;
+    apply_task_filter_criteria_on(config, &mut items, &request.filters, request.clock.today)?;
     if let Some(days) = request.window.days() {
         retain_agenda_window_task_items_on(&mut items, days, request.clock.today);
     }
@@ -129,7 +108,6 @@ pub fn execute_task_agenda<E: TaskProviderEnvironment>(
     let sort_fields = parse_task_sort_fields(sort)?;
     sort_task_items(&mut items, &sort_fields);
     Ok(AgendaExecution {
-        source: request.filters.source,
         items,
         limit: request.limit,
         window: request.window,

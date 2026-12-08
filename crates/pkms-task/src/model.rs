@@ -284,8 +284,6 @@ pub struct TaskDate {
 pub struct TaskItem {
     pub id: TaskId,
     pub display_id: String,
-    pub source: TaskSourceKind,
-    pub source_id: String,
     pub title: String,
     pub body: Option<String>,
     pub status: TaskStatus,

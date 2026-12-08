@@ -34,7 +34,6 @@ impl ResolvedScope {
         self.raw.iter().any(|scope| {
             item.note_uuid.as_deref() == Some(scope.as_str())
                 || item.note_title.as_deref() == Some(scope.as_str())
-                || item.source_id == *scope
                 || item.display_id == *scope
         })
     }

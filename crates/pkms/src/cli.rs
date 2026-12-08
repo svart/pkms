@@ -146,7 +146,7 @@ pub enum Command {
     Info,
     #[command(about = "Generate default config file at ~/.config/pkms.toml")]
     InitConfig,
-    #[command(about = "List, inspect, and update tasks across configured sources")]
+    #[command(about = "List, inspect, and update tasks in the selected project")]
     Task(TaskArgs),
     #[command(about = "List tags by usage or suggest tags for a note or task")]
     Tags(TagsArgs),

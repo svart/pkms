@@ -6,8 +6,8 @@ use crate::config::{ColumnSource, ColumnView, TaskCommandConfig};
 use crate::input;
 use crate::output::Column;
 use crate::util;
-use anyhow::{Result, bail};
-use pkms_task::{SourceSelection, TaskClock, TaskListView, parse_task_filters_on};
+use anyhow::Result;
+use pkms_task::{TaskClock, TaskListView, parse_task_filters_on};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ShortcutKind {
@@ -37,11 +37,6 @@ pub(super) struct PlannedAgenda {
     pub(super) table: TaskTableOptions,
 }
 
-fn column_source(source: SourceSelection) -> ColumnSource {
-    let SourceSelection::Pkms = source;
-    ColumnSource::Pkms
-}
-
 pub(super) fn split_task_list_mode(filters: &[String]) -> (TaskListMode, Vec<String>) {
     let Some((first, rest)) = filters.split_first() else {
         return (TaskListMode::Tasks, Vec::new());
@@ -61,25 +56,13 @@ pub(super) fn plan_task_list_request(
 ) -> Result<PlannedTaskList> {
     let filters = parse_task_filters_on(raw_filters, clock.today)?;
     tracing::debug!(
-        source = ?filters.source(),
         filter_count = raw_filters.len(),
-        has_criteria = filters.has_criteria(),
+        has_criteria = filters.has_filters(),
         "running task list"
     );
     let scope = task_scope(args.from_stdin, filters.scope())?;
-    if args.group.is_some() && !matches!(filters.source(), SourceSelection::Pkms) {
-        bail!("task list --group is available only for source:pkms");
-    }
-    if args.from_stdin && !matches!(filters.source(), SourceSelection::Pkms) {
-        bail!("task list --from-stdin is available only for source:pkms");
-    }
-
-    let columns = resolve_task_table_columns(
-        config,
-        filters.source(),
-        ColumnView::Tasks,
-        args.table.columns.as_deref(),
-    )?;
+    let columns =
+        resolve_task_table_columns(config, ColumnView::Tasks, args.table.columns.as_deref())?;
 
     Ok(PlannedTaskList {
         execution: pkms_task::TaskListRequest {
@@ -106,7 +89,6 @@ fn task_scope(from_stdin: bool, filter_scope: &[String]) -> Result<Vec<String>> 
 
 pub(super) fn resolve_task_table_columns(
     config: &TaskCommandConfig,
-    source: SourceSelection,
     view: ColumnView,
     raw_columns: Option<&str>,
 ) -> Result<Option<Vec<Column>>> {
@@ -116,7 +98,7 @@ pub(super) fn resolve_task_table_columns(
         return input::resolve_columns(Some(raw_columns), None).map(Some);
     }
 
-    let default_columns = config.default_columns(column_source(source), view);
+    let default_columns = config.default_columns(ColumnSource::Pkms, view);
     if raw_columns.is_none() && default_columns.is_none() {
         return Ok(None);
     }
@@ -204,17 +186,11 @@ fn plan_agenda_request_from_filters(
     } = input;
     let filters = parse_task_filters_on(raw_filters, clock.today)?;
     tracing::debug!(
-        source = ?filters.source(),
         filter_count = raw_filters.len(),
-        has_criteria = filters.has_criteria(),
+        has_criteria = filters.has_filters(),
         "running task agenda"
     );
-    let columns = resolve_task_table_columns(
-        config,
-        filters.source(),
-        ColumnView::Agenda,
-        table.columns.as_deref(),
-    )?;
+    let columns = resolve_task_table_columns(config, ColumnView::Agenda, table.columns.as_deref())?;
     Ok(PlannedAgenda {
         execution: pkms_task::AgendaRequest {
             filters,

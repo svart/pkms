@@ -420,7 +420,8 @@ pkms suggest <uuid> --exclude-orphans
 
 ## Tasks
 
-See [TODO and Agenda](todo-agenda.md) for the full task guide.
+Task commands use the selected project. See [TODO and Agenda](todo-agenda.md)
+for the full task guide.
 
 ```bash
 pkms task list
@@ -462,7 +463,7 @@ prints a colored `WARN: Task IDs changed` line to stderr after the command
 output. JSON/NDJSON stdout is unchanged and remains parseable.
 
 See [TODO and Agenda](todo-agenda.md) for the full task guide, including task
-IDs, filters, table columns, editor behavior, source selection,
+IDs, filters, table columns, editor behavior, project selection,
 state changes, and show output parent/child chains.
 
 `pkms task inbox` and default `pkms task add` use the PKMS inbox note configured

@@ -1,6 +1,5 @@
 use anyhow::{Result, bail};
 use chrono::{Duration, NaiveDate, NaiveDateTime};
-use serde::Serialize;
 
 #[cfg(test)]
 use crate::clock::TaskClock;
@@ -8,29 +7,17 @@ use crate::model::TaskItem;
 use crate::modifiers::parse_task_date_arg_on;
 use crate::scope::ResolvedScope;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SourceSelection {
-    Pkms,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskFilters {
-    pub(crate) source: SourceSelection,
-    pub(crate) criteria: TaskFilterCriteria,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskFilterCriteria {
-    pub state: Option<TextFilterCriteria>,
-    pub tags: Option<TextFilterCriteria>,
-    pub kind: Option<TextFilterCriteria>,
-    pub prio: Option<PriorityFilter>,
-    pub date: Option<TaskDateFilter>,
-    pub after: Option<NaiveDateTime>,
-    pub before: Option<NaiveDateTime>,
-    pub scope: Vec<String>,
-    pub project: Option<TextFilterCriteria>,
+    pub(crate) state: Option<TextFilterCriteria>,
+    pub(crate) tags: Option<TextFilterCriteria>,
+    pub(crate) kind: Option<TextFilterCriteria>,
+    pub(crate) prio: Option<PriorityFilter>,
+    pub(crate) date: Option<TaskDateFilter>,
+    pub(crate) after: Option<NaiveDateTime>,
+    pub(crate) before: Option<NaiveDateTime>,
+    pub(crate) scope: Vec<String>,
+    pub(crate) project: Option<TextFilterCriteria>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,25 +31,13 @@ pub enum TaskDateFilter {
 }
 
 #[cfg(test)]
-fn parse_task_filters(filters: &[String]) -> Result<TaskFilters> {
+fn parse_task_filters(filters: &[String]) -> Result<TaskFilterCriteria> {
     parse_task_filters_on(filters, TaskClock::now().today)
 }
 
-pub fn parse_task_filters_on(filters: &[String], today: NaiveDate) -> Result<TaskFilters> {
-    let mut selected = Vec::new();
+pub fn parse_task_filters_on(filters: &[String], today: NaiveDate) -> Result<TaskFilterCriteria> {
     let mut criteria = TaskFilterCriteria::default();
     for filter in filters {
-        if let Some(value) = filter
-            .strip_prefix("source:")
-            .or_else(|| filter.strip_prefix("src:"))
-        {
-            match value.to_ascii_lowercase().as_str() {
-                "pkms" => selected.push(SourceSelection::Pkms),
-                _ => bail!("Unknown task source '{value}'. Use source:pkms."),
-            }
-            continue;
-        }
-
         if matches!(filter.as_str(), "overdue" | "upcoming") {
             criteria.date = Some(match filter.as_str() {
                 "overdue" => TaskDateFilter::Overdue,
@@ -94,25 +69,14 @@ pub fn parse_task_filters_on(filters: &[String], today: NaiveDate) -> Result<Tas
         bail!("Task filter '{filter}' is not implemented yet");
     }
 
-    let source = normalize_sources(selected);
-    Ok(TaskFilters { source, criteria })
-}
-
-impl TaskFilters {
-    pub fn source(&self) -> SourceSelection {
-        self.source
-    }
-
-    pub fn scope(&self) -> &[String] {
-        &self.criteria.scope
-    }
-
-    pub fn has_criteria(&self) -> bool {
-        self.criteria.has_filters()
-    }
+    Ok(criteria)
 }
 
 impl TaskFilterCriteria {
+    pub fn scope(&self) -> &[String] {
+        &self.scope
+    }
+
     pub fn has_filters(&self) -> bool {
         self.state.is_some()
             || self.tags.is_some()
@@ -360,10 +324,6 @@ fn matches_scope_filter(
     raw_scope.is_empty() || scope.is_some_and(|scope| scope.matches_task_item(item))
 }
 
-fn normalize_sources(_selected: Vec<SourceSelection>) -> SourceSelection {
-    SourceSelection::Pkms
-}
-
 fn unquote(value: &str) -> &str {
     value
         .strip_prefix('"')
@@ -456,21 +416,10 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_pkms_source() {
-        assert_eq!(
-            parse_task_filters(&[]).unwrap().source,
-            SourceSelection::Pkms
-        );
-    }
-
-    #[test]
-    fn parses_source_aliases() {
-        assert_eq!(
-            parse_task_filters(&["src:pkms".to_string()])
-                .unwrap()
-                .source,
-            SourceSelection::Pkms
-        );
+    fn rejects_removed_source_filters() {
+        for filter in ["source:pkms", "src:pkms"] {
+            assert!(parse_task_filters(&[filter.to_string()]).is_err());
+        }
     }
 
     #[test]
@@ -494,30 +443,27 @@ mod tests {
         ])
         .unwrap();
         assert_text_filters(
-            &filters.criteria.state,
+            &filters.state,
             &[
                 TextFilter::Include("TODO".to_string()),
                 TextFilter::Exclude("WAITING".to_string()),
             ],
         );
         assert_text_filters(
-            &filters.criteria.tags,
+            &filters.tags,
             &[
                 TextFilter::Exclude("tag1".to_string()),
                 TextFilter::Include("tag2".to_string()),
             ],
         );
+        assert_text_filters(&filters.kind, &[TextFilter::Include("SCHED".to_string())]);
+        assert_eq!(filters.prio, Some(PriorityFilter::NoPriority));
+        assert_eq!(filters.date, Some(TaskDateFilter::Week));
+        assert!(filters.after.is_some());
+        assert!(filters.before.is_some());
+        assert_eq!(filters.scope, vec!["Project Note"]);
         assert_text_filters(
-            &filters.criteria.kind,
-            &[TextFilter::Include("SCHED".to_string())],
-        );
-        assert_eq!(filters.criteria.prio, Some(PriorityFilter::NoPriority));
-        assert_eq!(filters.criteria.date, Some(TaskDateFilter::Week));
-        assert!(filters.criteria.after.is_some());
-        assert!(filters.criteria.before.is_some());
-        assert_eq!(filters.criteria.scope, vec!["Project Note"]);
-        assert_text_filters(
-            &filters.criteria.project,
+            &filters.project,
             &[TextFilter::Include("Alpha".to_string())],
         );
     }
@@ -526,7 +472,7 @@ mod tests {
     fn parses_comma_separated_priority_filters() {
         let filters = parse_task_filters(&["prio:a,b,c".to_string()]).unwrap();
         assert_eq!(
-            filters.criteria.prio,
+            filters.prio,
             Some(PriorityFilter::Targets(vec!['A', 'B', 'C']))
         );
     }
@@ -578,7 +524,7 @@ mod tests {
     fn parses_comma_separated_date_filters() {
         let filters = parse_task_filters(&["date:today,2026-05-10,upcoming".to_string()]).unwrap();
         assert_eq!(
-            filters.criteria.date,
+            filters.date,
             Some(TaskDateFilter::Any(vec![
                 TaskDateFilter::Today,
                 TaskDateFilter::Exact(NaiveDate::from_ymd_opt(2026, 5, 10).unwrap()),
@@ -592,7 +538,7 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 5, 27).unwrap();
         let filters = parse_task_filters_on(&["date:tom,fri".to_string()], today).unwrap();
         assert_eq!(
-            filters.criteria.date,
+            filters.date,
             Some(TaskDateFilter::Any(vec![
                 TaskDateFilter::Exact(NaiveDate::from_ymd_opt(2026, 5, 28).unwrap()),
                 TaskDateFilter::Exact(NaiveDate::from_ymd_opt(2026, 5, 29).unwrap()),
@@ -605,7 +551,7 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 5, 27).unwrap();
         let filters = parse_task_filters_on(&["date:2026-05-29 09:30".to_string()], today).unwrap();
         assert_eq!(
-            filters.criteria.date,
+            filters.date,
             Some(TaskDateFilter::Exact(
                 NaiveDate::from_ymd_opt(2026, 5, 29).unwrap()
             ))
@@ -619,7 +565,7 @@ mod tests {
             parse_task_filters_on(&["after:tom".to_string(), "before:fri".to_string()], today)
                 .unwrap();
         assert_eq!(
-            filters.criteria.after,
+            filters.after,
             Some(
                 NaiveDate::from_ymd_opt(2026, 5, 28)
                     .unwrap()
@@ -628,7 +574,7 @@ mod tests {
             )
         );
         assert_eq!(
-            filters.criteria.before,
+            filters.before,
             Some(
                 NaiveDate::from_ymd_opt(2026, 5, 29)
                     .unwrap()
@@ -650,7 +596,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            filters.criteria.after,
+            filters.after,
             Some(
                 NaiveDate::from_ymd_opt(2026, 5, 29)
                     .unwrap()
@@ -659,7 +605,7 @@ mod tests {
             )
         );
         assert_eq!(
-            filters.criteria.before,
+            filters.before,
             Some(
                 NaiveDate::from_ymd_opt(2026, 5, 30)
                     .unwrap()

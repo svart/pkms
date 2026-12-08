@@ -27,14 +27,14 @@ SCHEDULED: <2026-07-10 Fri>
     let (list, list_status) = db.run_json(&["task", "list"]);
     assert!(list_status.success());
     let listed = item_by_title(&list, "Contract target");
-    let source_id = listed["source_id"].as_str().expect("source ID");
+    let id = listed["id"].as_u64().expect("canonical ID");
     let display_id = listed["display_id"].as_str().expect("display ID");
-    assert_eq!(display_id, source_id);
+    assert_eq!(display_id, id.to_string());
 
     let (agenda, agenda_status) = db.run_json(&["task", "agenda"]);
     assert!(agenda_status.success());
     let agenda_item = item_by_title(&agenda, "Contract target");
-    assert_eq!(agenda_item["source_id"], source_id);
+    assert_eq!(agenda_item["id"], id);
     assert_eq!(agenda_item["display_id"], display_id);
 
     let (shown, show_status) = db.run_json(&["task", display_id, "show"]);
@@ -77,9 +77,11 @@ fn structured_stream_shapes_and_check_exit_status_are_stable() {
     assert!(json_status.success());
     assert!(json.is_object());
     assert_eq!(json["total"], 1);
-    assert_eq!(json["items"][0]["source"], "pkms");
-    assert_eq!(json["items"][0]["source_id"], "1");
-    assert_eq!(json["items"][0]["display_id"], "1");
+    let item = &json["items"][0];
+    assert!(item.get("source").is_none());
+    assert!(item.get("source_id").is_none());
+    assert_eq!(item["id"], 1);
+    assert_eq!(item["display_id"], "1");
 
     let ndjson_args = ["--output-format", "ndjson", "task", "list"];
     let (stdout, stderr, ndjson_status) = db.run(&ndjson_args);
@@ -89,10 +91,7 @@ fn structured_stream_shapes_and_check_exit_status_are_stable() {
     );
     let items = assert_ndjson_output(&ndjson_args, &stdout);
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["source"], "pkms");
-    assert_eq!(items[0]["source_id"], "1");
-    assert_eq!(items[0]["display_id"], "1");
-    assert!(items[0].get("total").is_none());
+    assert_eq!(&items[0], item);
 
     db.write_roam(
         "broken.org",

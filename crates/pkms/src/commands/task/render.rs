@@ -8,9 +8,7 @@ use crate::output::{ALL_COLUMNS, Column, OutputContext, terminal_markup};
 use anyhow::Result;
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use pkms_org::org_date::parse_org_date;
-use pkms_task::{
-    SourceSelection, TaskItem, TaskMetadataRow, TaskPriority, TaskProperty, TaskSourceKind,
-};
+use pkms_task::{TaskItem, TaskMetadataRow, TaskPriority, TaskProperty};
 pub(super) use pkms_task::{TaskModOutput, TaskStateChangeOutput};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -21,7 +19,6 @@ use tabled::settings::Style;
 #[derive(Clone, Copy)]
 struct TaskRow<'a> {
     item: &'a TaskItem,
-    source: SourceSelection,
 }
 
 impl RowItem for TaskRow<'_> {
@@ -30,8 +27,7 @@ impl RowItem for TaskRow<'_> {
     }
 
     fn display_id(&self) -> String {
-        let SourceSelection::Pkms = self.source;
-        self.item.source_id.clone()
+        self.item.display_id.clone()
     }
 
     fn todo_state(&self) -> Option<&str> {
@@ -90,7 +86,7 @@ pub(super) fn print_metadata_rows(
             builder.push_record(["Source", "Name", "Count"]);
             for row in rows {
                 builder.push_record([
-                    format!("{:?}", row.source).to_ascii_lowercase(),
+                    "pkms".to_string(),
                     row.name.clone(),
                     row.count.map(|count| count.to_string()).unwrap_or_default(),
                 ]);
@@ -185,10 +181,8 @@ pub(super) fn print_mutation_output(
         OutputFormat::Text => {
             print_task_title(&output.item.title);
             println!(
-                "Changed {} task (action {}; id {})",
-                source_name(&output.item),
-                action,
-                output.item.display_id
+                "Changed pkms task (action {}; id {})",
+                action, output.item.display_id
             );
             Ok(())
         }
@@ -294,23 +288,11 @@ fn print_created_task(item: &TaskItem) {
         details.push(format!("labels {}", item.tags.join(", ")));
     }
     let title = terminal_markup::format_if_terminal_supported(&item.title);
-    println!(
-        "Created {} task: {} ({})",
-        source_display_name(item),
-        title,
-        details.join("; ")
-    );
-}
-
-fn source_display_name(item: &TaskItem) -> &'static str {
-    match item.source {
-        TaskSourceKind::Pkms => "PKMS",
-    }
+    println!("Created PKMS task: {} ({})", title, details.join("; "));
 }
 
 pub(super) fn print_task_items(
     ctx: &OutputContext,
-    source: SourceSelection,
     mut items: Vec<TaskItem>,
     limit: Option<usize>,
     table: TaskTableRenderOptions<'_>,
@@ -319,7 +301,7 @@ pub(super) fn print_task_items(
 
     match ctx.format {
         OutputFormat::Text => {
-            print_task_table(&items, total, source, table);
+            print_task_table(&items, total, table);
             Ok(())
         }
         OutputFormat::Json => {
@@ -336,7 +318,6 @@ pub(super) fn print_task_items(
 
 pub(super) fn print_grouped_task_items(
     ctx: &OutputContext,
-    source: SourceSelection,
     group_field: TaskGroupField,
     groups: BTreeMap<String, Vec<TaskItem>>,
     total: usize,
@@ -344,7 +325,7 @@ pub(super) fn print_grouped_task_items(
 ) -> Result<()> {
     match ctx.format {
         OutputFormat::Text => {
-            print_grouped_task_table(&groups, total, source, table);
+            print_grouped_task_table(&groups, total, table);
             Ok(())
         }
         OutputFormat::Json => {
@@ -408,7 +389,6 @@ impl AgendaSection {
 
 pub(super) fn print_agenda_task_items(
     ctx: &OutputContext,
-    source: SourceSelection,
     mut items: Vec<TaskItem>,
     limit: Option<usize>,
     opts: AgendaTaskRenderOptions<'_>,
@@ -417,7 +397,7 @@ pub(super) fn print_agenda_task_items(
 
     match ctx.format {
         OutputFormat::Text => {
-            print_agenda_task_table(&items, total, source, opts);
+            print_agenda_task_table(&items, total, opts);
             Ok(())
         }
         OutputFormat::Json => {
@@ -435,10 +415,9 @@ pub(super) fn print_agenda_task_items(
 pub(super) fn print_task_table(
     items: &[TaskItem],
     total: usize,
-    source: SourceSelection,
     table: TaskTableRenderOptions<'_>,
 ) {
-    let rows = task_rows(items, source);
+    let rows = task_rows(items);
     let sections = [("", rows.as_slice())];
     let footer = format!("Shown: {}, Total: {} task(s)", rows.len(), total);
     print_table_with_empty_message(
@@ -453,17 +432,13 @@ pub(super) fn print_task_table(
 fn print_grouped_task_table(
     groups: &BTreeMap<String, Vec<TaskItem>>,
     total: usize,
-    source: SourceSelection,
     table: TaskTableRenderOptions<'_>,
 ) {
     let labels: Vec<String> = groups
         .iter()
         .map(|(key, items)| format!("{key} ({})", items.len()))
         .collect();
-    let rows: Vec<Vec<TaskRow<'_>>> = groups
-        .values()
-        .map(|items| task_rows(items, source))
-        .collect();
+    let rows: Vec<Vec<TaskRow<'_>>> = groups.values().map(|items| task_rows(items)).collect();
     let sections: Vec<(&str, &[TaskRow<'_>])> = labels
         .iter()
         .zip(rows.iter())
@@ -480,16 +455,11 @@ fn print_grouped_task_table(
     );
 }
 
-fn print_agenda_task_table(
-    items: &[TaskItem],
-    total: usize,
-    source: SourceSelection,
-    opts: AgendaTaskRenderOptions<'_>,
-) {
+fn print_agenda_task_table(items: &[TaskItem], total: usize, opts: AgendaTaskRenderOptions<'_>) {
     let agenda_sections = build_agenda_sections(items, opts.today, opts.window);
     let rows: Vec<Vec<TaskRow<'_>>> = agenda_sections
         .iter()
-        .map(|section| task_rows(&section.items, source))
+        .map(|section| task_rows(&section.items))
         .collect();
     let entries: Vec<Vec<TaskTableEntry<'_, TaskRow<'_>>>> = agenda_sections
         .iter()
@@ -642,18 +612,12 @@ fn time_on(item: &TaskItem, today: NaiveDate) -> Option<NaiveTime> {
         .min()
 }
 
-fn task_rows(items: &[TaskItem], source: SourceSelection) -> Vec<TaskRow<'_>> {
-    items.iter().map(|item| TaskRow { item, source }).collect()
+fn task_rows(items: &[TaskItem]) -> Vec<TaskRow<'_>> {
+    items.iter().map(|item| TaskRow { item }).collect()
 }
 
 fn task_columns(columns: Option<&[Column]>) -> &[Column] {
     columns.unwrap_or(ALL_COLUMNS.as_slice())
-}
-
-pub(super) fn source_name(item: &TaskItem) -> &'static str {
-    match item.source {
-        TaskSourceKind::Pkms => "pkms",
-    }
 }
 
 #[cfg(test)]
@@ -671,8 +635,6 @@ mod tests {
         TaskItem {
             id: TaskId::Pkms(id),
             display_id: id.to_string(),
-            source: TaskSourceKind::Pkms,
-            source_id: id.to_string(),
             title: title.to_string(),
             body: None,
             status: TaskStatus::Open,
@@ -732,7 +694,7 @@ mod tests {
             task(3, "late", Some("2026-07-08 Wed 15:00")),
             task(4, "untimed", Some("2026-07-08 Wed")),
         ];
-        let rows = task_rows(&items, SourceSelection::Pkms);
+        let rows = task_rows(&items);
         let entries = agenda_table_entries("Today", &items, &rows, today, hms(12, 20));
         let rendered_order: Vec<&str> = entries
             .iter()
@@ -756,7 +718,7 @@ mod tests {
             task(2, "late", Some("2026-07-08 Wed 15:00")),
             task(3, "untimed", Some("2026-07-08 Wed")),
         ];
-        let rows = task_rows(&items, SourceSelection::Pkms);
+        let rows = task_rows(&items);
         let entries = agenda_table_entries("Today", &items, &rows, today, hms(20, 0));
         let rendered_order: Vec<&str> = entries
             .iter()
@@ -776,7 +738,7 @@ mod tests {
             task(1, "untimed", Some("2026-07-08 Wed")),
             task(2, "also untimed", Some("2026-07-08 Wed")),
         ];
-        let rows = task_rows(&items, SourceSelection::Pkms);
+        let rows = task_rows(&items);
         let entries = agenda_table_entries("Today", &items, &rows, today, hms(11, 0));
 
         assert!(

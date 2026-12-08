@@ -4,18 +4,8 @@
   "type": "object",
   "additionalProperties": true,
   "properties": {
-    "id": {
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "source": { "type": "string" },
-        "id": { "type": ["string", "integer", "object"] }
-      },
-      "required": ["source", "id"]
-    },
+    "id": { "type": "integer", "minimum": 1 },
     "display_id": { "type": "string" },
-    "source": { "type": "string", "enum": ["pkms"] },
-    "source_id": { "type": "string" },
     "title": { "type": "string" },
     "body": { "type": ["string", "null"] },
     "status": { "type": "string", "enum": ["open", "done", "unknown"] },
@@ -66,8 +56,6 @@
   "required": [
     "id",
     "display_id",
-    "source",
-    "source_id",
     "title",
     "body",
     "status",

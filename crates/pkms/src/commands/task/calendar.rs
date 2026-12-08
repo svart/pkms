@@ -224,14 +224,12 @@ fn style_day(day: &str, scheduled: bool, deadline: bool, today: bool, ansi: bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pkms_task::{TaskDate, TaskDateValue, TaskId, TaskSourceKind, TaskStatus};
+    use pkms_task::{TaskDate, TaskDateValue, TaskId, TaskStatus};
 
     fn task(scheduled: Option<&str>, deadline: Option<&str>) -> TaskItem {
         TaskItem {
             id: TaskId::Pkms(1),
             display_id: "1".to_string(),
-            source: TaskSourceKind::Pkms,
-            source_id: "1".to_string(),
             title: "Calendar task".to_string(),
             body: None,
             status: TaskStatus::Open,

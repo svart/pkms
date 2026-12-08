@@ -177,7 +177,9 @@ fn test_task_list_help_shows_filters() {
         "task list --help failed:\n{stdout}\n{stderr}"
     );
     assert!(stdout.contains("Filters:"));
-    assert!(stdout.contains("source:pkms"));
+    assert!(stdout.contains("state:TODO"));
+    assert!(!stdout.contains("source:pkms"));
+    assert!(!stdout.contains("src:pkms"));
 }
 
 #[test]
@@ -225,8 +227,7 @@ fn test_task_list_default_json_uses_source_neutral_items() {
 
     assert!(status.success());
     assert_eq!(v["total"], 1);
-    assert_eq!(v["items"][0]["source"], "pkms");
-    assert_eq!(v["items"][0]["source_id"], "1");
+    assert_eq!(v["items"][0]["id"], 1);
     assert_eq!(v["items"][0]["display_id"], "1");
     assert_eq!(v["items"][0]["title"], "Default JSON task");
     assert_eq!(v["items"][0]["note_title"], "Task Note");
@@ -353,7 +354,6 @@ fn test_task_list_group_state_json() {
     assert!(groups.contains_key("TODO"));
     assert!(groups.contains_key("DONE"));
     let first_todo = groups["TODO"].as_array().unwrap().first().unwrap();
-    assert_eq!(first_todo["source"], "pkms");
     assert!(first_todo.get("display_id").is_some());
     assert!(first_todo.get("todo_state").is_none());
 }
@@ -462,8 +462,7 @@ fn test_task_list_from_stdin_scopes_to_resolved_note() {
     let items = task["items"].as_array().unwrap();
     assert_eq!(items.len(), 3);
     assert!(items.iter().all(|item| {
-        item["source"].as_str() == Some("pkms")
-            && item["note_title"].as_str() == Some("Agenda Item")
+        item["note_title"].as_str() == Some("Agenda Item")
             && item["title"]
                 .as_str()
                 .is_some_and(|title| title != "Agenda Item")
@@ -472,7 +471,7 @@ fn test_task_list_from_stdin_scopes_to_resolved_note() {
 }
 
 #[test]
-fn test_task_list_pkms_text_uses_bare_source_ids() {
+fn test_task_list_pkms_text_uses_bare_canonical_ids() {
     let (_dir, root) = setup_db();
     let (stdout, stderr, status) = run(&[
         "--project",
@@ -531,8 +530,7 @@ SCHEDULED: <2026-05-29 Fri>
 
     assert!(status.success());
     assert_eq!(v["total"], 1);
-    assert_eq!(v["items"][0]["source"], "pkms");
-    assert_eq!(v["items"][0]["source_id"], "1");
+    assert_eq!(v["items"][0]["id"], 1);
     assert_eq!(v["items"][0]["display_id"], "1");
     assert_eq!(v["items"][0]["title"], "Default agenda task");
     assert_eq!(v["items"][0]["note_title"], "Planned Note");
@@ -780,7 +778,7 @@ SCHEDULED: <{today}>
     assert!(
         items
             .iter()
-            .any(|item| { item["source"] == "pkms" && item["title"] == "Shortcut today task" })
+            .any(|item| item["title"] == "Shortcut today task")
     );
 }
 
@@ -799,7 +797,7 @@ fn test_task_agenda_week_returns_source_neutral_json() {
     assert!(status.success());
     let items = v["items"].as_array().unwrap();
     assert!(!items.is_empty());
-    assert!(items.iter().all(|item| item["source"] == "pkms"));
+    assert!(items.iter().all(|item| item["id"].as_u64().is_some()));
 }
 
 #[test]
@@ -1064,7 +1062,7 @@ SCHEDULED: <{today}>
     assert!(status.success());
     let first = stdout.lines().next().expect("expected at least one task");
     let v: serde_json::Value = serde_json::from_str(first).unwrap();
-    assert_eq!(v["source"], "pkms");
+    assert_eq!(v["title"], "Shortcut today ndjson task");
 }
 
 #[test]
@@ -1141,11 +1139,10 @@ fn test_task_list_projects_pkms_uses_project_properties() {
         "task",
         "list",
         "projects",
-        "source:pkms",
     ]);
     assert!(status.success());
-    assert_metadata_row(&v, "pkms", "Heading Project");
-    assert_metadata_row(&v, "pkms", "Note Project");
+    assert_metadata_row(&v, "Heading Project");
+    assert_metadata_row(&v, "Note Project");
 }
 
 #[test]
@@ -1160,11 +1157,10 @@ fn test_task_list_tags_pkms_uses_filetags_and_heading_tags() {
         "task",
         "list",
         "tags",
-        "source:pkms",
     ]);
     assert!(status.success());
-    assert_metadata_row(&v, "pkms", "filetag");
-    assert_metadata_row(&v, "pkms", "headingtag");
+    assert_metadata_row(&v, "filetag");
+    assert_metadata_row(&v, "headingtag");
 }
 
 #[test]
@@ -1203,7 +1199,7 @@ fn test_pkms_task_inherits_note_and_parent_heading_tags() {
         serde_json::json!(["note", "area", "shared", "taskparent", "child"])
     );
 
-    let child_id = child["source_id"].as_str().unwrap().to_string();
+    let child_id = child["display_id"].as_str().unwrap().to_string();
     let (show, status) = run_json(&[
         "--project",
         db.root().to_str().unwrap(),
@@ -1891,7 +1887,7 @@ SCHEDULED: <{later_date}>
 }
 
 #[test]
-fn test_task_metadata_rejects_non_source_filters() {
+fn test_task_metadata_rejects_filters() {
     let (_dir, root) = setup_db();
     let (stdout, _stderr, status) = run(&[
         "--project",
@@ -1910,7 +1906,7 @@ fn test_task_metadata_rejects_non_source_filters() {
         v["error"]
             .as_str()
             .unwrap()
-            .contains("metadata commands only accept source filters")
+            .contains("metadata commands do not accept filters")
     );
 }
 
@@ -1924,7 +1920,6 @@ fn test_task_list_metadata_text_omits_id_column() {
         "task",
         "list",
         "projects",
-        "source:pkms",
     ]);
     assert!(status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     assert!(stdout.contains("Source"));
@@ -1973,14 +1968,14 @@ fn pkms_task_id_for_title(root: &std::path::Path, title: &str) -> String {
         "list",
     ]);
     assert!(status.success());
-    let source_id = v["items"]
+    let display_id = v["items"]
         .as_array()
         .unwrap()
         .iter()
         .find(|item| item["title"] == title)
-        .and_then(|item| item["source_id"].as_str())
+        .and_then(|item| item["display_id"].as_str())
         .unwrap_or_else(|| panic!("missing task title {title}: {v}"));
-    source_id.to_string()
+    display_id.to_string()
 }
 
 fn add_pkms_project_metadata_note(root: &std::path::Path) {
@@ -2003,12 +1998,14 @@ fn add_pkms_project_metadata_note(root: &std::path::Path) {
     .unwrap();
 }
 
-fn assert_metadata_row(v: &serde_json::Value, source: &str, name: &str) {
+fn assert_metadata_row(v: &serde_json::Value, name: &str) {
     assert!(
-        v["items"].as_array().unwrap().iter().any(|row| {
-            row["source"].as_str() == Some(source) && row["name"].as_str() == Some(name)
-        }),
-        "missing metadata row {source}:{name}: {v}"
+        v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| { row.get("source").is_none() && row["name"].as_str() == Some(name) }),
+        "missing metadata row {name}: {v}"
     );
 }
 
@@ -2026,16 +2023,14 @@ fn test_task_list_ndjson() {
     assert!(status.success(), "task list failed:\n{stdout}\n{stderr}");
     let first = stdout.lines().next().expect("expected at least one task");
     let v: serde_json::Value = serde_json::from_str(first).unwrap();
-    assert_eq!(v["source"], "pkms");
     assert!(v.get("display_id").is_some());
-    assert!(v.get("source_id").is_some());
     assert!(v.get("note_uuid").is_some());
     assert!(v.get("state").is_some());
     assert!(v.get("todo_state").is_none());
 }
 
 #[test]
-fn test_task_list_source_pkms_uses_source_neutral_json() {
+fn test_task_list_state_filter_returns_task_json() {
     let db = TestDb::new()
         .note(
             "focused.org",
@@ -2044,11 +2039,10 @@ fn test_task_list_source_pkms_uses_source_neutral_json() {
         )
         .task("focused.org", "TODO", "Source neutral PKMS task");
 
-    let (v, status) = db.run_json(&["task", "list", "source:pkms", "state:todo"]);
+    let (v, status) = db.run_json(&["task", "list", "state:todo"]);
 
     assert!(status.success());
     assert_eq!(v["total"], 1);
-    assert_eq!(v["items"][0]["source"], "pkms");
     assert_eq!(v["items"][0]["title"], "Source neutral PKMS task");
 }
 
@@ -2070,7 +2064,6 @@ SCHEDULED: <2026-05-29 Fri>
 
     assert!(status.success());
     assert_eq!(v["total"], 1);
-    assert_eq!(v["items"][0]["source"], "pkms");
     assert_eq!(v["items"][0]["title"], "Focused planned task");
     assert_eq!(v["items"][0]["note_title"], "Focused Agenda");
     assert_eq!(v["items"][0]["scheduled"]["date"], "2026-05-29");
@@ -2097,7 +2090,7 @@ fn test_task_list_filtered_view_preserves_canonical_pkms_ids() {
     let included_id = all_items
         .iter()
         .find(|item| item["title"] == "Later included task")
-        .and_then(|item| item["source_id"].as_str())
+        .and_then(|item| item["display_id"].as_str())
         .map(str::to_string)
         .unwrap();
 
@@ -2105,7 +2098,7 @@ fn test_task_list_filtered_view_preserves_canonical_pkms_ids() {
 
     assert!(filtered_status.success());
     assert_eq!(filtered["total"], 1);
-    assert_eq!(filtered["items"][0]["source_id"], included_id);
+    assert_eq!(filtered["items"][0]["display_id"], included_id);
     assert_eq!(filtered["items"][0]["title"], "Later included task");
 }
 
@@ -2168,23 +2161,23 @@ DEADLINE: <2024-01-01 Mon>
     let (v, status) = db.run_json(&["task", "list"]);
     assert!(status.success());
 
-    let source_id_for = |title: &str| {
+    let display_id_for = |title: &str| {
         v["items"]
             .as_array()
             .unwrap()
             .iter()
             .find(|item| item["title"] == title)
-            .and_then(|item| item["source_id"].as_str())
+            .and_then(|item| item["display_id"].as_str())
             .map(str::to_string)
             .unwrap_or_else(|| panic!("missing task title {title}: {v}"))
     };
 
-    assert_eq!(source_id_for("Latest"), "1");
-    assert_eq!(source_id_for("Alpha"), "2");
-    assert_eq!(source_id_for("Zeta first"), "3");
-    assert_eq!(source_id_for("Zeta second"), "4");
-    assert_eq!(source_id_for("Daily"), "5");
-    assert_eq!(source_id_for("Archive"), "6");
+    assert_eq!(display_id_for("Latest"), "1");
+    assert_eq!(display_id_for("Alpha"), "2");
+    assert_eq!(display_id_for("Zeta first"), "3");
+    assert_eq!(display_id_for("Zeta second"), "4");
+    assert_eq!(display_id_for("Daily"), "5");
+    assert_eq!(display_id_for("Archive"), "6");
 }
 
 #[test]
@@ -3381,7 +3374,6 @@ fn test_task_add_defaults_to_pkms_inbox() {
     );
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["item"]["source"], "pkms");
     assert_eq!(v["item"]["title"], "Capture new task");
     assert_eq!(v["item"]["scheduled"]["date"], "2026-06-01");
     assert_eq!(v["item"]["deadline"]["date"], "2026-06-03");
@@ -3420,7 +3412,6 @@ fn test_task_add_pkms_accepts_state_modifier() {
     );
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["item"]["source"], "pkms");
     assert_eq!(v["item"]["title"], "Waiting capture");
     assert_eq!(v["item"]["state"], "WAITING");
     assert_eq!(v["item"]["status"], "open");
@@ -3462,7 +3453,6 @@ fn test_task_add_pkms_accepts_scheduled_and_deadline_times() {
     );
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["item"]["source"], "pkms");
     assert_eq!(v["item"]["title"], "Test with deadline");
     assert_eq!(v["item"]["scheduled"]["date"], "2025-05-26");
     assert_eq!(v["item"]["deadline"]["date"], "2025-05-26");
@@ -3545,7 +3535,6 @@ fn test_task_add_pkms_accepts_modifiers_and_note_target() {
     );
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["item"]["source"], "pkms");
     assert_eq!(v["item"]["title"], "Modifier task");
     assert_eq!(v["item"]["scheduled"]["date"], today);
     assert_eq!(v["item"]["deadline"]["date"], tomorrow);
@@ -3666,7 +3655,6 @@ Notes inside the parent subtree.
 
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["item"]["source"], "pkms");
     assert_eq!(v["item"]["title"], "Dependent task");
     assert_eq!(v["item"]["heading_level"], 3);
 
@@ -3779,7 +3767,6 @@ Existing plan
     );
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["item"]["source"], "pkms");
     assert_eq!(v["item"]["title"], "Daily capture");
     let content = std::fs::read_to_string(&daily_path).unwrap();
     let new_task = content.find("** TODO Daily capture").unwrap();
@@ -3814,7 +3801,6 @@ fn test_task_add_daily_inbox_uses_configured_daily_notes_dir() {
     );
     assert!(status.success(), "task add failed:\n{stdout}\n{stderr}");
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["item"]["source"], "pkms");
     assert_eq!(v["item"]["title"], "Daily configured dir capture");
     assert!(daily_path.exists());
     assert!(!new_notes_daily_path.exists());

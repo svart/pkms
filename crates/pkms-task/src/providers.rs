@@ -1,8 +1,7 @@
 use crate::clock::TaskClock;
 use crate::common::retain_upcoming_task_items_on;
 use crate::config::PkmsTaskConfig;
-use crate::filter::TaskFilters;
-use crate::model::{TaskItem, TaskSourceKind};
+use crate::model::TaskItem;
 use crate::pkms;
 use crate::provider::{TaskListView, TaskMetadataRow, TaskProvider, TaskQuery};
 use anyhow::Result;
@@ -68,7 +67,6 @@ pub enum MetadataKind {
 
 pub fn collect_task_items<E: TaskProviderEnvironment>(
     environment: &E,
-    _filters: &TaskFilters,
     view: TaskListView,
     clock: TaskClock,
 ) -> Result<Vec<TaskItem>> {
@@ -78,15 +76,13 @@ pub fn collect_task_items<E: TaskProviderEnvironment>(
     Ok(items)
 }
 
-pub fn collect_task_metadata_on<E: TaskProviderEnvironment>(
+pub fn collect_task_metadata<E: TaskProviderEnvironment>(
     environment: &E,
     raw_filters: &[String],
     kind: MetadataKind,
-    clock: TaskClock,
 ) -> Result<Vec<TaskMetadataRow>> {
-    let filters = crate::filter::parse_task_filters_on(raw_filters, clock.today)?;
-    if filters.has_criteria() {
-        anyhow::bail!("Task metadata commands only accept source filters.");
+    if !raw_filters.is_empty() {
+        anyhow::bail!("Task metadata commands do not accept filters.");
     }
     let provider = PkmsTaskProvider::new(environment.pkms_config());
     let mut rows = match kind {
@@ -107,7 +103,6 @@ fn pkms_project_rows(config: &PkmsTaskConfig) -> Result<Vec<TaskMetadataRow>> {
     Ok(counts
         .into_iter()
         .map(|(project, count)| TaskMetadataRow {
-            source: TaskSourceKind::Pkms,
             id: project.clone(),
             name: project,
             count: Some(count),
@@ -127,7 +122,6 @@ fn pkms_tag_rows(config: &PkmsTaskConfig) -> Result<Vec<TaskMetadataRow>> {
     Ok(counts
         .into_iter()
         .map(|(tag, count)| TaskMetadataRow {
-            source: TaskSourceKind::Pkms,
             id: tag.clone(),
             name: tag,
             count: Some(count),

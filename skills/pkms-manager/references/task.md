@@ -1,6 +1,7 @@
 # Local task workflows
 
-`pkms task` manages TODO headings in the org database.
+`pkms task` manages Org TODO headings in the selected PKMS project. Use
+`pkms --project PATH task list` to select another project.
 
 ## Inspect
 
@@ -33,7 +34,8 @@ Useful filters:
 - `project:<name>`, including exclusions
 
 Use `--output-format json` for a wrapper with `total` and `items`, or
-`--output-format ndjson` for one `TaskItem` per line. The maintained schema is
+`--output-format ndjson` for one `TaskItem` per line. Use each item's integer `id` or string `display_id` for
+ID-first actions. The maintained schema is
 `../schemas/task-item.json`.
 
 ## Columns

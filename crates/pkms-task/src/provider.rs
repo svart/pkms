@@ -1,5 +1,5 @@
 use crate::clock::TaskClock;
-use crate::model::{TaskItem, TaskSourceKind};
+use crate::model::TaskItem;
 use anyhow::Result;
 use serde::Serialize;
 
@@ -28,7 +28,6 @@ pub trait TaskProvider {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TaskMetadataRow {
-    pub source: TaskSourceKind,
     pub id: String,
     pub name: String,
     pub count: Option<usize>,

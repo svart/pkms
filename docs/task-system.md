@@ -70,7 +70,7 @@ Taskwarrior grammar and storage are outside the current `pkms task` surface.
 
 ## Source Model
 
-The source-neutral task model lives under `crates/pkms-task/src/`:
+The task model lives under `crates/pkms-task/src/`:
 
 ```text
   common.rs
@@ -92,7 +92,7 @@ The source-neutral task model lives under `crates/pkms-task/src/`:
 ```
 
 `TaskItem` is the common shape used by task views and mutations. It carries
-source identity, display identity, title/body, status/state, priority, dates,
+canonical ID, display ID, title/body, status/state, priority, dates,
 tags, project metadata, PKMS note references, source path/line when available,
 URL, and PKMS-specific metadata such as daily-file and agenda-tag fields.
 For PKMS tasks, tags are the de-duplicated combination of note `#+filetags`,
@@ -109,7 +109,7 @@ Task command orchestration lives under `crates/pkms/src/commands/task/`:
 crates/pkms/src/commands/task/
   mod.rs            # namespace dispatch and shared task command wiring
   id_command.rs     # ID-first parsing and action dispatch
-  plan.rs           # list, agenda, inbox, source, and filter planning
+  plan.rs           # list, agenda, inbox, and filter planning
   providers.rs      # CLI config mapping and provider adapters
   render.rs         # text, JSON, NDJSON, table, and mutation output helpers
   show.rs           # cross-domain show dispatch adapter
@@ -165,7 +165,7 @@ line number. Mutable task properties such as priority, `DEADLINE`,
 concepts such as today, overdue, and upcoming do not affect canonical IDs.
 Filtered views may show non-contiguous IDs because excluded tasks still occupy
 global ID positions. Text views show bare canonical PKMS IDs. Scripts should
-rely on source identity fields in JSON/NDJSON.
+use the integer `id` or string `display_id` in JSON/NDJSON.
 
 `task <ID> show` includes all parent headings and the child task chain for nested
 PKMS tasks. Parent TODO headings and every child entry carry the same canonical
@@ -175,15 +175,9 @@ structured output.
 
 ## Filters And Views
 
-Task item commands accept positional filters after the subcommand. Source
-filters may explicitly select the local source:
-
-```text
-source:pkms
-src:pkms
-```
-
-The default and only source is `pkms`.
+Task item commands accept positional filters after the subcommand. Tasks come
+from Org files in the selected PKMS project. Use the global `--project PATH`
+option to select another root.
 
 Supported task criteria include:
 
@@ -242,7 +236,7 @@ tasks = ["Id", "State", "Prio", "Tags", "Note", "Heading"]
 agenda = ["Id", "Date", "State", "Type", "Prio", "Tags", "Note", "Heading"]
 ```
 
-JSON output should preserve complete source-neutral task fields. NDJSON output
+JSON output should preserve the complete task records. NDJSON output
 should print one task record per line for stream-like views. Changed-task JSON
 uses wrappers such as `changed: true`, `action`, and `item`; creation JSON uses
 `created: true` and `item`.

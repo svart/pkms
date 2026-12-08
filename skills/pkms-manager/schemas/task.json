@@ -30,9 +30,7 @@
       "total": 1,
       "items": [
         {
-          "id": { "source": "pkms", "id": 5 },
-          "source": "pkms",
-          "source_id": "5",
+          "id": 5,
           "display_id": "5",
           "status": "open",
           "title": "Review notes"

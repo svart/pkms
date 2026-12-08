@@ -62,7 +62,7 @@ fn run_calendar(runtime: TaskRuntime<'_>, args: &TaskCalendarArgs) -> Result<()>
         bail!("task calendar supports text output only");
     }
     let task_config = runtime.config.pkms_task_config();
-    let (_, items) = pkms_task::collect_shortcut_items_on(
+    let items = pkms_task::collect_shortcut_items_on(
         runtime.config,
         &task_config,
         &[],
@@ -111,13 +111,12 @@ fn run_list(runtime: TaskRuntime<'_>, args: &TaskListArgs) -> Result<()> {
 
 fn render_task_list(
     ctx: &OutputContext,
-    output: pkms_task::TaskListExecution,
+    output: TaskListItems,
     table: &plan::TaskTableOptions,
 ) -> Result<()> {
-    match output.items {
+    match output {
         TaskListItems::Flat { items, limit } => render::print_task_items(
             ctx,
-            output.source,
             items,
             limit,
             render::TaskTableRenderOptions {
@@ -131,7 +130,6 @@ fn render_task_list(
             total,
         } => render::print_grouped_task_items(
             ctx,
-            output.source,
             group_field,
             groups,
             total,
@@ -149,7 +147,7 @@ fn run_shortcut(
     kind: ShortcutKind,
 ) -> Result<()> {
     let task_config = runtime.config.pkms_task_config();
-    let (source, items) = pkms_task::collect_shortcut_items_on(
+    let items = pkms_task::collect_shortcut_items_on(
         runtime.config,
         &task_config,
         &args.filters,
@@ -159,13 +157,11 @@ fn run_shortcut(
     let task_config = runtime.config.task_command_config();
     let columns = plan::resolve_task_table_columns(
         &task_config,
-        source,
         plan::shortcut_column_view(kind),
         args.table.columns.as_deref(),
     )?;
     render::print_task_items(
         runtime.output,
-        source,
         items,
         args.limit,
         render::TaskTableRenderOptions {
@@ -191,7 +187,6 @@ fn render_task_agenda(
 ) -> Result<()> {
     render::print_agenda_task_items(
         ctx,
-        output.source,
         output.items,
         output.limit,
         render::AgendaTaskRenderOptions {
@@ -243,18 +238,13 @@ fn run_projects(runtime: TaskRuntime<'_>, filters: &[String]) -> Result<()> {
         runtime.config,
         filters,
         providers::MetadataKind::Projects,
-        runtime.clock,
     )?;
     render::print_metadata_rows(runtime.output, "project", &rows)
 }
 
 fn run_tags(runtime: TaskRuntime<'_>, filters: &[String]) -> Result<()> {
-    let rows = providers::collect_task_metadata(
-        runtime.config,
-        filters,
-        providers::MetadataKind::Tags,
-        runtime.clock,
-    )?;
+    let rows =
+        providers::collect_task_metadata(runtime.config, filters, providers::MetadataKind::Tags)?;
     render::print_metadata_rows(runtime.output, "tag", &rows)
 }
 

@@ -21,10 +21,10 @@ pub use clock::TaskClock;
 pub use common::{AgendaWindow, TaskGroupField, agenda_day_section_label, apply_limit};
 pub use config::{PkmsTaskConfig, TaskStateConfig};
 pub use execution::{
-    AgendaExecution, AgendaRequest, TaskListExecution, TaskListItems, TaskListRequest,
-    collect_shortcut_items_on, execute_task_agenda, execute_task_list,
+    AgendaExecution, AgendaRequest, TaskListItems, TaskListRequest, collect_shortcut_items_on,
+    execute_task_agenda, execute_task_list,
 };
-pub use filter::{SourceSelection, TaskFilters, parse_task_filters_on};
+pub use filter::{TaskFilterCriteria, parse_task_filters_on};
 pub use id::TaskId;
 pub use model::{
     TaskDate, TaskDateValue, TaskItem, TaskPriority, TaskProperty, TaskSourceKind, TaskState,
@@ -36,7 +36,7 @@ pub use mutation::{
     set_pkms_state,
 };
 pub use provider::{TaskListView, TaskMetadataRow};
-pub use providers::{MetadataKind, TaskProviderEnvironment, collect_task_metadata_on};
+pub use providers::{MetadataKind, TaskProviderEnvironment, collect_task_metadata};
 pub use show::{
     HeadingTarget, ShowOptions, ShowOutput, TaskIdEntry, execute as execute_show,
     render_text as render_show_text,

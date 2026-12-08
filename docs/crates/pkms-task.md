@@ -34,7 +34,7 @@ own CLI parsing or raw org text edits.
 | `execution.rs` | List and agenda use-case orchestration. |
 | `show.rs` | ID-first task-show lookup and typed output. |
 | `provider.rs` | Provider trait and source abstraction. |
-| `providers.rs` | Provider collection and source selection. |
+| `providers.rs` | Collection of local tasks and metadata. |
 | `pkms.rs` | Local org-backed task provider behavior. |
 | `clock.rs` | Date and clock abstraction for deterministic behavior. |
 | `config.rs` | Task-domain config types. |
@@ -47,8 +47,8 @@ own CLI parsing or raw org text edits.
   their global positions.
 - Local writes must go through typed org edit requests instead of ad hoc
   rewriting in command adapters.
-- The source-neutral output shape remains stable for PKMS JSON/NDJSON
-  compatibility even though remote providers are no longer implemented here.
+- JSON and NDJSON task records expose the canonical integer ID and its string
+  representation.
 - Parsed filter criteria stay private; command adapters receive read-only
   accessors and pass the typed filter value back into task use cases.
 

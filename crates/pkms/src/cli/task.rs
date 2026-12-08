@@ -12,9 +12,10 @@ fn parse_nonzero_i32(value: &str) -> Result<i32, String> {
 
 const TASK_ID_ACTION_HELP: &str = "ID-first actions:\n  pkms task <ID> show\n  pkms task <ID> open [--editor <COMMAND>] [--line <LINE>]\n  pkms task <ID> state <STATE> [--dry-run]\n  pkms task <ID> done [--dry-run]\n  pkms task <ID> postpone [--to <DATE>]\n  pkms task <ID> mod <MODIFIER>...\n  pkms task <ID> mod dep:<PARENT-ID>";
 
-const TASK_FILTER_HELP_WITH_DATES: &str = "Filters:\n  source:pkms, src:pkms\n  state:TODO|opened|closed, tags:tag,!other, type:SCHED,DEADL, prio:A[,B,C], project:Name\n  date:today|week|overdue|upcoming|YYYY-MM-DD|tom|fri[,value...], after:YYYY-MM-DD[ HH:MM]|tom|fri, before:YYYY-MM-DD[ HH:MM]|tom|fri";
+const TASK_FILTER_HELP_WITH_DATES: &str = "Filters:\n  state:TODO|opened|closed, tags:tag,!other, type:SCHED,DEADL, prio:A[,B,C], project:Name\n  date:today|week|overdue|upcoming|YYYY-MM-DD|tom|fri[,value...], after:YYYY-MM-DD[ HH:MM]|tom|fri, before:YYYY-MM-DD[ HH:MM]|tom|fri";
 
-const TASK_SIMPLE_FILTER_HELP: &str = "Filters:\n  source:pkms, src:pkms\n  state:TODO|opened|closed, tags:tag,!other, type:SCHED,DEADL, prio:A, project:Name";
+const TASK_SIMPLE_FILTER_HELP: &str =
+    "Filters:\n  state:TODO|opened|closed, tags:tag,!other, type:SCHED,DEADL, prio:A, project:Name";
 
 const TASK_SHARED_MODIFIER_HELP: &str = "  state:<state>             PKMS TODO state from configured agenda states\n  tag:<label>, tags:<a,b>   Labels/tags; repeat or comma-separate\n  schedule:<date>, sch:<date>, due:<date>\n  deadline:<date>, dead:<date>, dl:<date>\n  project:<name-or-id>, proj:<name-or-id>, prio:A|B|C, desc:<text>, source:pkms\n";
 
@@ -103,10 +104,7 @@ pub struct TaskListArgs {
     pub sort: Option<String>,
     #[arg(long, help = "Maximum results")]
     pub limit: Option<usize>,
-    #[arg(
-        long,
-        help = "Group PKMS tasks by priority, state, or file. Matches `todo --group` for source:pkms."
-    )]
+    #[arg(long, help = "Group tasks by priority, state, or file.")]
     pub group: Option<String>,
     #[arg(long, help = "Read UUIDs from NDJSON stdin to use as PKMS scope")]
     pub from_stdin: bool,

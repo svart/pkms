@@ -45,11 +45,13 @@ pkms task calendar -m -1
 
 ## Filters
 
+Task commands read Org tasks from the selected project. Use
+`pkms --project PATH task list` to select another project.
+
 Comma-separated values use AND logic. Prefix a value with `!` for exclusion.
 
 | Filter | Syntax |
 |---|---|
-| Source compatibility | `source:pkms`, `src:pkms` |
 | State | `state:TODO`, `state:opened`, `state:!closed` |
 | Tags | `tags:work,!blocked`, `tag:phone` |
 | Planning type | `type:SCHED,DEADL`, `kind:!SCHED` |
@@ -74,9 +76,9 @@ Id,Date,State,Type,Prio,Tags,Project,Note,Heading
 `--columns -Project` adjust it. `--line-sep` adds row separators. Defaults may
 be configured globally or under `[columns.pkms]`.
 
-JSON and NDJSON task records use the stable `TaskItem` shape with `source:
-"pkms"`, `source_id`, `display_id`, state, dates, note identity, path, and line
-metadata. NDJSON emits one object per line.
+JSON and NDJSON task records include a canonical integer `id`, its string form
+`display_id`, state, dates, note identity, path, and line metadata. NDJSON emits
+one task record per line.
 
 ## Inbox and Creation
 

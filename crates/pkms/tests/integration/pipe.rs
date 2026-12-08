@@ -210,8 +210,8 @@ fn test_pipe_resolve_to_task_list() {
     );
     for v in assert_ndjson_output(&["resolve", "task", "list"], &stdout) {
         assert!(
-            v["source"].as_str() == Some("pkms") && v.get("note_uuid").is_some(),
-            "expected source-neutral task list output, got: {}",
+            v["id"].as_u64().is_some() && v["note_uuid"].as_str().is_some(),
+            "expected task ID and note UUID, got: {}",
             v
         );
     }

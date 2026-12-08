@@ -4,19 +4,13 @@ use std::fmt;
 use std::str::FromStr;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "source", content = "id", rename_all = "lowercase")]
+#[serde(untagged)]
 pub enum TaskId {
     Pkms(usize),
 }
 
 impl TaskId {
     pub fn display_id(&self) -> String {
-        match self {
-            TaskId::Pkms(id) => id.to_string(),
-        }
-    }
-
-    pub fn source_id(&self) -> String {
         match self {
             TaskId::Pkms(id) => id.to_string(),
         }
