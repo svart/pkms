@@ -29,6 +29,8 @@ Useful filters:
 - `type:SCHED,DEADL`
 - `prio:A,B`, `priority:none`
 - `date:today`, `date:week`, `date:overdue`, `date:upcoming`
+- `date:yesterday` (shortest prefix `yes`), `date:-mon` (previous Monday,
+  seven days ago if today is Monday), or a list such as `date:yest,-sun`
 - `after:YYYY-MM-DD`, `before:YYYY-MM-DD HH:MM`
 - `scope:<note-title-uuid-or-path>`
 - `project:<name>`, including exclusions

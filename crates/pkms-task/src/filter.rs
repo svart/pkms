@@ -4,7 +4,7 @@ use chrono::{Duration, NaiveDate, NaiveDateTime};
 #[cfg(test)]
 use crate::clock::TaskClock;
 use crate::model::TaskItem;
-use crate::modifiers::parse_task_date_arg_on;
+use crate::modifiers::{parse_previous_weekday, parse_task_date_arg_on};
 use crate::scope::ResolvedScope;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -366,9 +366,17 @@ fn parse_single_date_filter(value: &str, today: NaiveDate) -> Result<TaskDateFil
         "week" => Ok(TaskDateFilter::Week),
         "overdue" => Ok(TaskDateFilter::Overdue),
         "upcoming" => Ok(TaskDateFilter::Upcoming),
-        _ => Ok(TaskDateFilter::Exact(parse_modifier_style_filter_date(
-            value, today,
-        )?)),
+        word if word.len() >= 3 && "yesterday".starts_with(word) => today
+            .pred_opt()
+            .map(TaskDateFilter::Exact)
+            .ok_or_else(|| anyhow::anyhow!("Yesterday is outside the supported date range")),
+        _ => {
+            let date = match parse_previous_weekday("task filter", value, today)? {
+                Some(date) => date,
+                None => parse_modifier_style_filter_date(value, today)?,
+            };
+            Ok(TaskDateFilter::Exact(date))
+        }
     }
 }
 
@@ -544,6 +552,37 @@ mod tests {
                 TaskDateFilter::Exact(NaiveDate::from_ymd_opt(2026, 5, 29).unwrap()),
             ]))
         );
+    }
+
+    #[test]
+    fn parses_past_date_filters_as_exact_days() {
+        let monday = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let sunday = NaiveDate::from_ymd_opt(2026, 5, 31).unwrap();
+        let previous_monday = NaiveDate::from_ymd_opt(2026, 5, 25).unwrap();
+        for word in ["yesterday", "yes", "YeSt", "-sunday", "-SUN"] {
+            let filters = parse_task_filters_on(&[format!("date:{word}")], monday).unwrap();
+            assert_eq!(filters.date, Some(TaskDateFilter::Exact(sunday)), "{word}");
+        }
+
+        let filters = parse_task_filters_on(&["date:yest,-mon".to_string()], monday).unwrap();
+        assert_eq!(
+            filters.date,
+            Some(TaskDateFilter::Any(vec![
+                TaskDateFilter::Exact(sunday),
+                TaskDateFilter::Exact(previous_monday),
+            ]))
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_past_date_filter_prefixes() {
+        let today = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        for word in ["y", "ye", "-yesterday", "-today", "-tom", "-s", "-"] {
+            assert!(
+                parse_task_filters_on(&[format!("date:{word}")], today).is_err(),
+                "{word}"
+            );
+        }
     }
 
     #[test]

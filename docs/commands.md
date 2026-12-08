@@ -436,6 +436,7 @@ pkms task calendar -m -1
 pkms task list --group state
 pkms task list --from-stdin
 pkms task list state:TODO tags:work,!blocked
+pkms task list date:yest,-sun
 pkms task list after:tom before:"2026-06-19 12:00"
 pkms task list --columns +Project
 pkms task agenda week type:SCHED project:Alpha

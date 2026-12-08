@@ -188,7 +188,9 @@ Supported task criteria include:
 - `prio:A`, `priority:A,B,C`, and `prio:none`.
 - `date:today`, `date:week`, `date:overdue`, `date:upcoming`,
   `date:YYYY-MM-DD`, modifier-style date words such as `date:tom` and
-  `date:fri`, and comma-separated date filters.
+  `date:fri`, and comma-separated date filters. `date:yesterday` accepts
+  case-insensitive prefixes of at least three letters. A weekday prefixed
+  with `-` resolves strictly before today. Both forms match an exact date.
 - `after:YYYY-MM-DD`, `before:YYYY-MM-DD`, optional `HH:MM`, and
   modifier-style date words such as `after:tom` and `before:fri`.
 - `scope:<note-title-uuid-or-path>` for PKMS task scope.

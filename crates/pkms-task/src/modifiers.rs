@@ -426,22 +426,47 @@ const DATE_WORDS: &[DateWord] = &[
 ];
 
 fn parse_word_date(name: &str, value: &str, today: NaiveDate) -> Result<Option<NaiveDate>> {
-    let normalized = value.to_ascii_lowercase();
+    Ok(match match_date_word(name, value, value, false)? {
+        Some(DateWordKind::Today) => Some(today),
+        Some(DateWordKind::Tomorrow) => today.succ_opt(),
+        Some(DateWordKind::Weekday(weekday)) => weekday_date(today, weekday, 1),
+        None => None,
+    })
+}
+
+pub(crate) fn parse_previous_weekday(
+    name: &str,
+    value: &str,
+    today: NaiveDate,
+) -> Result<Option<NaiveDate>> {
+    let Some(prefix) = value.strip_prefix('-') else {
+        return Ok(None);
+    };
+    Ok(match match_date_word(name, value, prefix, true)? {
+        Some(DateWordKind::Weekday(weekday)) => weekday_date(today, weekday, -1),
+        _ => None,
+    })
+}
+
+fn match_date_word(
+    name: &str,
+    value: &str,
+    prefix: &str,
+    weekdays_only: bool,
+) -> Result<Option<DateWordKind>> {
+    let normalized = prefix.to_ascii_lowercase();
     let matches = DATE_WORDS
         .iter()
         .filter(|candidate| {
-            normalized.len() >= candidate.min_prefix_len
+            (!weekdays_only || matches!(candidate.kind, DateWordKind::Weekday(_)))
+                && normalized.len() >= candidate.min_prefix_len
                 && candidate.word.starts_with(normalized.as_str())
         })
         .collect::<Vec<_>>();
 
     match matches.as_slice() {
         [] => Ok(None),
-        [candidate] => Ok(Some(match candidate.kind {
-            DateWordKind::Today => today,
-            DateWordKind::Tomorrow => today + chrono::Duration::days(1),
-            DateWordKind::Weekday(weekday) => upcoming_weekday(today, weekday),
-        })),
+        [candidate] => Ok(Some(candidate.kind)),
         _ => {
             let words = matches
                 .iter()
@@ -457,14 +482,14 @@ fn parse_iso_date(value: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
 }
 
-fn upcoming_weekday(today: NaiveDate, weekday: Weekday) -> NaiveDate {
-    let today_index = today.weekday().num_days_from_monday() as i64;
-    let target_index = weekday.num_days_from_monday() as i64;
-    let mut days_until = (target_index - today_index).rem_euclid(7);
-    if days_until == 0 {
-        days_until = 7;
+fn weekday_date(today: NaiveDate, weekday: Weekday, direction: i64) -> Option<NaiveDate> {
+    let today_index = i64::from(today.weekday().num_days_from_monday());
+    let target_index = i64::from(weekday.num_days_from_monday());
+    let mut distance = ((target_index - today_index) * direction).rem_euclid(7);
+    if distance == 0 {
+        distance = 7;
     }
-    today + chrono::Duration::days(days_until)
+    today.checked_add_signed(chrono::Duration::days(direction * distance))
 }
 
 #[cfg(test)]

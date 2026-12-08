@@ -61,8 +61,12 @@ Comma-separated values use AND logic. Prefix a value with `!` for exclusion.
 | Scope | `scope:<note-title-uuid-or-path>` |
 | Project | `project:<name>`, `project:!name` |
 
-Date filters also accept the same unambiguous words and weekday prefixes as
-task modifiers, such as `tom` and `fri`.
+Date filters accept words and weekday prefixes such as `tom` and `fri`.
+Use `date:yesterday` for the previous calendar day. Any case-insensitive
+prefix from `yes` onward works. A leading `-` before a weekday name or
+unambiguous prefix selects its most recent occurrence strictly before today.
+On Monday, `date:-mon` selects the Monday seven days ago. Comma-separated
+dates match any listed date, as in `date:yest,-sun`.
 
 ## Columns and Output
 

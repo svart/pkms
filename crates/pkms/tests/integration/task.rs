@@ -1848,6 +1848,36 @@ SCHEDULED: <{later}>
 }
 
 #[test]
+fn test_task_list_and_agenda_accept_past_date_filters() {
+    let today = chrono::Local::now().date_naive();
+    let yesterday = today - chrono::Duration::days(1);
+    let earlier = today - chrono::Duration::days(3);
+    let db = TestDb::new().note_with_content(
+        "past-date-filters.org",
+        &format!(
+            r#"#+title: Past dates
+#+filetags: :agenda:
+
+* TODO Yesterday's task
+SCHEDULED: <{yesterday}>
+* TODO Earlier task
+DEADLINE: <{earlier}>
+* TODO Today's task
+SCHEDULED: <{today}>
+"#
+        ),
+    );
+    let filter = format!("date:yest,-{}", earlier.format("%A"));
+    for command in ["list", "agenda"] {
+        let (tasks, status) = db.run_json(&["task", command, &filter]);
+        assert!(status.success());
+        let mut titles = task_titles(&tasks);
+        titles.sort_unstable();
+        assert_eq!(titles, ["Earlier task", "Yesterday's task"]);
+    }
+}
+
+#[test]
 fn test_task_list_and_agenda_accept_modifier_style_after_before_filters() {
     let today = chrono::Local::now().date_naive();
     let tomorrow = today + chrono::Duration::days(1);
