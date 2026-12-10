@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use ignore::WalkBuilder;
 use pkms_md as markdown;
+use pkms_org::discovery::IgnorePatterns;
 use pkms_org::parser::{LINK_RE, ParsedNote, parse_note, strip_org_links};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -146,10 +147,7 @@ pub fn inventory_with_rules(
     ignore_patterns: &[String],
 ) -> Result<NoteInventory> {
     let mut files = Vec::new();
-    let ignore_patterns = ignore_patterns
-        .iter()
-        .filter_map(|pattern| glob::Pattern::new(pattern).ok())
-        .collect::<Vec<_>>();
+    let ignore_patterns = IgnorePatterns::new(ignore_patterns);
     let selected_root = root.to_path_buf();
     let prefixes = prefixes.to_vec();
     for entry in WalkBuilder::new(root)
@@ -163,15 +161,14 @@ pub fn inventory_with_rules(
             }
             let directory = entry.file_type().is_some_and(|kind| kind.is_dir());
             let name = entry.file_name().to_string_lossy();
-            if (directory && is_build_directory(&name))
-                || ignore_patterns.iter().any(|pattern| pattern.matches(&name))
-            {
-                return false;
-            }
             let relative = entry
                 .path()
                 .strip_prefix(&selected_root)
                 .unwrap_or(entry.path());
+            if (directory && is_build_directory(&name)) || ignore_patterns.matches(&name, relative)
+            {
+                return false;
+            }
             prefixes.is_empty()
                 || prefixes.iter().any(|prefix| {
                     relative.starts_with(prefix) || (directory && prefix.starts_with(relative))

@@ -33,6 +33,45 @@ fn run(root: &Path, args: &[&str], code: i32) -> Value {
 }
 
 #[test]
+fn project_ignores_paths_relative_to_its_configuration() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join(".pkms.toml"),
+        r#"ignore_patterns = ["./features", "component/ignored/*.md", "scratch"]"#,
+    )
+    .unwrap();
+    for path in [
+        "features/worktree.md",
+        "component/features/retained.md",
+        "component/ignored/hidden.md",
+        "component/ignored/deeper/retained.md",
+        "scratch/root.md",
+        "component/scratch/nested.md",
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "# Feature inventory marker\n").unwrap();
+    }
+
+    let hits = run(root, &["query", "--title", "Feature inventory marker"], 0);
+    let mut references: Vec<_> = hits["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["ref"].as_str().unwrap())
+        .collect();
+    references.sort_unstable();
+    assert_eq!(
+        references,
+        [
+            "project:component/features/retained.md",
+            "project:component/ignored/deeper/retained.md",
+        ]
+    );
+}
+
+#[test]
 fn project_checks_and_navigates_without_org_ids() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

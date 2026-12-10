@@ -89,7 +89,22 @@ root's `.pkms.toml` can set `new_notes_dir`, `daily_notes_dir`, and
 | `default_project` | `PKMS_PROJECT_ROOT` | global `--project PATH` | Automatic database selection uses `--project`, then `PKMS_PROJECT_ROOT`, then the nearest `.pkms.toml` directory, then the configured `default_project`. |
 | `new_notes_dir` | - | - | Directory for `pkms new --create`. Defaults to `roam`. |
 | `daily_notes_dir` | - | - | Directory for daily notes when `[tasks].inbox = "daily"`. Defaults to `new_notes_dir`. |
-| `ignore_patterns` | - | - | Glob-style patterns skipped during Org and Markdown discovery. |
+| `ignore_patterns` | - | - | File and directory globs excluded during document discovery and RAG indexing. |
+
+For a specific path, use a glob with a slash. In a project's `.pkms.toml`, these
+globs are relative to the directory containing the configuration file. Use
+`./` to anchor a single name at that root. Plain names and globs without a slash
+match file and directory names at any depth. When a directory matches, PKMS
+skips its entire subtree.
+
+```toml
+ignore_patterns = ["./features", "docs/generated", "*.bak"]
+```
+
+This skips the top-level `features` directory, the `docs/generated` directory,
+and any entry whose name ends in `.bak`. Within a path glob, `*` stays within one
+path component and `**` can match across directories. Patterns from the user
+config apply relative to each project's root when the project omits the list.
 
 Relative `new_notes_dir` and `daily_notes_dir` values resolve against the
 effective db root. When `--project` or `PKMS_PROJECT_ROOT` overrides the configured default,

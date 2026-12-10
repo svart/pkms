@@ -1,6 +1,6 @@
 [package]
 name = "pkms-db"
-version = "2.5.0"
+version = "2.6.0"
 description = "Note database command logic for pkms"
 edition = "2024"
 license = "MIT"
@@ -15,7 +15,6 @@ ssh = ["dep:russh", "dep:russh-sftp", "dep:tokio"]
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
-glob = "0.3"
 ignore = "0.4"
 pkms-md = { path = "../pkms-md" }
 pkms-org = { path = "../pkms-org" }
