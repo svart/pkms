@@ -544,13 +544,19 @@ fn workspace_searches_transitive_project_docs_with_source_filters() {
         .find(|edge| edge["kind"] == "bibliography")
         .unwrap();
     assert!(hidden_evidence.get("evidence_text").is_none());
-    let pdf = links.iter().find(|edge| edge["kind"] == "asset").unwrap();
+    let pdf = links
+        .iter()
+        .find(|edge| edge["declared_target"] == "manual.pdf#page=2")
+        .unwrap();
+    assert_eq!(pdf["kind"], "asset");
     assert_eq!(pdf["asset"]["fragment"], "page=2");
     let excluded = links
         .iter()
         .find(|edge| edge["declared_target"] == "../excluded.md")
         .unwrap();
     assert!(excluded["target"].is_null());
+    assert_eq!(excluded["kind"], "asset");
+    assert!(excluded.get("issue").is_none());
     let note = run(&["get", "notes:guide.org", "--links", "--no-content"]);
     assert!(note["links"].as_array().unwrap().iter().any(|edge| {
         edge["target"]["ref"] == "project:docs/guide.md" && edge["target"]["line"] == 7
@@ -777,11 +783,12 @@ fn workspace_links_use_the_declaring_source_and_report_cross_source_backlinks() 
     let (_, healthy) = inspect("home", &["validate", "imported:start.org"]);
     assert_eq!(healthy["healthy"], true);
     let (_, limited) = inspect("imported", &["validate", "start.org"]);
-    assert_eq!(limited["healthy"], false);
-    assert_eq!(limited["issues"][0]["line"], 4);
+    assert_eq!(limited["healthy"], true);
+    assert!(independent["links"][1].get("issue").is_none());
+    assert_eq!(independent["links"][1]["kind"], "asset");
     let (status, report) = inspect("imported", &["check", "--file-links"]);
-    assert_eq!(status.code(), Some(1));
-    assert_eq!(report["healthy"], false);
+    assert!(status.success());
+    assert_eq!(report["healthy"], true);
     let (status, report) = inspect("home", &["check", "--id-links"]);
     assert!(status.success());
     assert_eq!(report["healthy"], true);

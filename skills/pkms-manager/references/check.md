@@ -21,6 +21,11 @@ pkms check --cross-links <note-a> <note-b>
 When no section flags are given, all default checks are shown. When section
 flags are given, output is limited to those sections.
 
+Plain `check` and `validate` respect `[check] allow_overlinks = true` in
+each source's `.pkms.toml`. An explicit `check --overlinks` runs the lint
+regardless of that setting. Local file checks follow symlinks and validate
+existing files and directories outside the document inventory.
+
 `check --stats` reports orphan counts with the same policy as default
 `pkms orphans`: daily notes are excluded.
 

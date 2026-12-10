@@ -18,6 +18,8 @@ pub(crate) struct ProjectConfig {
     pub(crate) tasks: Option<super::TaskConfig>,
     pub(crate) columns: Option<super::ColumnsConfig>,
     pub(crate) ignore_patterns: Option<Vec<String>>,
+    #[serde(default)]
+    pub(crate) check: CheckConfig,
     pub(crate) links: Option<super::workspace::Links>,
     #[cfg(feature = "rag")]
     #[serde(default)]
@@ -25,6 +27,13 @@ pub(crate) struct ProjectConfig {
     #[cfg(not(feature = "rag"))]
     #[serde(rename = "rag")]
     _rag: Option<toml::Value>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CheckConfig {
+    #[serde(default)]
+    pub(crate) allow_overlinks: bool,
 }
 
 impl ProjectConfig {

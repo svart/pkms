@@ -42,6 +42,11 @@ pub struct Section {
     anchor: Option<String>,
 }
 
+pub struct SectionLocation {
+    pub line: usize,
+    pub included_anchor: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Document {
     pub id: String,
@@ -56,6 +61,7 @@ pub struct Document {
     pub source_anchors: BTreeSet<usize>,
     org: Option<ParsedNote>,
     declarations: BTreeMap<String, usize>,
+    includes: BTreeMap<usize, String>,
     links: HashMap<String, Link>,
     linked_root: Option<PathBuf>,
     pub linked_source: Option<String>,
@@ -79,6 +85,7 @@ pub struct Project {
     pub diagnostics: Vec<Diagnostic>,
     root: PathBuf,
     linked_aliases: HashMap<String, String>,
+    file_aliases: HashMap<PathBuf, Vec<PathBuf>>,
     available: BTreeSet<PathBuf>,
 }
 
@@ -237,6 +244,7 @@ impl Project {
             diagnostics: Vec::new(),
             root: root.to_owned(),
             linked_aliases: HashMap::new(),
+            file_aliases: HashMap::new(),
             available: available.iter().map(|path| path.to_path_buf()).collect(),
         };
         let index = root.join(INDEX);
@@ -262,13 +270,22 @@ impl Project {
             let Some(id) = stable_id(root, path) else {
                 continue;
             };
-            let Some(canonical) =
-                safe_file(root, path).filter(|path| available.contains(path.as_path()))
-            else {
+            let Ok(canonical) = path.canonicalize() else {
                 project.diagnose(&id, &id, "document is unavailable inside the project");
                 continue;
             };
-            if canonical != *path {
+            if !canonical.starts_with(root)
+                || !available.contains(canonical.as_path())
+                || !canonical.is_file()
+            {
+                continue;
+            }
+            if canonical.as_path() != *path {
+                project
+                    .file_aliases
+                    .entry(canonical)
+                    .or_default()
+                    .push(path.to_path_buf());
                 continue;
             }
             project.add_document(id, canonical, format, None);
@@ -352,6 +369,43 @@ impl Project {
             && self.available.contains(canonical)
             && canonical != self.root.join(INDEX)
             && canonical.is_file()
+    }
+
+    pub fn file_link_candidate<'a>(
+        &self,
+        source: &Path,
+        org: bool,
+        target: &'a str,
+    ) -> std::result::Result<Option<LocalLinkCandidate<'a>>, &'static str> {
+        let Some(candidate) = local_link_path(source, org, target) else {
+            return Ok(None);
+        };
+        match resolve_local_link(candidate) {
+            Err(LinkPathError::Missing) => {}
+            result => return result.map(Some).map_err(LinkPathError::message),
+        }
+
+        // A document can be installed by symlink at the location its links expect.
+        let mut found = None;
+        for alias in self.file_aliases.get(source).into_iter().flatten() {
+            let Some(candidate) = local_link_path(alias, org, target) else {
+                continue;
+            };
+            if let Ok(candidate) = resolve_local_link(candidate) {
+                if found
+                    .as_ref()
+                    .is_some_and(|previous: &LocalLinkCandidate<'_>| {
+                        previous.path != candidate.path
+                    })
+                {
+                    return Err("relative target differs across document symlinks");
+                }
+                found = Some(candidate);
+            }
+        }
+        found
+            .map(Some)
+            .ok_or_else(|| LinkPathError::Missing.message())
     }
 
     pub fn safe_asset_path(&self, document: &Document, path: &Path) -> Option<PathBuf> {
@@ -443,7 +497,7 @@ impl Project {
             path: canonical,
             fragment,
             org_search,
-        }) = local_link_candidate(&source.path, source.format == Format::Org, target)?
+        }) = self.file_link_candidate(&source.path, source.format == Format::Org, target)?
         else {
             return Ok(None);
         };
@@ -461,9 +515,13 @@ impl Project {
             let line = fragment
                 .filter(|value| !value.is_empty())
                 .map(|value| {
-                    document
-                        .resolve_section(&percent_decode_url_path(value), org_search)
-                        .ok_or("section missing")
+                    self.resolve_document_section(
+                        document,
+                        &percent_decode_url_path(value),
+                        org_search,
+                    )
+                    .map(|location| location.line)
+                    .ok_or("section missing")
                 })
                 .transpose()?;
             return Ok(Some(Link::Document { id, line }));
@@ -512,6 +570,40 @@ impl Project {
         }
     }
 
+    fn resolve_document_section(
+        &self,
+        document: &Document,
+        section: &str,
+        org_search: bool,
+    ) -> Option<SectionLocation> {
+        if let Some(line) = document.resolve_section(section, org_search) {
+            return Some(SectionLocation {
+                line,
+                included_anchor: None,
+            });
+        }
+        let section = section.trim_start_matches('#');
+        let parent = document.path.parent()?;
+        document.includes.iter().find_map(|(&line, path)| {
+            let path = Path::new(path);
+            if path.is_absolute() {
+                return None;
+            }
+            let included_path = safe_file(&self.root, &parent.join(path))?;
+            let included = self
+                .documents
+                .get(&stable_id(&self.root, &included_path)?)?;
+            included
+                .sections
+                .iter()
+                .any(|heading| heading.anchor.as_deref() == Some(section))
+                .then(|| SectionLocation {
+                    line,
+                    included_anchor: Some(section.to_owned()),
+                })
+        })
+    }
+
     fn collect_source_anchors(&mut self) {
         let mut anchors = Vec::new();
         for doc in self.documents.values() {
@@ -552,6 +644,7 @@ impl Document {
         let mut title = None;
         let mut sections = Vec::new();
         let mut declarations = BTreeMap::new();
+        let mut includes = BTreeMap::new();
         let mut org = None;
         match format {
             Format::Org => {
@@ -600,6 +693,7 @@ impl Document {
                     .find(|heading| heading.level == 1)
                     .map(|heading| heading.title.clone());
                 declarations = metadata.declarations;
+                includes = metadata.includes;
                 let anchors = markdown::anchors(&metadata.headings);
                 sections.extend(metadata.headings.into_iter().zip(anchors).map(
                     |(heading, anchor)| Section {
@@ -631,6 +725,7 @@ impl Document {
             source_anchors: BTreeSet::new(),
             org,
             declarations,
+            includes,
             links: HashMap::new(),
             linked_root: None,
             linked_source: None,
@@ -649,6 +744,7 @@ impl Document {
         if plain_search && let Ok(line) = section.parse::<usize>() {
             return self.location_line(line);
         }
+        let heading_search = org_search && section.starts_with('*');
         let section = section.trim_start_matches(['#', '*']);
         let mut anchors = self
             .sections
@@ -663,6 +759,18 @@ impl Document {
             .find(|heading| heading.title.eq_ignore_ascii_case(section))
         {
             return Some(found.line);
+        }
+        if heading_search
+            && let Some((first_word, title)) = section.split_once(char::is_whitespace)
+            && let Some(org) = &self.org
+            && let Some(heading) = org.headings.iter().find(|heading| {
+                heading.todo_state.as_ref().is_some_and(|state| {
+                    state.as_str().eq_ignore_ascii_case(first_word)
+                        && strip_org_links(&heading.title).eq_ignore_ascii_case(title.trim_start())
+                })
+            })
+        {
+            return Some(heading.line_number);
         }
         if self.format == Format::Org {
             let mut used = BTreeSet::new();
@@ -725,16 +833,41 @@ pub fn local_link_candidate<'a>(
     org: bool,
     target: &'a str,
 ) -> std::result::Result<Option<LocalLinkCandidate<'a>>, &'static str> {
-    let Some(LocalLinkCandidate {
-        path: mut candidate,
-        fragment,
-        org_search,
-    }) = local_link_path(source, org, target)
-    else {
-        return Ok(None);
-    };
-    if candidate.is_dir() {
-        candidate = [
+    local_link_path(source, org, target)
+        .map(resolve_local_link)
+        .transpose()
+        .map_err(LinkPathError::message)
+}
+
+enum LinkPathError {
+    Missing,
+    Inaccessible,
+    BrokenSymlink,
+}
+
+impl LinkPathError {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Missing | Self::Inaccessible => "target missing or inaccessible",
+            Self::BrokenSymlink => "symlink target missing or inaccessible",
+        }
+    }
+}
+
+fn resolve_local_link(
+    mut candidate: LocalLinkCandidate<'_>,
+) -> std::result::Result<LocalLinkCandidate<'_>, LinkPathError> {
+    candidate.path = candidate.path.canonicalize().map_err(|error| {
+        if candidate.path.is_symlink() {
+            LinkPathError::BrokenSymlink
+        } else if error.kind() == std::io::ErrorKind::NotFound {
+            LinkPathError::Missing
+        } else {
+            LinkPathError::Inaccessible
+        }
+    })?;
+    if candidate.path.is_dir()
+        && let Some(entry) = [
             "README.md",
             "README.org",
             "README.markdown",
@@ -742,17 +875,24 @@ pub fn local_link_candidate<'a>(
             "index.org",
         ]
         .iter()
-        .map(|name| candidate.join(name))
-        .find(|path| path.is_file())
-        .ok_or("directory has no documentation entry")?;
+        .map(|name| candidate.path.join(name))
+        .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
+    // A directory remains a valid destination without a landing document.
+    {
+        candidate.path = entry;
     }
-    let canonical = candidate
-        .canonicalize()
-        .map_err(|_| "target missing or inaccessible")?;
-    Ok(Some(LocalLinkCandidate {
-        path: canonical,
-        fragment,
-        org_search,
+    Ok(candidate)
+}
+
+/// Validate a section in a document that was not loaded into the project.
+pub fn local_document_section_exists(path: &Path, section: &str, org_search: bool) -> Option<bool> {
+    let Some(format @ (Format::Org | Format::Markdown)) = Format::from_path(path) else {
+        return None;
+    };
+    Some(fs::read_to_string(path).is_ok_and(|content| {
+        Document::new(String::new(), path.to_owned(), format, content)
+            .resolve_section(section, org_search)
+            .is_some()
     }))
 }
 

@@ -19,6 +19,8 @@ pub(crate) struct WorkspaceSource {
     pub name: String,
     pub root: PathBuf,
     pub ignore_patterns: Vec<String>,
+    #[serde(skip)]
+    pub allow_overlinks: bool,
     pub via: Vec<String>,
     #[serde(skip)]
     pub todo_states: Option<Vec<String>>,
@@ -94,6 +96,7 @@ impl Workspace {
                     .or_else(|| user.ignore_patterns.clone())
                     .unwrap_or_default(),
                 via,
+                allow_overlinks: local.check.allow_overlinks,
                 todo_states,
                 unavailable,
             });

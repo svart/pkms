@@ -45,6 +45,7 @@ struct Selection {
     filetags: bool,
     self_links: bool,
     overlinks: bool,
+    force_overlinks: bool,
 }
 
 impl Selection {
@@ -56,6 +57,7 @@ impl Selection {
             filetags: true,
             self_links: true,
             overlinks: true,
+            force_overlinks: false,
         }
     }
 }
@@ -74,6 +76,12 @@ fn collect_issues<'a>(
 ) -> (Vec<Issue<'a>>, PdfCoverage<'a>) {
     let mut issues = Vec::new();
     let mut counts = BTreeMap::new();
+    let allow_overlinks: BTreeSet<_> = catalog
+        .documents
+        .iter()
+        .filter(|doc| doc.source.allow_overlinks)
+        .map(|doc| doc.source.name.as_str())
+        .collect();
     let pdf_checker = pkms_org::link_check::LocalFileLinkChecker::default();
     let mut pdf = PdfCoverage::default();
     for edge in edges.iter().filter(|edge| in_scope(&edge.source)) {
@@ -157,8 +165,15 @@ fn collect_issues<'a>(
                     issues.push(issue);
                 }
             }
-            if selection.overlinks {
-                let key = (edge.source.path, destination.path, destination.line);
+            if selection.overlinks
+                && (selection.force_overlinks || !allow_overlinks.contains(edge.source.source))
+            {
+                let key = (
+                    edge.source.path,
+                    destination.path,
+                    destination.line,
+                    destination.included_anchor.as_deref(),
+                );
                 let count = counts.entry(key).or_insert(0);
                 *count += 1;
                 if *count == 2 {
@@ -252,6 +267,7 @@ pub(super) fn check(
             filetags: args.filetags,
             self_links: args.self_links,
             overlinks: args.overlinks,
+            force_overlinks: args.overlinks,
         }
     } else {
         Selection::all()

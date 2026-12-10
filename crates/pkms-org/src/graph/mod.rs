@@ -192,7 +192,7 @@ pub(crate) fn file_link_target_exists_with_home(
     }
 }
 
-fn file_link_line_spec_exists(path: &Path, line_spec: &str) -> bool {
+pub fn file_link_line_spec_exists(path: &Path, line_spec: &str) -> bool {
     let Ok(content) = std::fs::read_to_string(path) else {
         return false;
     };

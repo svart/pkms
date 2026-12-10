@@ -21,6 +21,8 @@ pub(super) struct Destination<'a> {
     pub path: &'a Path,
     pub title: &'a str,
     pub line: usize,
+    #[serde(skip)]
+    pub included_anchor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<&'a str>,
 }
@@ -63,6 +65,7 @@ impl Document<'_> {
             path: &self.path,
             title: &self.title,
             line,
+            included_anchor: None,
             uuid: self
                 .org
                 .headings

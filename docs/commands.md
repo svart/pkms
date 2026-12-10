@@ -78,11 +78,24 @@ pkms validate <target>
 `validate` checks one note or reads targets from NDJSON stdin with
 `--from-stdin`.
 
-The CLI expands `~/` using the current user's home directory and checks
-absolute paths anywhere on the local filesystem. Existing files and
-directories can pass validation outside the project. Only cataloged
-documents contribute graph links and backlinks. The web viewer still applies
-its project scope when serving document links and assets.
+The CLI validates local file and directory links against the filesystem.
+Relative targets are resolved from the document, and `~/` expands to the
+current user's home directory. Symlink targets are followed and inaccessible
+targets are reported. If a relative path is missing beside a document, PKMS
+also checks locations where the project exposes that document by symlink.
+Directories can pass validation without a README or index. Links to files
+outside the inventory still have their supported section or line targets
+checked. Only cataloged documents contribute graph links and backlinks. The
+web viewer applies its project scope when serving document links and assets.
+
+For Markdown, PKMS also recognizes heading anchors from standalone mdBook
+`{{#include path.md}}` directives that include a whole Markdown file in the
+same project inventory. PKMS reports the include directive as the destination line
+in the chapter. Org `file:…::*Heading` links can match a full heading
+starting with an uppercase word.
+
+To allow repeated links, set `check.allow_overlinks = true` in the
+[project configuration](configuration.md#link-checks).
 
 Both `validate` and `check --file-links` check local Org PDF links such as
 `[[pdf:../papers/Survey.pdf::5][Survey, p. 5]]`. Relative paths start at the

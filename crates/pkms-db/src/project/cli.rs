@@ -74,8 +74,21 @@ impl Project {
     }
 
     pub fn section_line(&self, path: &str, section: &str, org_search: bool) -> Option<usize> {
-        self.document(path)?
-            .resolve_section(&super::percent_decode_url_path(section), org_search)
+        self.section_location(path, section, org_search)
+            .map(|location| location.line)
+    }
+
+    pub fn section_location(
+        &self,
+        path: &str,
+        section: &str,
+        org_search: bool,
+    ) -> Option<super::SectionLocation> {
+        self.resolve_document_section(
+            self.document(path)?,
+            &super::percent_decode_url_path(section),
+            org_search,
+        )
     }
 
     pub fn headings(&self, path: &str) -> impl Iterator<Item = ProjectHeading<'_>> {

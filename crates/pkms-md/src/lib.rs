@@ -77,10 +77,13 @@ pub fn anchors(headings: &[MarkdownHeading]) -> Vec<String> {
 pub struct ProjectMetadata {
     pub headings: Vec<MarkdownHeading>,
     pub declarations: BTreeMap<String, usize>,
+    pub includes: BTreeMap<usize, String>,
 }
 
 pub fn project_metadata(content: &str) -> ProjectMetadata {
     let mut declarations = BTreeMap::new();
+    let mut includes = BTreeMap::new();
+    let mut code_block = false;
     let mut offset = 0;
     let mut line = 1;
     let headings = scan(content, Mode::Project, |event, _, start| {
@@ -92,11 +95,40 @@ pub fn project_metadata(content: &str) -> ProjectMetadata {
             offset = start;
             declarations.entry(target.to_owned()).or_insert(line);
         }
+        match event {
+            Event::Start(Tag::CodeBlock(_)) => code_block = true,
+            Event::End(TagEnd::CodeBlock) => code_block = false,
+            Event::Text(text) if !code_block && text.starts_with("{{") => {
+                let before = &content[..start];
+                let prefix = before.rsplit('\n').next().unwrap_or_default();
+                if prefix.trim().is_empty()
+                    && let Some(path) = full_file_include(&content[start..])
+                {
+                    let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+                    includes.insert(line, path.to_owned());
+                }
+            }
+            _ => {}
+        }
     });
     ProjectMetadata {
         headings,
         declarations,
+        includes,
     }
+}
+
+fn full_file_include(source: &str) -> Option<&str> {
+    let directive = source
+        .lines()
+        .next()?
+        .trim()
+        .strip_prefix("{{")?
+        .strip_suffix("}}")?
+        .trim()
+        .strip_prefix("#include")?;
+    let path = directive.strip_prefix(char::is_whitespace)?.trim();
+    (!path.is_empty() && !path.contains(':')).then_some(path)
 }
 
 /// Collect headings while passing source events through to the caller. The line

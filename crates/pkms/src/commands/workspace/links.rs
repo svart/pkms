@@ -107,17 +107,21 @@ fn collect_with_scope<'a>(
                         .then(|| explicit_path(&file_path, home))
                         .flatten();
                     let explicit_local = explicit.is_some();
-                    let path = explicit
-                        .unwrap_or_else(|| {
-                            resolve_file_link_path_with_home(
-                                &file_path,
-                                &doc.path,
-                                &doc.source.root,
-                                home,
-                            )
-                        })
-                        .canonicalize()
-                        .ok();
+                    let candidate = explicit.unwrap_or_else(|| {
+                        resolve_file_link_path_with_home(
+                            &file_path,
+                            &doc.path,
+                            &doc.source.root,
+                            home,
+                        )
+                    });
+                    let path = candidate.canonicalize().ok().or_else(|| {
+                        project
+                            .file_link_candidate(&doc.path, true, declared)
+                            .ok()
+                            .flatten()
+                            .map(|location| location.path)
+                    });
                     if pdf.is_some()
                         && raw
                             .split_once("::")
@@ -132,75 +136,37 @@ fn collect_with_scope<'a>(
                         ));
                         continue;
                     }
-                    if let Some(asset) = project_asset(catalog, doc, declared) {
-                        let found = !org_search
-                            || asset
-                                .path
-                                .extension()
-                                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-                            || pkms_org::link_check::local_file_link_target_exists_with_home(
-                                raw,
-                                &doc.path,
-                                &doc.source.root,
-                                home,
-                            );
-                        edges.push(if found {
-                            asset_edge(doc, line, declared.to_owned(), asset)
-                        } else {
-                            declared_edge(doc, line, declared.to_owned(), Err("section missing"))
-                        });
-                        continue;
-                    }
                     if let Some(path) = path.as_deref()
                         && (project.contains_local_file(path)
-                            || (explicit_local && (path.is_file() || path.is_dir())))
+                            || scope == FileScope::Local && (path.is_file() || path.is_dir()))
                         && !paths.contains_key(path)
                     {
-                        let found = pdf.is_some()
-                            || !org_search
-                            || pkms_org::link_check::local_file_link_target_exists_with_home(
-                                &format!("{}::{}", path.display(), section.unwrap_or_default()),
-                                &doc.path,
-                                &doc.source.root,
-                                home,
-                            );
-                        let edge = if found {
-                            asset_edge(
-                                doc,
-                                line,
-                                declared.to_owned(),
-                                Asset {
-                                    path: path.to_owned(),
-                                    fragment: pdf_fragment(raw),
-                                },
-                            )
-                        } else {
-                            let issue = if explicit_local {
-                                "section missing"
-                            } else {
-                                "file is outside the visible document inventory"
-                            };
-                            declared_edge(doc, line, declared.to_owned(), Err(issue))
-                        };
-                        edges.push(edge);
+                        edges.push(local_asset_edge(
+                            doc, line, declared, path, section, org_search,
+                        ));
+                        continue;
+                    }
+                    if let Some(asset) = project_asset(catalog, doc, declared) {
+                        edges.push(local_asset_edge(
+                            doc,
+                            line,
+                            declared,
+                            &asset.path,
+                            section,
+                            org_search,
+                        ));
                         continue;
                     }
                     path.as_deref()
                         .and_then(|path| paths.get(path).copied())
-                        .ok_or(if explicit_local && path.is_none() {
+                        .ok_or(if path.is_none() && candidate.is_symlink() {
+                            "symlink target missing or inaccessible"
+                        } else if (explicit_local || scope == FileScope::Local) && path.is_none() {
                             "target missing or inaccessible"
                         } else {
                             "file is outside the visible document inventory"
                         })
-                        .and_then(|dest| {
-                            let line = section
-                                .filter(|value| !value.is_empty())
-                                .map_or(Some(1), |section| {
-                                    section_line(catalog, dest, section, org_search)
-                                });
-                            line.map(|line| dest.destination(line, None))
-                                .ok_or("section missing")
-                        })
+                        .and_then(|dest| file_destination(catalog, dest, section, org_search))
                 }
                 Link::Attachment(raw) => {
                     let declared = declared.to_owned();
@@ -249,6 +215,44 @@ fn pdf_fragment(raw: &str) -> Option<String> {
     let page = raw.split_once("::").or_else(|| raw.split_once("#page="))?.1;
     pkms_org::link_check::pdf_page_number(page.trim_start_matches("page="))
         .map(|page| format!("page={page}"))
+}
+
+fn local_asset_edge<'a>(
+    doc: &'a Document<'a>,
+    line: usize,
+    target: &str,
+    path: &Path,
+    section: Option<&str>,
+    org_search: bool,
+) -> Edge<'a> {
+    let pdf = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+    if let Some(section) = section.filter(|section| !section.is_empty())
+        && !pdf
+    {
+        let section = pkms_db::project::percent_decode_url_path(section);
+        let found = !path.is_dir()
+            && pkms_db::project::local_document_section_exists(path, &section, org_search)
+                .unwrap_or_else(|| {
+                    !org_search || pkms_org::link_check::file_link_line_spec_exists(path, &section)
+                });
+        if !found {
+            return declared_edge(doc, line, target.to_owned(), Err("section missing"));
+        }
+    }
+    asset_edge(
+        doc,
+        line,
+        target.to_owned(),
+        Asset {
+            path: path.to_owned(),
+            fragment: section.filter(|_| pdf).and_then(|section| {
+                pkms_org::link_check::pdf_page_number(section.trim_start_matches("page="))
+                    .map(|page| format!("page={page}"))
+            }),
+        },
+    )
 }
 
 fn attachment_asset(doc: &Document<'_>, raw: &str, line: usize) -> Option<Asset> {
@@ -347,18 +351,29 @@ fn explicit_markdown_path<'a>(
     Some((path, fragment))
 }
 
-fn markdown_destination<'a>(
+fn file_destination<'a>(
     catalog: &'a Catalog<'a>,
     doc: &'a Document<'a>,
     fragment: Option<&str>,
+    org_search: bool,
 ) -> Result<Destination<'a>, &'static str> {
-    fragment
-        .filter(|section| !section.is_empty())
-        .map_or(Some(1), |section| {
-            section_line(catalog, doc, section, false)
+    let Some(fragment) = fragment.filter(|section| !section.is_empty()) else {
+        return Ok(doc.destination(1, None));
+    };
+    let location = catalog
+        .projects
+        .get(doc.source.name.as_str())
+        .and_then(|project| {
+            project.section_location(
+                doc.path.strip_prefix(&doc.source.root).ok()?.to_str()?,
+                fragment,
+                org_search,
+            )
         })
-        .map(|line| doc.destination(line, None))
-        .ok_or("section missing")
+        .ok_or("section missing")?;
+    let mut destination = doc.destination(location.line, None);
+    destination.included_anchor = location.included_anchor;
+    Ok(destination)
 }
 
 fn project_edges<'a>(
@@ -395,36 +410,47 @@ fn project_edges<'a>(
                 };
                 edges.push(asset_edge(doc, line, raw.to_owned(), asset));
             } else {
-                let candidate = pkms_db::project::local_link_candidate(&doc.path, false, raw);
+                let candidate = project.file_link_candidate(&doc.path, false, raw);
                 let explicit = (scope == FileScope::Local)
                     .then(|| explicit_markdown_path(raw, home))
                     .flatten();
                 let target = match (candidate, explicit) {
                     (Ok(Some(candidate)), _) if paths.contains_key(candidate.path.as_path()) => {
-                        markdown_destination(
+                        file_destination(
                             catalog,
                             paths[candidate.path.as_path()],
                             candidate.fragment,
+                            false,
                         )
+                    }
+                    (Ok(Some(candidate)), _)
+                        if scope == FileScope::Local
+                            && (candidate.path.is_file() || candidate.path.is_dir()) =>
+                    {
+                        edges.push(local_asset_edge(
+                            doc,
+                            line,
+                            raw,
+                            &candidate.path,
+                            candidate.fragment,
+                            false,
+                        ));
+                        continue;
                     }
                     (_, Some((path, fragment))) => match path.canonicalize() {
                         Ok(path) => {
                             if let Some(dest) = paths.get(path.as_path()) {
-                                markdown_destination(catalog, dest, fragment)
+                                file_destination(catalog, dest, fragment, false)
                             } else if path.is_file() || path.is_dir() {
-                                edges.push(asset_edge(
-                                    doc,
-                                    line,
-                                    raw.to_owned(),
-                                    Asset {
-                                        path,
-                                        fragment: pdf_fragment(raw),
-                                    },
-                                ));
+                                edges
+                                    .push(local_asset_edge(doc, line, raw, &path, fragment, false));
                                 continue;
                             } else {
                                 Err("target is not a file or directory")
                             }
+                        }
+                        Err(_) if path.is_symlink() => {
+                            Err("symlink target missing or inaccessible")
                         }
                         Err(_) => Err("target missing or inaccessible"),
                     },
@@ -464,22 +490,6 @@ fn project_edges<'a>(
             });
         }
     }
-}
-
-fn section_line(
-    catalog: &Catalog<'_>,
-    doc: &Document<'_>,
-    section: &str,
-    org_search: bool,
-) -> Option<usize> {
-    catalog
-        .projects
-        .get(doc.source.name.as_str())?
-        .section_line(
-            doc.path.strip_prefix(&doc.source.root).ok()?.to_str()?,
-            section,
-            org_search,
-        )
 }
 
 pub(super) fn shortest_path<'a>(

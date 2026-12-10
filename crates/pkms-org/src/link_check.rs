@@ -1,3 +1,4 @@
+pub use crate::graph::file_link_line_spec_exists;
 use crate::graph::{file_link_target_exists_with_home, resolve_file_link_path_with_home};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

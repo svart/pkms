@@ -2898,7 +2898,7 @@ checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "pkms"
-version = "3.7.0"
+version = "3.8.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2925,7 +2925,7 @@ dependencies = [
 
 [[package]]
 name = "pkms-db"
-version = "2.6.0"
+version = "2.7.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2945,14 +2945,14 @@ dependencies = [
 
 [[package]]
 name = "pkms-md"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pulldown-cmark",
 ]
 
 [[package]]
 name = "pkms-org"
-version = "2.9.0"
+version = "2.10.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "pkms-web"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "anyhow",
  "katex",

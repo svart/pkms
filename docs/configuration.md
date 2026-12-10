@@ -127,6 +127,20 @@ Tasks, note creation, and other single-database commands use the selected
 project's Org files and default note directories. Workspace-aware commands
 also follow the project's outgoing links.
 
+## Link checks
+
+Set this in a project's `.pkms.toml` to allow multiple links from a document
+to the same destination.
+
+```toml
+[check]
+allow_overlinks = true
+```
+
+The default is `false`. Each source in a linked workspace uses its own
+setting. It applies to plain `pkms check` and to `pkms validate`.
+Run `pkms check --overlinks` to check repeated links explicitly.
+
 ## Tasks, Agenda, And Columns
 
 These options control local task state handling, the default PKMS inbox, and

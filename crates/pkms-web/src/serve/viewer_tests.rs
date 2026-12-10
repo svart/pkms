@@ -297,7 +297,7 @@ fn renders_all_cases_preserved_from_entrance_note() {
     fs::create_dir_all(&roam).unwrap();
     fs::write(
         roam.join("entrance.org"),
-        include_str!("testdata/entrance-rendering-cases.org"),
+        include_str!("testdata/entrance-rendering-cases.org.fixture"),
     )
     .unwrap();
     fs::write(

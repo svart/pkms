@@ -1286,3 +1286,163 @@ fn scoped_check_resolves_targets_outside_the_selected_prefix_and_reports_pdf_cov
         root.join("unreadable.pdf").to_str().unwrap()
     );
 }
+
+#[test]
+fn check_allows_overlinks_when_configured() {
+    let (_dir, root) = setup_clean_db();
+    fs::write(root.join("guide.md"), "# Guide\n").unwrap();
+    fs::write(
+        root.join("links.md"),
+        "[One](guide.md)\n\n[Two](./guide.md)\n",
+    )
+    .unwrap();
+
+    let args = [
+        "--project",
+        root.to_str().unwrap(),
+        "--output-format",
+        "json",
+        "check",
+    ];
+    let (data, status) = run_json(&args);
+    assert!(!status.success());
+    assert_eq!(issues(&data, "overlink").len(), 1);
+
+    fs::write(root.join(".pkms.toml"), "[check]\nallow_overlinks = true\n").unwrap();
+    let (data, status) = run_json(&args);
+    assert!(status.success(), "{data}");
+    assert!(issues(&data, "overlink").is_empty());
+
+    let (data, status) = run_json(&[args.as_slice(), &["--overlinks"]].concat());
+    assert!(!status.success());
+    assert_eq!(issues(&data, "overlink").len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn check_resolves_files_directories_and_symlinks_outside_inventory() {
+    use std::os::unix::fs::symlink;
+
+    let (_dir, root) = setup_clean_db();
+    fs::write(root.join(".pkms.toml"), "ignore_patterns = [\"assets\"]\n").unwrap();
+    fs::create_dir(root.join("assets")).unwrap();
+    fs::write(root.join("assets/data.rs"), "first\nsecond\n").unwrap();
+    fs::write(root.join("assets/guide.md"), "# Guide\n\n## Details\n").unwrap();
+    symlink("assets/data.rs", root.join("alias.rs")).unwrap();
+    symlink("assets/guide.md", root.join("alias.md")).unwrap();
+    symlink("assets/missing.rs", root.join("dangling.rs")).unwrap();
+    fs::create_dir(root.join("templates")).unwrap();
+    fs::write(
+        root.join("templates/landing.md"),
+        "[Guide](assets/guide.md#details)\n",
+    )
+    .unwrap();
+    symlink("templates/landing.md", root.join("landing.md")).unwrap();
+    fs::write(root.join("links.md"), "[Folder](assets/)\n\n[Alias](alias.rs)\n\n[Guide alias](alias.md#details)\n\n[Dangling](dangling.rs)\n\n[Bad heading](assets/guide.md#unknown)\n").unwrap();
+    fs::write(root.join("links.org"), "#+title: Files\n[[file:assets/]]\n[[file:assets/data.rs::2]]\n[[file:assets/data.rs::3]]\n").unwrap();
+
+    let (data, status) = run_json(&[
+        "--project",
+        root.to_str().unwrap(),
+        "--output-format",
+        "json",
+        "check",
+        "--file-links",
+    ]);
+    assert!(!status.success());
+    assert!(
+        data["inventory_issues"].as_array().unwrap().is_empty(),
+        "{data}"
+    );
+    let broken = issues(&data, "file_link");
+    assert_eq!(
+        broken[0]["message"],
+        "symlink target missing or inaccessible"
+    );
+    let targets: Vec<_> = broken
+        .iter()
+        .map(|issue| issue["target"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            "dangling.rs",
+            "assets/guide.md#unknown",
+            "file:assets/data.rs::3"
+        ],
+        "{data}"
+    );
+}
+
+#[test]
+fn check_resolves_a_full_org_heading_with_an_uppercase_first_word() {
+    let (_dir, root) = setup_clean_db();
+    fs::write(
+        root.join("guide.org"),
+        "#+title: Guide\n\n* API reference guide\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("links.org"),
+        "#+title: Links\n\n[[file:guide.org::*API reference guide]]\n",
+    )
+    .unwrap();
+
+    let (data, status) = run_json(&[
+        "--project",
+        root.to_str().unwrap(),
+        "--output-format",
+        "json",
+        "check",
+        "--file-links",
+    ]);
+    assert!(status.success(), "{data}");
+}
+
+#[test]
+fn check_resolves_mdbook_full_file_include_anchors() {
+    let (_dir, root) = setup_clean_db();
+    fs::create_dir(root.join("chapters")).unwrap();
+    fs::write(
+        root.join("guide.md"),
+        "# Guide\n\n## Build and read\n\n## Preview changes\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("chapters/book.md"),
+        "# Book\n\n{{#include ../guide.md}}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("chapters/example.md"),
+        "# Example\n\n```markdown\n{{#include ../guide.md}}\n```\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("chapters/navigation.md"),
+        "[Build](book.md#build-and-read)\n\n[Preview](book.md#preview-changes)\n\n[Missing](book.md#absent)\n\n[Fenced](example.md#build-and-read)\n",
+    )
+    .unwrap();
+
+    let (data, status) = run_json(&[
+        "--project",
+        root.to_str().unwrap(),
+        "--output-format",
+        "json",
+        "check",
+        "--file-links",
+        "--overlinks",
+    ]);
+    assert!(!status.success());
+    assert!(issues(&data, "overlink").is_empty(), "{data}");
+    let broken = issues(&data, "file_link");
+    let targets: Vec<_> = broken
+        .iter()
+        .map(|issue| issue["target"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        targets,
+        ["book.md#absent", "example.md#build-and-read"],
+        "{data}"
+    );
+}
