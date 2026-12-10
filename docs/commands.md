@@ -50,7 +50,7 @@ Markdown document. Run remote checks, tag suggestions, authoring, repairs,
 and task mutations against their owning source.
 
 See [workspace configuration](configuration.md#linked-workspaces) and
-[workspace output](json-output.md#linked-workspace-output).
+[workspace output](json-output.md#project-navigation-output).
 
 Use `check --path-prefix <path>` to check findings originating under one file or
 directory while keeping the full catalog available to resolve targets. Its
@@ -426,8 +426,7 @@ pkms suggest <uuid> --exclude-orphans
 
 ## Tasks
 
-Task commands use the selected project. See [TODO and Agenda](todo-agenda.md)
-for the full task guide.
+Task commands use the selected project.
 
 ```bash
 pkms task list

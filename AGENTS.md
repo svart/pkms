@@ -215,8 +215,7 @@ state. Run the web checks from
 
 Documentation changes: keep `README.md` concise, put detailed usage in `docs/`,
 and update `skills/pkms-manager/` only when CLI behavior or agent workflows
-change. See
-[Documentation and release workflow](docs/development.md#documentation-and-release-workflow).
+change.
 
 Commits and releases: only commit when the user asks. Before a release commit,
 update `Cargo.toml` and the corresponding `Cargo.lock` package entry, then use

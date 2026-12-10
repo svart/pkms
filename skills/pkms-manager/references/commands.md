@@ -80,7 +80,7 @@ so they can feed note-target pipeline consumers.
 Use `[rag].fastembed_model_dir` or `PKMS_RAG_FASTEMBED_MODEL_DIR` when FastEmbed
 should load model files from a local directory instead of downloading them.
 
-Unlinked references (title/alias phrases that are not links):
+Find [unlinked references](mentions.md) by title or alias.
 
 ```bash
 pkms mentions <target> --output-format ndjson

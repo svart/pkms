@@ -67,17 +67,17 @@ structured RAG index state.
 
 Load only the file needed for the task:
 
-- Command syntax overview: `references/commands.md`
-- Health and validation: `references/check.md`, `references/validate.md`
-- Lookup and search: `references/resolve.md`, `references/query.md`
-- Note inspection and graph navigation: `references/get.md`, `references/path.md`
-- Note creation and repair: `references/new.md`, `references/fix.md`
-- Suggestions and orphan linking: `references/suggest.md`, `references/orphans.md`
-- Link candidates and unlinked references: `references/mentions.md`
-- TODO and agenda tasks: `references/task.md`
-- Pipelines: `references/pipelining.md`
-- RAG retrieval and tag recommendations: `references/rag.md`
-- Configuration: `references/info.md`, `references/init-config.md`
+- [Command syntax overview](references/commands.md)
+- [Health checks](references/check.md) and [note validation](references/validate.md)
+- [Resolve titles and IDs](references/resolve.md) and [search notes](references/query.md)
+- [Inspect notes](references/get.md) and [find graph paths](references/path.md)
+- [Create notes](references/new.md), [extract headings](references/extract.md), and [repair links](references/fix.md)
+- [Suggest related notes](references/suggest.md), [find orphans](references/orphans.md), and [inspect statistics](references/stats.md)
+- [Find unlinked references](references/mentions.md)
+- [TODO and agenda tasks](references/task.md)
+- [Pipelines](references/pipelining.md)
+- [RAG retrieval and tag recommendations](references/rag.md)
+- [Inspect configuration](references/info.md) and [initialize project configuration](references/init-config.md)
 
 JSON schemas for maintained structured outputs live in `schemas/`.
 

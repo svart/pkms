@@ -34,6 +34,7 @@ lives here under `docs/`.
 ## Architecture and Agent Guides
 
 - [Scenario Guide](scenarios.md): choose a command family by workflow.
+- [pkms-manager](../skills/pkms-manager/SKILL.md) maps agent workflows to command references.
 - [Architecture](architecture.md): workspace boundaries, command flow, data
   flow, and feature flags.
 - [Development](development.md): local development loop, checks, project
