@@ -262,10 +262,11 @@ from that file or as written.
 On a loopback bind, `pkms serve` loads an in-memory snapshot for the reader,
 search, and graph. Its foreground monitor watches the discovered files in the
 active scope and publishes a new snapshot after changes. The browser checks
-for revisions while the graph is visible. It keeps existing node positions
-and briefly reheats the layout so changes can settle in place. Reader
-navigation preserves the loaded graph in the same document. The canvas backing
-buffer and active physics worker are released while reading.
+for revisions while the graph is visible. It starts from the existing node
+positions, gives the graph a small nudge, and redraws as the nodes settle.
+With reduced motion enabled, the browser shows the settled layout directly.
+Reader navigation preserves the loaded graph in the same document. The canvas
+backing buffer and active physics worker are released while reading.
 
 Project and linked-project viewers require loopback. Passing an explicit Org
 or Markdown file outside the selected projects opens a standalone reader for

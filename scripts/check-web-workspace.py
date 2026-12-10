@@ -246,6 +246,7 @@ def exercise(app, browser, root, screenshots):
       const BrowserWorker = window.Worker;
       window.fixtureLayouts = 0;
       window.fixtureLayoutFrames = 0;
+      window.fixtureLayoutPositions = new Set();
       window.fixtureViewFrames = 0;
       window.fixtureLayoutsRequested = [];
       window.fixturePhysics = [];
@@ -256,7 +257,10 @@ def exercise(app, browser, root, screenshots):
           super(...args);
           this.addEventListener('message', event => {
             if (event.data.done) window.fixtureLayouts++;
-            else window.fixtureLayoutFrames++;
+            else {
+              window.fixtureLayoutFrames++;
+              window.fixtureLayoutPositions.add(event.data.coordinates.slice(0, 8).join(','));
+            }
           });
         }
         postMessage(message) {
@@ -546,21 +550,47 @@ def exercise(app, browser, root, screenshots):
     pointer(move_to(22, 320), down, up)
     check("!document.querySelector('[data-graph-selection]').textContent", "Clicking blank canvas kept the selection")
 
+    command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setEmulatedMedia", "params": {
+        "features": [{"name": "prefers-reduced-motion", "value": "no-preference"}],
+    }})
+    check("!matchMedia('(prefers-reduced-motion: reduce)').matches", "Graph animations were not enabled")
+    assert inspect("return document.querySelector('[data-graph-mode]').getAttribute('aria-label') === 'Neighbors';")
+
+    def layout_counts():
+        return inspect("""
+          window.fixtureLayoutPositions.clear();
+          return [window.fixtureLayouts, window.fixtureLayoutFrames, window.fixtureViewFrames];
+        """)
+
+    def check_live_layout(before):
+        settled, moving, drawn = before
+        check(f"window.fixtureLayouts > {settled}", "The live layout did not settle")
+        assert inspect(f"return window.fixtureLayoutFrames >= {moving + 2};"), "The live layout did not animate"
+        assert inspect("return window.fixtureLayoutPositions.size >= 2;"), "Existing nodes did not move while settling"
+        check(f"window.fixtureViewFrames >= {drawn + 3}", "The graph did not redraw while settling")
+
     changes_before = inspect("return window.fixtureLayoutsRequested.filter(heat => heat === 'change').length;")
+    before = layout_counts()
     added = root / "added.org"
     added.write_text(note(600, "Newly added"))
     check(request_count + " >= 2", "The visible graph never fetched the changed snapshot")
     wait_for(lambda: any(node["id"] == root.name + ":added.org" for node in graph_data()["nodes"]), "The new node was never published")
     check(f"window.fixtureLayoutsRequested.filter(heat => heat === 'change').length > {changes_before}",
           "The new node did not gently reheat the layout")
+    check_live_layout(before)
+    before = layout_counts()
     added.unlink()
     check(request_count + " >= 3", "The visible graph never fetched the deletion")
     wait_for(lambda: all(node["id"] != root.name + ":added.org" for node in graph_data()["nodes"]), "Deleted node remained")
+    check_live_layout(before)
+    before = layout_counts()
     (root / "next.org").write_text(note(1, "Routing notes revised"))
     check(request_count + " >= 4", "The visible graph never fetched the edit")
     check(f"window.fixtureLayoutsRequested.filter(heat => heat === 'change').length >= {changes_before + 3}",
           "Edits, additions and deletions did not each gently reheat the layout")
+    check_live_layout(before)
     assert inspect("return document.querySelector('canvas') === window.fixtureCanvas;")
+    command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setEmulatedMedia", "params": {"features": []}})
 
     click("[data-graph-settings]")
     click(groups)

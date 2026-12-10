@@ -1,17 +1,19 @@
 importScripts("/workspace/d3-force.js");
 
-let bodies, simulation, animate, pinned, remaining, timer, revision;
+let bodies, simulation, animate, animateChange, pinned, remaining, timer, revision;
 let lastFrame = 0;
 
 self.onmessage = ({ data }) => {
   if (data.type === "layout") {
     initialize(data);
   } else if (data.type === "pin") {
+    animateChange = false;
     pinned = bodies[data.index];
     pinned.fx = data.x;
     pinned.fy = data.y;
     simulation.alphaTarget(.22).alpha(Math.max(simulation.alpha(), .22));
   } else if (data.type === "physics") {
+    animateChange = false;
     configurePhysics(data.physics);
     simulation.alpha(Math.max(simulation.alpha(), .25));
     remaining = coolingTicks(100);
@@ -30,8 +32,8 @@ function initialize({ coordinates, endpoints, motion, heat, physics }) {
     const body = { x: coordinates[i * 2], y: coordinates[i * 2 + 1] };
     if (heat === "change") {
       const angle = i * Math.PI * (3 - Math.sqrt(5));
-      body.vx = .8 * Math.cos(angle);
-      body.vy = .8 * Math.sin(angle);
+      body.vx = 2 * Math.cos(angle);
+      body.vy = 2 * Math.sin(angle);
     }
     return body;
   });
@@ -40,6 +42,7 @@ function initialize({ coordinates, endpoints, motion, heat, physics }) {
   }));
   const initial = heat === "initial";
   animate = motion;
+  animateChange = motion && heat === "change";
   pinned = undefined;
   simulation = PkmsD3.forceSimulation(bodies, 2).stop()
     .alpha(initial ? 1 : heat === "change" ? .07 : .25)
@@ -72,14 +75,16 @@ function step() {
   timer = undefined;
   // Yield between batches so drag messages can reach an active simulation.
   const deadline = performance.now() + 8;
+  // Give the canvas time to show the nudge before the short layout settles.
+  const batchEnd = animateChange ? Math.max(0, remaining - 4) : 0;
   do {
     simulation.tick();
     if (!pinned) remaining--;
-  } while (!pinned && remaining > 0 && performance.now() < deadline);
+  } while (!pinned && remaining > batchEnd && performance.now() < deadline);
 
   const done = !pinned && remaining <= 0;
   const interval = pinned ? 24 : 55;
-  if (done || ((pinned || animate) && performance.now() - lastFrame >= interval)) {
+  if (done || animateChange || ((pinned || animate) && performance.now() - lastFrame >= interval)) {
     const coordinates = new Float32Array(bodies.length * 2);
     for (let i = 0; i < bodies.length; i++) {
       coordinates[i * 2] = bodies[i].x;
@@ -88,5 +93,5 @@ function step() {
     self.postMessage({ coordinates, done, revision }, [coordinates.buffer]);
     lastFrame = performance.now();
   }
-  if (!done) timer = setTimeout(step, pinned ? 16 : 0);
+  if (!done) timer = setTimeout(step, animateChange ? 24 : pinned ? 16 : 0);
 }
