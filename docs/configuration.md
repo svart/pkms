@@ -91,9 +91,10 @@ root's `.pkms.toml` can set `new_notes_dir`, `daily_notes_dir`, and
 | `daily_notes_dir` | - | - | Directory for daily notes when `[tasks].inbox = "daily"`. Defaults to `new_notes_dir`. |
 | `ignore_patterns` | - | - | File and directory globs excluded during document discovery and RAG indexing. |
 
-For a specific path, use a glob with a slash. In a project's `.pkms.toml`, these
-globs are relative to the directory containing the configuration file. Use
-`./` to anchor a single name at that root. Plain names and globs without a slash
+Add `ignore_patterns` at the top level of the project's `.pkms.toml`, before
+any table such as `[rag]`. PKMS 3.7.0 and later support path globs. A pattern
+with a slash is relative to the directory containing `.pkms.toml`. Use `./`
+to anchor a single name at that root. Plain names and globs without a slash
 match file and directory names at any depth. When a directory matches, PKMS
 skips its entire subtree.
 
@@ -105,6 +106,15 @@ This skips the top-level `features` directory, the `docs/generated` directory,
 and any entry whose name ends in `.bak`. Within a path glob, `*` stays within one
 path component and `**` can match across directories. Patterns from the user
 config apply relative to each project's root when the project omits the list.
+
+Run `pkms info` from the project to confirm the selected root and the active
+patterns. To test an exclusion, run `pkms query --title --path-prefix features
+"Known document title"`, using a title that matched in that directory before
+the change. The query should now return no results.
+
+If the project uses RAG, `pkms rag status` reports whether the existing index
+contains documents outside the new scope. Run `pkms rag index` from the
+project to remove those entries. See [RAG indexing](rag.md#source-selection).
 
 Relative `new_notes_dir` and `daily_notes_dir` values resolve against the
 effective db root. When `--project` or `PKMS_PROJECT_ROOT` overrides the configured default,
