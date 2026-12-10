@@ -31,6 +31,26 @@ pub(super) struct Asset {
 type Location<'a> = (&'a Document<'a>, usize);
 
 pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<Edge<'a>> {
+    collect_with_scope(catalog, home, FileScope::Local)
+}
+
+#[cfg(feature = "web")]
+pub(super) fn collect_for_web<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<Edge<'a>> {
+    collect_with_scope(catalog, home, FileScope::Workspace)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileScope {
+    Local,
+    #[cfg(feature = "web")]
+    Workspace,
+}
+
+fn collect_with_scope<'a>(
+    catalog: &'a Catalog<'a>,
+    home: Option<&Path>,
+    scope: FileScope,
+) -> Vec<Edge<'a>> {
     let documents = &catalog.documents;
     let mut ids = HashMap::<(&Path, &str), Option<Location<'a>>>::new();
     let mut paths = HashMap::new();
@@ -82,14 +102,22 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                         } else {
                             (file, None, false)
                         };
-                    let path = resolve_file_link_path_with_home(
-                        &pkms_db::project::percent_decode_url_path(file_path),
-                        &doc.path,
-                        &doc.source.root,
-                        home,
-                    )
-                    .canonicalize()
-                    .ok();
+                    let file_path = pkms_db::project::percent_decode_url_path(file_path);
+                    let explicit = (scope == FileScope::Local)
+                        .then(|| explicit_path(&file_path, home))
+                        .flatten();
+                    let explicit_local = explicit.is_some();
+                    let path = explicit
+                        .unwrap_or_else(|| {
+                            resolve_file_link_path_with_home(
+                                &file_path,
+                                &doc.path,
+                                &doc.source.root,
+                                home,
+                            )
+                        })
+                        .canonicalize()
+                        .ok();
                     if pdf.is_some()
                         && raw
                             .split_once("::")
@@ -124,18 +152,20 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                         continue;
                     }
                     if let Some(path) = path.as_deref()
-                        && project.contains_local_file(path)
+                        && (project.contains_local_file(path)
+                            || (explicit_local && (path.is_file() || path.is_dir())))
                         && !paths.contains_key(path)
                     {
                         let found = pdf.is_some()
+                            || !org_search
                             || pkms_org::link_check::local_file_link_target_exists_with_home(
-                                raw,
+                                &format!("{}::{}", path.display(), section.unwrap_or_default()),
                                 &doc.path,
                                 &doc.source.root,
                                 home,
                             );
-                        if found {
-                            edges.push(asset_edge(
+                        let edge = if found {
+                            asset_edge(
                                 doc,
                                 line,
                                 declared.to_owned(),
@@ -143,13 +173,25 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
                                     path: path.to_owned(),
                                     fragment: pdf_fragment(raw),
                                 },
-                            ));
-                            continue;
-                        }
+                            )
+                        } else {
+                            let issue = if explicit_local {
+                                "section missing"
+                            } else {
+                                "file is outside the visible document inventory"
+                            };
+                            declared_edge(doc, line, declared.to_owned(), Err(issue))
+                        };
+                        edges.push(edge);
+                        continue;
                     }
                     path.as_deref()
                         .and_then(|path| paths.get(path).copied())
-                        .ok_or("file is outside the visible document inventory")
+                        .ok_or(if explicit_local && path.is_none() {
+                            "target missing or inaccessible"
+                        } else {
+                            "file is outside the visible document inventory"
+                        })
                         .and_then(|dest| {
                             let line = section
                                 .filter(|value| !value.is_empty())
@@ -179,8 +221,19 @@ pub(super) fn collect<'a>(catalog: &'a Catalog<'a>, home: Option<&Path>) -> Vec<
             edges.push(declared_edge(doc, line, declared.to_owned(), target));
         }
     }
-    project_edges(catalog, &paths, &mut edges);
+    project_edges(catalog, &paths, &mut edges, home, scope);
     edges
+}
+
+fn explicit_path(path: &str, home: Option<&Path>) -> Option<PathBuf> {
+    if path == "~" {
+        return home.map(Path::to_path_buf);
+    }
+    if let Some(relative) = path.strip_prefix("~/") {
+        return home.map(|home| home.join(relative.trim_start_matches('/')));
+    }
+    let path = Path::new(path);
+    path.is_absolute().then(|| path.to_owned())
 }
 
 fn asset_edge<'a>(doc: &'a Document<'a>, line: usize, target: String, asset: Asset) -> Edge<'a> {
@@ -274,10 +327,46 @@ fn declared_edge<'a>(
     }
 }
 
+fn explicit_markdown_path<'a>(
+    target: &'a str,
+    home: Option<&Path>,
+) -> Option<(PathBuf, Option<&'a str>)> {
+    let target = target.strip_prefix("file:").unwrap_or(target);
+    let target = if target.starts_with("///") {
+        &target[2..]
+    } else {
+        target
+    };
+    if target.starts_with("//") || target.starts_with("/ssh:") {
+        return None;
+    }
+    let (path, fragment) = target
+        .split_once('#')
+        .map_or((target, None), |(path, fragment)| (path, Some(fragment)));
+    let path = explicit_path(&pkms_db::project::percent_decode_url_path(path), home)?;
+    Some((path, fragment))
+}
+
+fn markdown_destination<'a>(
+    catalog: &'a Catalog<'a>,
+    doc: &'a Document<'a>,
+    fragment: Option<&str>,
+) -> Result<Destination<'a>, &'static str> {
+    fragment
+        .filter(|section| !section.is_empty())
+        .map_or(Some(1), |section| {
+            section_line(catalog, doc, section, false)
+        })
+        .map(|line| doc.destination(line, None))
+        .ok_or("section missing")
+}
+
 fn project_edges<'a>(
     catalog: &'a Catalog<'a>,
     paths: &HashMap<&Path, &'a Document<'a>>,
     edges: &mut Vec<Edge<'a>>,
+    home: Option<&Path>,
+    scope: FileScope,
 ) {
     let mut by_source = HashMap::new();
     for doc in &catalog.documents {
@@ -306,22 +395,42 @@ fn project_edges<'a>(
                 };
                 edges.push(asset_edge(doc, line, raw.to_owned(), asset));
             } else {
-                let target = match pkms_db::project::local_link_candidate(&doc.path, false, raw) {
-                    Ok(Some(candidate)) => paths
-                        .get(candidate.path.as_path())
-                        .ok_or("file is outside the visible document inventory")
-                        .and_then(|dest| {
-                            let line = candidate
-                                .fragment
-                                .filter(|section| !section.is_empty())
-                                .map_or(Some(1), |section| {
-                                    section_line(catalog, dest, section, candidate.org_search)
-                                });
-                            line.map(|line| dest.destination(line, None))
-                                .ok_or("section missing")
-                        }),
-                    Ok(None) => continue,
-                    Err(reason) => Err(reason),
+                let candidate = pkms_db::project::local_link_candidate(&doc.path, false, raw);
+                let explicit = (scope == FileScope::Local)
+                    .then(|| explicit_markdown_path(raw, home))
+                    .flatten();
+                let target = match (candidate, explicit) {
+                    (Ok(Some(candidate)), _) if paths.contains_key(candidate.path.as_path()) => {
+                        markdown_destination(
+                            catalog,
+                            paths[candidate.path.as_path()],
+                            candidate.fragment,
+                        )
+                    }
+                    (_, Some((path, fragment))) => match path.canonicalize() {
+                        Ok(path) => {
+                            if let Some(dest) = paths.get(path.as_path()) {
+                                markdown_destination(catalog, dest, fragment)
+                            } else if path.is_file() || path.is_dir() {
+                                edges.push(asset_edge(
+                                    doc,
+                                    line,
+                                    raw.to_owned(),
+                                    Asset {
+                                        path,
+                                        fragment: pdf_fragment(raw),
+                                    },
+                                ));
+                                continue;
+                            } else {
+                                Err("target is not a file or directory")
+                            }
+                        }
+                        Err(_) => Err("target missing or inaccessible"),
+                    },
+                    (Ok(Some(_)), None) => Err("file is outside the visible document inventory"),
+                    (Ok(None), None) => continue,
+                    (Err(reason), None) => Err(reason),
                 };
                 edges.push(declared_edge(doc, line, raw.to_owned(), target));
             }

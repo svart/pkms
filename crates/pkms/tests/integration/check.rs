@@ -422,6 +422,76 @@ fn test_check_file_links_accepts_line_numbers_and_implicit_file_prefix() {
     assert_eq!(issues(&v, "file_link")[0]["message"], "section missing");
 }
 
+#[cfg(unix)]
+#[test]
+fn explicit_local_file_links_resolve_outside_the_project() {
+    let (_dir, root) = setup_clean_db();
+    let user_home = tempfile::tempdir().unwrap();
+    let external = user_home.path().join("guide.md");
+    fs::write(&external, "# Guide\nSecond line\n").unwrap();
+    let missing = user_home.path().join("missing.md");
+    db_write(
+        &root,
+        "external.org",
+        &format!(
+            "#+title: External files\n\n[[file:{}::2]]\n[[file:~/guide.md]]\n[[file:{}/]]\n[[file:{}]]\n",
+            external.display(),
+            user_home.path().display(),
+            missing.display()
+        ),
+    );
+    fs::write(
+        root.join("external.md"),
+        format!(
+            "# External Markdown\n\n[Absolute]({})\n[Home](~/guide.md)\n",
+            external.display()
+        ),
+    )
+    .unwrap();
+
+    let config_home = setup_test_config_home();
+    let run = |command: &[&str]| {
+        let mut process = Command::new(pkms_binary());
+        configure_test_command(&mut process, config_home.path());
+        let output = process
+            .env("HOME", user_home.path())
+            .args([
+                "--project",
+                root.to_str().unwrap(),
+                "--output-format",
+                "json",
+            ])
+            .args(command)
+            .output()
+            .unwrap();
+        let data = serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap();
+        (data, output.status)
+    };
+
+    for command in [
+        &["check", "--file-links"][..],
+        &["validate", "roam/external.org"][..],
+    ] {
+        let (data, status) = run(command);
+        assert_eq!(status.success(), command[0] == "validate");
+        assert_eq!(data["healthy"], false);
+        let broken = issues(&data, "file_link");
+        assert_eq!(broken.len(), 1, "{data}");
+        assert_eq!(broken[0]["target"], format!("file:{}", missing.display()));
+        assert_eq!(broken[0]["message"], "target missing or inaccessible");
+    }
+    let (data, status) = run(&["get", "external.md", "--links"]);
+    assert!(status.success());
+    let links = data["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    let canonical = external.canonicalize().unwrap();
+    for link in links {
+        assert_eq!(link["asset"]["path"], canonical.to_str().unwrap());
+        assert!(link["target"].is_null());
+        assert!(link.get("issue").is_none());
+    }
+}
+
 #[test]
 fn test_check_file_links_deterministic_order() {
     let (_dir, root) = setup_clean_db();

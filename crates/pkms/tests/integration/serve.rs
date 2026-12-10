@@ -1111,7 +1111,11 @@ fn test_serve_project_documents_and_citations() {
     write("docs/paper.pdf", "%PDF-1.0\n");
     write("docs/paper.tex", "start\n\\cite{section}\n<unsafe>\n");
     write("docs/explainer.html", "<script>unsafe()</script>\n");
-    std::fs::write(outside.path().join("escape.pdf"), "%PDF outside").unwrap();
+    let external = outside.path().join("escape.pdf");
+    std::fs::write(&external, "%PDF outside").unwrap();
+    let explicit = format!("file:{}", external.display());
+    let external_note = format!("#+title: External\n[[{explicit}][Outside]]\n");
+    write("docs/external.org", &external_note);
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(
@@ -1222,6 +1226,13 @@ fn test_serve_project_documents_and_citations() {
         }
         let diagnostics = http_get(host, "/workspace/project-diagnostics");
         assert!(diagnostics.contains("docs/missing.org"));
+        assert!(diagnostics.contains(&explicit));
+        let target = percent_encode(&explicit);
+        let external = http_get(
+            host,
+            &format!("/project-asset?file=project%3Adocs%2Fexternal.org&target={target}"),
+        );
+        assert!(external.contains("404 Not Found"));
         assert!(diagnostics.contains("file is outside the visible document inventory"));
         assert!(!diagnostics.contains("lookup"));
         let graph = http_get(host, "/workspace/graph-data");

@@ -608,6 +608,8 @@ fn print_documents(output: &OutputContext, items: Vec<DocumentOutput<'_>>) -> Re
                         println!("  → {}:{}", target.reference, target.line);
                     } else if let Some(issue) = edge.issue {
                         println!("  → {} ({issue})", edge.declared_target);
+                    } else if let Some(asset) = &edge.asset {
+                        println!("  → {}", asset.path.display());
                     }
                 }
             }

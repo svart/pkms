@@ -78,6 +78,12 @@ pkms validate <target>
 `validate` checks one note or reads targets from NDJSON stdin with
 `--from-stdin`.
 
+The CLI expands `~/` using the current user's home directory and checks
+absolute paths anywhere on the local filesystem. Existing files and
+directories can pass validation outside the project. Only cataloged
+documents contribute graph links and backlinks. The web viewer still applies
+its project scope when serving document links and assets.
+
 Both `validate` and `check --file-links` check local Org PDF links such as
 `[[pdf:../papers/Survey.pdf::5][Survey, p. 5]]`. Relative paths start at the
 note's directory. Both commands check that the file exists and that any page

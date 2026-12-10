@@ -66,7 +66,7 @@ impl<W: std::borrow::Borrow<Workspace> + Sync> LinkedView for View<W> {
                 project.add_linked_alias(doc.destination(1, None).reference, reference);
             }
         }
-        for edge in links::collect(&catalog, self.home_dir.as_deref()) {
+        for edge in links::collect_for_web(&catalog, self.home_dir.as_deref()) {
             let (source, owner) = &owners[edge.source.path];
             if edge.source.source != *owner && matches!(edge.kind, "asset" | "link") {
                 continue;
