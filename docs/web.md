@@ -169,6 +169,19 @@ The project graph uses documents and Org heading IDs to show references and
 heading containment. Project and linked-workspace graphs show one node per
 canonical document.
 
+At 10,000 visible nodes the viewer switches to a multilevel force layout
+in a WebAssembly worker. The browser groups nearby nodes into circles
+when zoomed out. Hover over a circle to see its node count. Click it to
+zoom in. Each group contributes its four strongest connections per link
+type to the overview. Zoom in to inspect individual links and directions.
+These circles depend on screen scale and position. The **Groups** color
+setting uses graph connectivity.
+
+The browser uses WebGL2 for large graphs when available and Canvas 2D
+otherwise. If the browser cannot load WebAssembly, the worker uses the
+same JavaScript layout as smaller graphs. Layout and drawing run locally
+in the browser. The viewer still downloads the full graph before filtering.
+
 Select the **Focus graph** icon to open the fullscreen graph and highlight the
 current note's links. A single click highlights a node's neighborhood and fits
 it to the canvas. Its name appears at the top. Double-click opens the note.

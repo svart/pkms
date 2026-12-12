@@ -102,6 +102,22 @@ then run `python3 scripts/check-web-workspace.py` with Chromium and ChromeDriver
 on the path. The fixture exercises original tag styling, equal-size icon
 controls, a graph larger than 400 nodes, browser history, and live updates.
 
+The viewer embeds `crates/pkms-web/src/serve/graph-layout.wasm` as a
+static asset. The native CLI has no dependency on the layout crate.
+When changing `crates/pkms-web-layout`, rebuild the asset before building
+the viewer and include both source and asset in the change.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo test -p pkms-web-layout
+scripts/build-web-layout.sh
+cargo build --features web
+python3 scripts/check-web-workspace.py
+```
+
+Use `scripts/build-web-layout.sh --check` to compare the embedded module
+with a release build using the same Rust toolchain.
+
 SSH file-link check changes:
 
 ```bash

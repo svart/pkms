@@ -36,6 +36,7 @@ are explicit derived state. Source documents remain authoritative.
 | `pkms-task` | Local task semantics: state policy, org projection, canonical IDs, filters, show, and mutation use cases. | [crates/pkms-task.md](crates/pkms-task.md) |
 | `pkms-rag` | Local retrieval services: indexing, encapsulated storage, embeddings, search, retrieval, and RAG HTTP API. | [crates/pkms-rag.md](crates/pkms-rag.md) |
 | `pkms-web` | Local web viewer: note rendering, static assets, routes, previews, and foreground HTTP serving. | [crates/pkms-web.md](crates/pkms-web.md) |
+| `pkms-web-layout` | Multilevel graph layout compiled to a WASM asset for the browser worker. | [Browser layout build](development.md#feature-specific-checks) |
 | `pkms-tokens` | Leaf utility crate for token encoding, counting, and truncation. | [crates/pkms-tokens.md](crates/pkms-tokens.md) |
 
 ## Dependency Direction

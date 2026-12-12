@@ -793,6 +793,10 @@ fn wait_for_browser_marker(marker: &std::path::Path) -> String {
 }
 
 pub(super) fn http_get(host_port: &str, path: &str) -> String {
+    String::from_utf8(http_get_bytes(host_port, path)).expect("serve response should be utf-8")
+}
+
+fn http_get_bytes(host_port: &str, path: &str) -> Vec<u8> {
     let mut stream = TcpStream::connect(host_port).unwrap();
     let write_result = write!(
         stream,
@@ -806,7 +810,7 @@ pub(super) fn http_get(host_port: &str, path: &str) -> String {
         assert_eq!(err.kind(), std::io::ErrorKind::ConnectionReset);
     }
     assert_complete_http_response(&response, path);
-    String::from_utf8(response).expect("serve response should be utf-8")
+    response
 }
 
 fn file_query(source: &str, path: &str) -> String {
@@ -922,6 +926,13 @@ fn test_serve_workspace_search_graph_and_refresh() {
         let engine = http_get(host, "/workspace/d3-force.js");
         assert!(engine.contains("Content-Type: text/javascript"));
         assert!(engine.contains("d3-force-3d 3.0.2"));
+        let renderer = http_get(host, "/workspace/graph-renderer.js");
+        assert!(renderer.contains("Content-Type: text/javascript"));
+        let layout = http_get_bytes(host, "/workspace/graph-layout.wasm");
+        let header_end = layout.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let headers = std::str::from_utf8(&layout[..header_end]).unwrap();
+        assert!(headers.contains("Content-Type: application/wasm"));
+        assert!(layout[header_end + 4..].starts_with(b"\0asm\x01\0\0\0"));
         let search = http_get(
             host,
             "/workspace/search?q=%23net%20%23experiment%20text%3Aecholocaiton",

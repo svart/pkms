@@ -275,6 +275,14 @@ pub(super) fn asset(path: &str) -> Option<HttpResponse> {
             ContentType::JavaScript,
             include_bytes!("page.js").as_slice(),
         ),
+        "graph-layout.wasm" => (
+            ContentType::Wasm,
+            include_bytes!("graph-layout.wasm").as_slice(),
+        ),
+        "graph-renderer.js" => (
+            ContentType::JavaScript,
+            include_bytes!("graph-renderer.js").as_slice(),
+        ),
         "graph-worker.js" => (
             ContentType::JavaScript,
             include_bytes!("graph-worker.js").as_slice(),

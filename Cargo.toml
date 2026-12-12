@@ -8,6 +8,7 @@ members = [
     "crates/pkms-task",
     "crates/pkms-tokens",
     "crates/pkms-web",
+    "crates/pkms-web-layout",
 ]
 default-members = ["crates/pkms"]
 resolver = "3"

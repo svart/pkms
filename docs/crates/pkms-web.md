@@ -40,6 +40,8 @@ available to the editor.
 | `serve/navigation.rs` | Search ranking, destinations, and graph projection. |
 | `serve/workspace.rs`, `serve/workspace-nav.js` | Workspace HTML and same-document reader/graph navigation. |
 | `serve/palette.js`, `serve/graph.js` | Launcher and lazy graph interactions, including tab-local layout restoration. |
+| `serve/graph-worker.js`, `serve/graph-layout.wasm` | Browser layout worker and embedded release of the Rust `pkms-web-layout` crate. |
+| `serve/graph-renderer.js` | Spatial queries, overview aggregation and large graph drawing. |
 | `serve/vendor/d3-force.js` | Offline 2D force simulation. Its version and dependency notices are in `serve/vendor/D3-LICENSES.txt`. |
 | `serve/page.rs` | Page shell, panels, backlinks, preview hooks, and note layout. |
 | `pkms-md` | Shared Markdown parser options, heading metadata, and declared link and image targets. |

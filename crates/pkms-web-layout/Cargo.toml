@@ -1,0 +1,12 @@
+[package]
+name = "pkms-web-layout"
+version = "0.2.0"
+description = "Browser graph layout for the pkms web viewer"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true

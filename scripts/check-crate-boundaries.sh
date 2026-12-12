@@ -47,6 +47,7 @@ reject_forbidden() {
 }
 
 pkms_tree="$(tree_for pkms)"
+reject_forbidden pkms pkms-web-layout "$pkms_tree"
 domain_packages=(pkms-org pkms-db pkms-rag pkms-task pkms-web)
 leaf_packages=(pkms-md pkms-tokens)
 

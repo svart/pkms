@@ -1,3 +1,5 @@
+import { createGraphPainter, createLargeGraphView, LARGE_GRAPH_SIZE, releaseLargeGraphResources } from "./graph-renderer.js";
+
 const SETTINGS_KEY = "pkms-graph-settings";
 const DARK_DEGREES = ["#bf616a", "#65737e", "#ecbe7b", "#a3be8c", "#46d9ff", "#8fa1b3", "#c678dd", "#b48ead", "#d08770"];
 const LIGHT_DEGREES = ["#9b4552", "#66737f", "#946509", "#567541", "#16718b", "#476a84", "#9f4db6", "#7e5489", "#a95338"];
@@ -71,17 +73,22 @@ function project(data, preferences, previous, source) {
     }
   }
 
-  const pairs = [];
+  const pairs = new Int32Array(data.edges.length * 2);
+  let used = 0;
   const links = { ordinary: [], containment: [], citation: [], bibliography: [] };
   const seen = new Set();
-  const visibleEdges = data.edges.filter((edge) => edge.kind === "citation" ? useIndex
-    : edge.kind !== "bibliography" || showBibliography);
-  const typedPairs = new Set(visibleEdges
-    .filter((edge) => edge.kind === "citation" || edge.kind === "bibliography")
-    .map((edge) => edge.source * data.nodes.length + edge.target));
+  const typedPairs = new Set();
+  for (const edge of data.edges) {
+    if ((edge.kind === "citation" && useIndex) || (edge.kind === "bibliography" && showBibliography)) {
+      typedPairs.add(edge.source * data.nodes.length + edge.target);
+    }
+  }
   const degree = new Uint32Array(nodes.length);
-  const ordinaryPairs = new Set();
-  for (const edge of visibleEdges) {
+  // The server already deduplicates directed links. Collapsing headings
+  // onto their parents can introduce new duplicates.
+  const ordinaryPairs = preferences.notesOnly ? new Set() : null;
+  for (const edge of data.edges) {
+    if ((edge.kind === "citation" && !useIndex) || (edge.kind === "bibliography" && !showBibliography)) continue;
     const a = original[edge.source], b = original[edge.target];
     if (a < 0 || b < 0 || (a === b && (edge.containment || edge.source !== edge.target))) continue;
     const pair = Math.min(a, b) * nodes.length + Math.max(a, b);
@@ -91,14 +98,15 @@ function project(data, preferences, previous, source) {
       links.containment.push(a, b);
     } else if (!typedPairs.has(edge.source * data.nodes.length + edge.target)) {
       const direction = a * nodes.length + b;
-      if (!ordinaryPairs.has(direction)) {
-        ordinaryPairs.add(direction);
+      if (!ordinaryPairs?.has(direction)) {
+        ordinaryPairs?.add(direction);
         links.ordinary.push(a, b);
       }
     }
     if (seen.has(pair)) continue;
     seen.add(pair);
-    pairs.push(a, b);
+    pairs[used++] = a;
+    pairs[used++] = b;
     degree[a]++;
     if (a !== b) degree[b]++;
   }
@@ -117,7 +125,7 @@ function project(data, preferences, previous, source) {
       coordinates[index * 2 + 1] = Math.sin(index * GOLDEN_ANGLE) * radius;
     }
   }
-  for (let i = 0; added.size && i < pairs.length; i += 2) {
+  for (let i = 0; added.size && i < used; i += 2) {
     const a = pairs[i], b = pairs[i + 1];
     const [node, neighbor] = added.has(a) ? [a, b] : [b, a];
     if (!added.has(node) || added.has(neighbor)) continue;
@@ -126,7 +134,8 @@ function project(data, preferences, previous, source) {
     coordinates[node * 2 + 1] = coordinates[neighbor * 2 + 1] + 45 * Math.sin(angle);
     added.delete(node);
   }
-  return { nodes, byId, degree, coordinates, endpoints: Int32Array.from(pairs), links };
+  const endpoints = used === pairs.length ? pairs : pairs.slice(0, used);
+  return { nodes, byId, degree, coordinates, endpoints, links };
 }
 
 function detectGroups(nodeCount, endpoints) {
@@ -225,9 +234,9 @@ export function mountGraph(root) {
     readSlider(input);
   }
   const camera = { x: 0, y: 0, k: 1 };
-  let data, scene, request, worker, poll, cameraMotion;
+  let data, scene, request, worker, poll, cameraMotion, painter;
   let visible = false, neighborMode = false, layoutHeat = "initial", autoFit = true;
-  let frame = 0, width = 0, height = 0, highlightId = null, lastSelection = null, neighborhood = null;
+  let frame = 0, width = 0, height = 0, ratio = 1, highlightId = null, lastSelection = null, neighborhood = null;
   let requestedFocus = null, press = null, clickTimer = 0, hoverPoint = null, lastClick = null;
   let layoutRevision = 0;
 
@@ -407,6 +416,7 @@ export function mountGraph(root) {
   }
 
   function select(id, fitSelection = false, animateFit = false) {
+    if (scene) scene.largeView = null;
     highlightId = visibleId(id);
     neighborhood = null;
     if (highlightId) {
@@ -529,6 +539,11 @@ export function mountGraph(root) {
     cancelAnimationFrame(frame);
     cancelAnimationFrame(physicsFrame);
     frame = physicsFrame = 0;
+    releasePainter();
+    if (scene) {
+      scene.largeView = null;
+      releaseLargeGraphResources(scene.links);
+    }
     canvas.width = canvas.height = 0;
   }
 
@@ -540,6 +555,7 @@ export function mountGraph(root) {
     run.onmessage = ({ data: snapshot }) => {
       if (run !== worker || current !== scene) return;
       scene.coordinates = snapshot.coordinates;
+      scene.largeView = null;
       if (press?.moved && press.node) copyPinPosition(press);
       else if (snapshot.done && snapshot.revision === layoutRevision) {
         layoutHeat = null;
@@ -582,7 +598,7 @@ export function mountGraph(root) {
     if (!visible || !ctx) return;
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    const ratio = Math.min(devicePixelRatio, 2);
+    ratio = Math.min(devicePixelRatio, 2);
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -608,6 +624,10 @@ export function mountGraph(root) {
       k: Math.min(2, (width - padding * 2) / Math.max(maxX - minX, 35),
         (height - padding * 2) / Math.max(maxY - minY, 35)),
     };
+    moveCamera(target, animate);
+  }
+
+  function moveCamera(target, animate) {
     if (animate && !reducedMotion.matches) {
       cameraMotion = { from: { ...camera }, to: target, started: performance.now() };
     } else if (cameraMotion) {
@@ -621,6 +641,27 @@ export function mountGraph(root) {
   function screenY(at) { return height / 2 + (scene.coordinates[at * 2 + 1] - camera.y) * camera.k; }
   function radius(at) {
     return Math.max(1, Math.min(23, 3 * Math.sqrt(3 + scene.degree[at] * .5) * camera.k ** .4));
+  }
+
+  function indexLargeScene() {
+    return scene.largeView ??= createLargeGraphView(scene.coordinates, scene.links, neighborhood);
+  }
+
+  function clusterRadius(cluster) {
+    return Math.min(20, 6 + 2.5 * Math.log2(cluster.count));
+  }
+
+  function pointRadius(point) {
+    return typeof point === "number" ? radius(point) : clusterRadius(point);
+  }
+
+  function releasePainter() {
+    painter?.destroy();
+    painter = undefined;
+    delete canvas.dataset.renderedNodes;
+    delete canvas.dataset.renderedLinks;
+    delete canvas.dataset.renderedClusters;
+    delete canvas.dataset.renderer;
   }
 
   function schedule() {
@@ -643,6 +684,11 @@ export function mountGraph(root) {
     }
     ctx.clearRect(0, 0, width, height);
     if (!scene) return;
+    if (scene.nodes.length >= LARGE_GRAPH_SIZE) {
+      if (width && height) drawLarge();
+      return;
+    }
+    if (painter) releasePainter();
     const dark = document.documentElement.dataset.theme === "dark";
     const colors = dark ? DARK_DEGREES : LIGHT_DEGREES;
     const highlight = dark ? "#b48ead" : "#7e5489";
@@ -741,6 +787,111 @@ export function mountGraph(root) {
       ctx.stroke();
     }
 
+    drawLabels(labels, hoverIndex, selected, dark, highlight);
+  }
+
+  function drawLarge() {
+    painter ??= createGraphPainter(canvas, ctx, schedule);
+    const index = indexLargeScene();
+    const { points, links } = index.view(camera, width, height);
+    const hovered = hoverPoint ? index.hit(camera, width, height, hoverPoint.x, hoverPoint.y, pointRadius) : -1;
+    const hoverIndex = typeof hovered === "number" ? hovered : -1;
+    const selected = scene.byId.get(highlightId);
+    const dark = darkTheme();
+    const colors = dark ? DARK_DEGREES : LIGHT_DEGREES;
+    const highlight = dark ? "#b48ead" : "#7e5489";
+    const grouped = preferences.coloring === "groups";
+    if (grouped) scene.groups ??= detectGroups(scene.nodes.length, scene.endpoints);
+    const pointX = (point) => typeof point === "number" ? screenX(point) : width / 2 + (point.x - camera.x) * camera.k;
+    const pointY = (point) => typeof point === "number" ? screenY(point) : height / 2 + (point.y - camera.y) * camera.k;
+
+    painter.begin(width, height, ratio);
+    let renderedLinks = 0;
+    for (const [kind, pairs] of Object.entries(links)) {
+      const ordinary = kind === "ordinary" || kind === "containment";
+      const color = linkColor(ordinary ? "ordinary" : kind, dark);
+      const emphasized = ordinary && !customLinkColor("ordinary", dark) ? highlight : color;
+      const dashed = kind === "bibliography";
+      const directed = arrows.checked && kind !== "containment";
+      for (let i = 0; i < pairs.length; i += 2) {
+        const a = pairs[i], b = pairs[i + 1];
+        const x = pointX(a), y = pointY(a), u = pointX(b), v = pointY(b);
+        const detail = typeof a === "number" && typeof b === "number";
+        const local = detail && neighborhood?.has(a) && neighborhood.has(b);
+        const stroke = local ? emphasized : color;
+        const alpha = local ? .9 : neighborhood ? .24 : detail ? .75 : .4;
+        painter.line(x, y, u, v, stroke, alpha, dashed);
+        renderedLinks++;
+        if (!directed || !detail) continue;
+        const distance = Math.hypot(u - x, v - y);
+        const gap = radius(b) + 2;
+        if (distance <= gap + radius(a) + 8) continue;
+        const dx = (u - x) / distance, dy = (v - y) / distance;
+        const tipX = u - gap * dx, tipY = v - gap * dy;
+        const baseX = tipX - 7 * dx, baseY = tipY - 7 * dy;
+        painter.line(baseX + 4 * dy, baseY - 4 * dx, tipX, tipY, stroke, alpha, dashed);
+        painter.line(tipX, tipY, baseX - 4 * dy, baseY + 4 * dx, stroke, alpha, dashed);
+      }
+    }
+
+    const labels = [];
+    let renderedNodes = 0, renderedClusters = 0;
+    for (const point of points) {
+      const detail = typeof point === "number";
+      const representative = detail ? point : point.representative;
+      const r = pointRadius(point);
+      const x = pointX(point), y = pointY(point);
+      if (x + r < 0 || y + r < 0 || x - r > width || y - r > height) continue;
+      const local = detail && neighborhood?.has(point);
+      const color = grouped ? groupColor(scene.groups[representative], dark)
+        : local ? highlight : colors[Math.min(scene.degree[representative], colors.length - 1)];
+      const alpha = neighborhood && !local ? .32 : 1;
+      if (detail) {
+        renderedNodes++;
+        if (point === hoverIndex || camera.k >= labelSettings.zoom) labels.push(point);
+      } else {
+        renderedClusters++;
+      }
+      painter.circle(x, y, r, color, alpha, !detail);
+    }
+    painter.flush();
+    canvas.dataset.renderer = painter.backend;
+    canvas.dataset.renderedNodes = renderedNodes;
+    canvas.dataset.renderedClusters = renderedClusters;
+    canvas.dataset.renderedLinks = renderedLinks;
+
+    function ring(point, extra, color) {
+      ctx.beginPath();
+      ctx.arc(pointX(point), pointY(point), pointRadius(point) + extra, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+    if (selected !== undefined) {
+      const selectionColor = dark ? "#dfdfdf" : "#323444";
+      if (grouped) ring(selected, 1, selectionColor);
+      else {
+        ctx.beginPath();
+        ctx.arc(screenX(selected), screenY(selected), radius(selected), 0, Math.PI * 2);
+        ctx.fillStyle = selectionColor;
+        ctx.fill();
+      }
+    }
+    if (hovered !== -1) ring(hovered, 3, highlight);
+    drawLabels(labels, hoverIndex, selected, dark, highlight);
+    if (typeof hovered !== "number") {
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillStyle = highlight;
+      const label = hovered.count.toLocaleString() + " nodes";
+      const inset = Math.min(width / 2, ctx.measureText(label).width / 2 + 3);
+      const x = Math.max(inset, Math.min(width - inset, pointX(hovered)));
+      const y = pointY(hovered) - pointRadius(hovered) - 18;
+      ctx.fillText(label, x, y >= 4 ? y : pointY(hovered) + pointRadius(hovered) + 6);
+    }
+  }
+
+  function drawLabels(labels, hoverIndex, selected, dark, highlight) {
+    const { nodes, degree } = scene;
     const labelColor = dark ? "#c0c5ce" : "#323444";
     ctx.textBaseline = "top";
     ctx.textAlign = "center";
@@ -773,6 +924,9 @@ export function mountGraph(root) {
   }
 
   function hit(x, y) {
+    if (scene?.nodes.length >= LARGE_GRAPH_SIZE) {
+      return indexLargeScene().hit(camera, width, height, x, y, pointRadius);
+    }
     let closest = -1, distance = Infinity;
     for (let i = 0; i < (scene?.nodes.length || 0); i++) {
       const delta = Math.hypot(x - screenX(i), y - screenY(i));
@@ -789,6 +943,7 @@ export function mountGraph(root) {
     if (index !== undefined) {
       scene.coordinates[index * 2] = point.worldX;
       scene.coordinates[index * 2 + 1] = point.worldY;
+      scene.largeView = null;
     }
     return index;
   }
@@ -805,9 +960,11 @@ export function mountGraph(root) {
     if (event.button !== 0 || press) return;
     canvas.setPointerCapture(event.pointerId);
     stopCamera();
-    const index = hit(event.offsetX, event.offsetY);
+    const point = hit(event.offsetX, event.offsetY);
+    const index = typeof point === "number" ? point : -1;
     press = {
       pointer: event.pointerId, x: event.offsetX, y: event.offsetY, moved: false, node: scene?.nodes[index],
+      cluster: typeof point === "number" ? null : point,
       worldX: scene?.coordinates[index * 2], worldY: scene?.coordinates[index * 2 + 1],
     };
   });
@@ -855,7 +1012,12 @@ export function mountGraph(root) {
       const point = press;
       const node = point.node;
       clearTimeout(clickTimer);
-      if (node && lastClick?.node?.id === node.id && performance.now() - lastClick.at < 450
+      if (point.cluster) {
+        lastClick = null;
+        const { x, y, size } = point.cluster;
+        moveCamera({ x, y, k: Math.min(12, Math.max(camera.k * 2, Math.min(width, height) * .55 / size)) }, true);
+        schedule();
+      } else if (node && lastClick?.node?.id === node.id && performance.now() - lastClick.at < 450
           && Math.hypot(point.x - lastClick.x, point.y - lastClick.y) < 8) {
         lastClick = null;
         lastSelection = node.id;

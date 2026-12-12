@@ -368,6 +368,33 @@ def exercise(app, browser, root, screenshots):
           "Full graph did not settle with every non-daily node")
     screenshot("graph.png")
 
+    # Advance the worker clock by one batch per tick. Check that the first
+    # two snapshots arrive on consecutive batches regardless of host load.
+    assert inspect("""
+      const source = `
+        let clock = 0;
+        performance.now = () => (clock += 10);
+        const load = self.importScripts.bind(self);
+        self.importScripts = path => load(new URL(path, "${location.origin}").href);
+        importScripts("/workspace/graph-worker.js");
+        const send = self.postMessage.bind(self);
+        self.postMessage = data => send({ clock, done: data.done });
+      `;
+      const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+      const worker = new Worker(url);
+      return new Promise((resolve, reject) => {
+        let first;
+        worker.onerror = event => reject(new Error(event.message));
+        worker.onmessage = ({data}) => {
+          if (first === undefined && !data.done) first = data.clock;
+          else resolve(!data.done && data.clock - first < 55);
+        };
+        worker.postMessage({type: "layout", motion: true, heat: "initial", revision: 1,
+          coordinates: new Float32Array([0, 0, 30, 0]), endpoints: new Int32Array([0, 1]),
+          physics: {repulsion: 910, linkStrength: .06, gravity: .01, settling: .016}});
+      }).finally(() => { worker.terminate(); URL.revokeObjectURL(url); });
+    """), "Initial layout skipped a small graph animation batch"
+
     def motion_preference(value):
         command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setEmulatedMedia", "params": {
             "features": [{"name": "prefers-reduced-motion", "value": value}],
@@ -599,6 +626,38 @@ def exercise(app, browser, root, screenshots):
     click("[data-graph-settings]")
     check(f"document.querySelector('{groups}').checked", "Reload did not restore group coloring")
     assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 100
+
+    # Cross the large-graph threshold through a real catalog refresh, then
+    # switch back with the notes-only filter in the same document.
+    inspect("""
+      window.layoutBackends = [];
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('message', ({data}) => {
+            if (data.done && data.coordinates.every(Number.isFinite)) {
+              window.layoutBackends.push([data.backend, data.coordinates.length / 2]);
+            }
+          });
+        }
+      };
+    """)
+    click('[name="graph-nodes"][value="all"]')
+    (root / "large.org").write_text(note(600, "Large graph") + "".join(
+        f"* Entry {i}\n:PROPERTIES:\n:ID: {note_id(i + 1000)}\n:END:\n"
+        for i in range(10000)
+    ))
+    check("window.layoutBackends.some(([name, count]) => name === 'wasm' && count >= 10000)",
+          "The served WASM worker did not settle the large graph")
+    check("Number(document.querySelector('.graph-canvas').dataset.renderedClusters) > 0",
+          "The large graph did not draw any overview clusters")
+    screenshot("large-graph.png")
+    inspect("window.layoutBackends = [];")
+    click('[name="graph-nodes"][value="notes"]')
+    check("window.layoutBackends.some(([name, count]) => name === 'd3' && count < 10000)",
+          "Filtering the large graph did not restore the small graph worker")
+    check("!document.querySelector('.graph-canvas').dataset.renderer",
+          "The large graph surface remained active after filtering")
 
 
 def exercise_project_links(binary, browser, root):
