@@ -389,15 +389,20 @@ def exercise(app, browser, root, screenshots):
       const clear = prototype.clearRect;
       const arc = prototype.arc;
       const ellipse = prototype.ellipse;
+      const stroke = prototype.stroke;
       const lineTo = prototype.lineTo;
       const fill = prototype.fill;
       const fillText = prototype.fillText;
       window.fixtureLabels = [];
       let lastArc = null;
+      let lastEllipse = null;
       let pathNodes = 0;
       window.fixtureTargetDuringFit = [];
       prototype.beginPath = function(...args) {
-        if (this.canvas.matches('.graph-canvas')) pathNodes = 0;
+        if (this.canvas.matches('.graph-canvas')) {
+          pathNodes = 0;
+          lastEllipse = null;
+        }
         return begin.apply(this, args);
       };
       prototype.clearRect = function(...args) {
@@ -438,8 +443,21 @@ def exercise(app, browser, root, screenshots):
         return fillText.apply(this, args);
       };
       prototype.ellipse = function(...args) {
-        if (this.canvas.matches('.graph-canvas')) window.fixtureHoverRing = args.slice(0, 2);
+        if (this.canvas.matches('.graph-canvas')) {
+          lastEllipse = args.slice(0, 2);
+          window.fixtureHoverRing = lastEllipse;
+        }
         return ellipse.apply(this, args);
+      };
+      function recordSelected(canvas, [x, y]) {
+        window.fixtureTargetDuringFit.push(x >= 0 && y >= 0
+          && x <= canvas.clientWidth && y <= canvas.clientHeight);
+      }
+      prototype.stroke = function(...args) {
+        if (lastEllipse && this.canvas.matches('.graph-canvas') && this.strokeStyle === '#323444') {
+          recordSelected(this.canvas, lastEllipse);
+        }
+        return stroke.apply(this, args);
       };
       prototype.fill = function(...args) {
         if (pathNodes && this.canvas.matches('.graph-canvas')) {
@@ -447,9 +465,7 @@ def exercise(app, browser, root, screenshots):
             (window.fixtureColorBatches[this.fillStyle] ?? 0) + pathNodes;
         }
         if (lastArc && this.canvas.matches('.graph-canvas') && this.fillStyle === '#323444') {
-          const [x, y] = lastArc;
-          window.fixtureTargetDuringFit.push(x >= 0 && y >= 0
-            && x <= this.canvas.clientWidth && y <= this.canvas.clientHeight);
+          recordSelected(this.canvas, lastArc);
         }
         return fill.apply(this, args);
       };
@@ -619,16 +635,18 @@ def exercise(app, browser, root, screenshots):
     """)
     degree = "[name=graph-coloring][value=degree]"
     groups = "[name=graph-coloring][value=groups]"
-    assert inspect(f"return document.querySelector('{degree}').checked;")
-    degree_batches = inspect("return window.fixtureColorBatches;")
-    layouts = inspect("return window.fixtureLayoutsRequested.length;")
-    click(groups)
+    assert inspect(f"return document.querySelector('{groups}').checked;")
     check("""Object.values(window.fixtureColorBatches).filter(count => count >= 35).length >= 8""",
-          "Densely connected sets did not get distinct group colors")
-    assert inspect("return window.fixtureLayoutsRequested.length;") == layouts
+          "Densely connected sets did not get distinct group colors by default")
+    assert inspect("""
+      return [document.querySelector('#graph-label-zoom').valueAsNumber,
+              document.querySelector('#graph-label-length').valueAsNumber];
+    """) == [.25, 18]
+    layouts = inspect("return window.fixtureLayoutsRequested.length;")
     click(degree)
-    check(f"Object.entries({json.dumps(degree_batches)}).every(([color, count]) => "
-          "window.fixtureColorBatches[color] === count)", "Degree colors did not return")
+    check(f"document.querySelector('{degree}').checked && "
+          "Object.keys(window.fixtureColorBatches).length < 8", "Degree coloring was not applied")
+    assert inspect("return window.fixtureLayoutsRequested.length;") == layouts
     assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 25
     check_wheel_zoom(.0015)
     send_keys("#graph-scroll-sensitivity", "\ue010")  # End
@@ -637,26 +655,26 @@ def exercise(app, browser, root, screenshots):
     check_wheel_zoom(.006)
     assert inspect("""
       return Array.from(document.querySelectorAll('.graph-physics input'), slider => slider.valueAsNumber);
-    """) == [910, .06, .01, .016]
+    """) == [1640, .09, .007, .005]
     start, end, y = inspect("""
       const slider = document.getElementById('graph-repulsion');
       const rect = slider.getBoundingClientRect();
-      return [Math.round(rect.x + 8 + (rect.width - 16) * 910 / 2000),
+      return [Math.round(rect.x + 8 + (rect.width - 16) * 1640 / 2000),
               Math.round(rect.x + rect.width * .72), Math.round(rect.y + rect.height / 2)];
     """)
     pointer(move_to(start, y), down, move_to(end, y, duration=180))
     try:
-        check("window.fixturePhysics.at(-1)?.repulsion > 1100", "Slider did not update physics during the drag")
+        check("window.fixturePhysics.at(-1)?.repulsion < 1600", "Slider did not update physics during the drag")
     finally:
         pointer(up)
     chosen = inspect("return document.getElementById('graph-repulsion').valueAsNumber;")
-    assert chosen > 1100
+    assert 1100 < chosen < 1600
     assert inspect("return document.querySelector('output[for=graph-repulsion]').textContent;") == str(chosen)
     wait_for(lambda: graph_preferences(url).get("physics", {}).get("repulsion") == chosen,
              "Repulsion was not saved")
     click("[data-reset-physics]")
-    check("window.fixturePhysics.at(-1)?.repulsion === 910", "Reset did not restore the worker physics")
-    wait_for(lambda: graph_preferences(url).get("physics", {}).get("repulsion") == 910,
+    check("window.fixturePhysics.at(-1)?.repulsion === 1640", "Reset did not restore the worker physics")
+    wait_for(lambda: graph_preferences(url).get("physics", {}).get("repulsion") == 1640,
              "Reset repulsion was not saved")
     click("[name=graph-nodes][value=notes]")
     check("window.fixtureNodeDraws === 451", "Notes-only scope still drew the heading node")
@@ -891,7 +909,14 @@ def exercise_project_links(binary, browser, root, config):
         command("POST", "/url", {"url": start})
         check("window.nodeArcs === 3", "Project graph did not draw the initial nodes")
         click("[data-graph-settings]")
-        check("document.querySelector('[name=graph-index]')?.checked", "Project index switch is missing or disabled")
+        assert inspect("""
+          return !document.querySelector('[name=graph-index]').checked
+            && !document.querySelector('[name=graph-arrows]').checked
+            && document.querySelector('[name=graph-bibliography]').disabled
+            && document.querySelector('[data-link-color=citation]').style.backgroundColor === 'rgb(6, 3, 92)';
+        """)
+        click("[name=graph-index]")
+        click("[name=graph-arrows]")
         click("[name=graph-bibliography]")
         check("window.nodeArcs === 4", "Bibliography did not show its nodes")
         dialog = ".graph-color-dialog"
@@ -945,6 +970,10 @@ def exercise_project_links(binary, browser, root, config):
         click("[name=graph-index]")
         check("window.linkStrokes?.length === 2 && !document.querySelector('[name=graph-bibliography]').disabled",
               "Turning the index back on did not restore direct citation links")
+        wait_for(lambda: graph_preferences(start).get("indexLinks") is True, "Enabled index was not saved")
+        command("POST", "/refresh", {})
+        check("window.linkStrokes?.length === 2 && document.querySelector('[name=graph-index]').checked",
+              "Saved index setting did not override the default on reload")
     finally:
         app.terminate()
         app.wait(timeout=10)

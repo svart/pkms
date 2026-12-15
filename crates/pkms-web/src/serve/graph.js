@@ -15,7 +15,7 @@ const LEGACY_LINK_COLORS = new Map([
 ]);
 const LINK_DEFAULTS = {
   ordinary: ["#8a95a3", "#4f5b66"],
-  citation: ["#146b85", "#72c7dd"],
+  citation: ["#06035c", "#06035c"],
   bibliography: ["#966224", "#dfad72"],
 };
 const LINK_COLOR_KEYS = { ordinary: "ordinaryColor", citation: "indexColor", bibliography: "bibliographyColor" };
@@ -590,8 +590,11 @@ export async function mountGraph(root) {
   dailies.checked = Boolean(preferences.dailies);
   // Start each workspace with the citation layer focused on direct links.
   preferences.bibliography = false;
-  indexLinks.checked = preferences.indexLinks !== false;
-  arrows.checked = preferences.arrows !== false;
+  preferences.indexLinks ??= indexLinks.defaultChecked;
+  preferences.arrows ??= arrows.defaultChecked;
+  preferences.coloring ??= groupColoring.defaultChecked ? "groups" : "degree";
+  indexLinks.checked = preferences.indexLinks;
+  arrows.checked = preferences.arrows;
   preferences.bibliographyColor ??= LEGACY_LINK_COLORS.has(preferences.indexColor) ? preferences.indexColor : "auto";
   updateLinkControls();
   for (const swatch of swatches) {

@@ -176,9 +176,9 @@ pub(super) fn graph_page() -> String {
               <div class="graph-link-row"><span>Ordinary links</span>
                 <button class="graph-link-swatch" type="button" data-link-color="ordinary" aria-label="Ordinary link color" aria-haspopup="dialog"></button>
               </div>
-              <div class="graph-link-row"><label><input type="checkbox" name="graph-arrows" checked> Arrows</label></div>
+              <div class="graph-link-row"><label><input type="checkbox" name="graph-arrows"> Arrows</label></div>
               <div class="graph-link-row" data-graph-index hidden>
-                <label><input type="checkbox" name="graph-index" checked> Project index</label>
+                <label><input type="checkbox" name="graph-index"> Project index</label>
                 <button class="graph-link-swatch" type="button" data-link-color="citation" aria-label="Project index link color" aria-haspopup="dialog"></button>
               </div>
               <div class="graph-link-row" data-graph-bibliography hidden>
@@ -188,26 +188,26 @@ pub(super) fn graph_page() -> String {
             </fieldset>
             <fieldset>
               <legend>Node coloring</legend>
-              <label><input type="radio" name="graph-coloring" value="degree" checked> Degree</label>
-              <label><input type="radio" name="graph-coloring" value="groups"> Groups</label>
+              <label><input type="radio" name="graph-coloring" value="degree"> Degree</label>
+              <label><input type="radio" name="graph-coloring" value="groups" checked> Groups</label>
             </fieldset>
             <fieldset class="graph-physics graph-sliders" data-settings-group="physics">
               <legend>Physics</legend>
               <div class="graph-slider">
                 <label for="graph-repulsion">Repulsion</label><output for="graph-repulsion"></output>
-                <input id="graph-repulsion" name="repulsion" type="range" min="0" max="2000" step="10" value="910">
+                <input id="graph-repulsion" name="repulsion" type="range" min="0" max="2000" step="10" value="1640">
               </div>
               <div class="graph-slider">
                 <label for="graph-link-strength">Link strength</label><output for="graph-link-strength"></output>
-                <input id="graph-link-strength" name="linkStrength" type="range" min="0" max="0.50" step="0.01" value="0.06">
+                <input id="graph-link-strength" name="linkStrength" type="range" min="0" max="0.50" step="0.01" value="0.09">
               </div>
               <div class="graph-slider">
                 <label for="graph-gravity">Gravity</label><output for="graph-gravity"></output>
-                <input id="graph-gravity" name="gravity" type="range" min="0" max="0.12" step="0.001" value="0.01">
+                <input id="graph-gravity" name="gravity" type="range" min="0" max="0.12" step="0.001" value="0.007">
               </div>
               <div class="graph-slider">
                 <label for="graph-settling">Settling speed</label><output for="graph-settling"></output>
-                <input id="graph-settling" name="settling" type="range" min="0.004" max="0.08" step="0.001" value="0.016">
+                <input id="graph-settling" name="settling" type="range" min="0.004" max="0.08" step="0.001" value="0.005">
               </div>
               <button class="workspace-button" type="button" data-reset-physics>Reset physics</button>
             </fieldset>
@@ -215,11 +215,11 @@ pub(super) fn graph_page() -> String {
               <legend>Node names</legend>
               <div class="graph-slider">
                 <label for="graph-label-zoom">Show names at zoom</label><output for="graph-label-zoom"></output>
-                <input id="graph-label-zoom" name="zoom" type="range" min="0" max="5" step="0.05" value="1.10">
+                <input id="graph-label-zoom" name="zoom" type="range" min="0" max="5" step="0.05" value="0.25">
               </div>
               <div class="graph-slider">
                 <label for="graph-label-length">Characters to keep</label><output for="graph-label-length"></output>
-                <input id="graph-label-length" name="length" type="range" min="4" max="120" step="1" value="42">
+                <input id="graph-label-length" name="length" type="range" min="4" max="120" step="1" value="18">
               </div>
             </fieldset>
             <fieldset class="graph-sliders" data-settings-group="view">

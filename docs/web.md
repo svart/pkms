@@ -213,39 +213,38 @@ canvas. Use the left arrow to return to the most recently viewed note.
 
 **Graph settings** defaults to notes and subnotes, with daily notes hidden.
 Toggle **Show daily notes** to include notes in `daily/` or `dailies/` directory
-components. The browser remembers these choices and the theme. The graph uses
+components. The graph uses
 org-roam-ui-style 2D forces.
 
 Under **Links**, the swatches open a color dialog for ordinary links, project
 index links, or bibliography links. Use the picker or enter `#RRGGBB` or
-three RGB values separated by commas. **Default** selects the theme color.
-**Apply** saves the choice and **Cancel** discards the draft.
-**Arrows** controls direction markers on the graph. The browser remembers the
-colors, arrows, and project index switch. The bibliography layer starts hidden
-in each workspace.
+three RGB values separated by commas. **Default** restores the built-in color
+for that link type. **Apply** saves the choice and **Cancel** discards the
+draft. Direction arrows, the project index, and its bibliography layer start
+off in a fresh profile. When enabled, direct project index links default to
+`#06035c`. The bibliography layer starts hidden each time the graph opens.
 
-Under **Node coloring**, choose **Degree** to color by the number of
-connections or **Groups** to give densely connected sets of nodes a shared
-color. Nodes with no connections to other nodes appear gray in Groups mode.
-Groups use the links included by the current graph settings, so changing
-which nodes are shown can change the groups. The browser remembers your
-choice and defaults to Degree.
+Under **Node coloring**, **Groups** is the default. It gives densely connected
+sets of nodes a shared color and shows nodes with no connections in gray.
+Choose **Degree** to color by the number of connections. Groups use the links
+included by the current graph settings, so changing which nodes are shown
+can change the groups.
 
 Settings apply immediately. Select **Graph settings** again or press Escape to
 close the panel. Under **Navigation**, adjust **Scroll zoom sensitivity** to
-change how much the graph zooms when you scroll. It defaults to 25% and the
-browser remembers your choice.
+change how much the graph zooms when you scroll. It defaults to 25%.
 
 The **Physics** sliders adjust repulsion between nodes, the pull of links,
 gravity toward the center, and how quickly the motion settles. Changes
-preview on the current graph and are saved in the browser. **Reset physics**
-restores the original force settings.
+preview on the current graph. **Reset physics** restores repulsion to 1640,
+link strength to 0.09, gravity to 0.007, and settling speed to 0.005.
 
 Under **Node names**, set the minimum zoom for labels or choose **Always**.
-Set how many characters to keep before longer labels gain a trailing `...`.
+Labels default to a minimum zoom of 0.25× and keep 18 characters before
+longer labels gain a trailing `...`.
 Hovering over a draggable node outlines it and highlights its label at any
 zoom. The highlighted label appears above the node when there is room and
-below the cursor near the top edge. The browser saves both settings.
+below the cursor near the top edge. Graph preferences are saved in the active profile.
 
 ## What It Renders
 
