@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use pkms_org::{Graph, OrgConfig};
 use serde::Serialize;
-use std::net::TcpListener;
+use std::io::ErrorKind;
+use std::net::{TcpListener, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -22,10 +23,13 @@ use serve::{HttpResponse, http};
 #[cfg(test)]
 use serve::{assets, page_css, render_note_html, render_preview_html};
 
+pub use serve::settings::GraphSettings;
+
 pub struct ServeOptions {
     pub target: Option<String>,
     pub host: String,
     pub port: u16,
+    pub graph_settings: Option<GraphSettings>,
 }
 
 #[derive(Debug, Clone)]
@@ -250,6 +254,42 @@ pub fn serve_linked(
     )
 }
 
+fn bind_viewer(host: &str, port: u16) -> Result<TcpListener> {
+    let bind_context = || format!("Failed to bind {host}:{port}");
+    if port == 0 {
+        return TcpListener::bind((host, port)).with_context(bind_context);
+    }
+
+    let addresses: Vec<_> = (host, port)
+        .to_socket_addrs()
+        .with_context(bind_context)?
+        .collect();
+    anyhow::ensure!(
+        !addresses.is_empty(),
+        "{}: no addresses resolved",
+        bind_context()
+    );
+
+    // After 65535, try the remaining unprivileged ports. An explicitly
+    // requested privileged port still gets the first bind attempt.
+    for candidate in (port..=u16::MAX).chain(1024..port) {
+        let mut occupied = false;
+        let mut other_error = None;
+        for mut address in addresses.iter().copied() {
+            address.set_port(candidate);
+            match TcpListener::bind(address) {
+                Ok(listener) => return Ok(listener),
+                Err(error) if error.kind() == ErrorKind::AddrInUse => occupied = true,
+                Err(error) => other_error = Some(error),
+            }
+        }
+        if !occupied && let Some(error) = other_error {
+            return Err(error).with_context(bind_context);
+        }
+    }
+    anyhow::bail!("{}: all candidate ports are in use", bind_context());
+}
+
 fn serve_view(
     config: &WebConfig,
     opts: &ServeOptions,
@@ -281,8 +321,7 @@ fn serve_view(
             "Project document not found: {id}"
         );
     }
-    let listener = TcpListener::bind((opts.host.as_str(), opts.port))
-        .with_context(|| format!("Failed to bind {}:{}", opts.host, opts.port))?;
+    let listener = bind_viewer(&opts.host, opts.port)?;
     let addr = listener.local_addr()?;
     anyhow::ensure!(
         linked.is_none() || addr.ip().is_loopback(),
@@ -303,6 +342,7 @@ fn serve_view(
 
     let state = ServerState {
         generation: RwLock::new(Arc::clone(&initial)),
+        graph_settings: opts.graph_settings.as_ref(),
         linked,
         refresh: Mutex::new(()),
         config,
@@ -403,6 +443,7 @@ impl Generation {
 }
 
 pub(crate) struct ServerState<'a> {
+    graph_settings: Option<&'a GraphSettings>,
     generation: RwLock<Arc<Generation>>,
     linked: Option<&'a dyn LinkedView>,
     refresh: Mutex<()>,

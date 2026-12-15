@@ -173,6 +173,7 @@ When built with `--features web`:
 ```bash
 pkms serve [target]
 pkms serve --open
+pkms serve --settings-profile review
 pkms serve <target> --port 0
 pkms serve <target> --open
 pkms serve docs/guide.md
@@ -184,7 +185,8 @@ rules.
 
 `serve` starts a foreground local HTTP server. With no target, its startup URL
 opens the global graph on a loopback bind. With a target, it opens the selected
-note or Markdown file.
+note or Markdown file. When the requested port is occupied, the viewer tries
+the next available port and reports it in the startup URL.
 
 - Internal Org IDs and cross-format file links navigate to qualified
   documents and sections in the active project catalog.

@@ -1,7 +1,8 @@
 D3 force engine bundled for offline use.
 Built with esbuild 0.25.12 from the pinned npm packages below.
 The entry point exports forceCenter, forceCollide, forceLink, forceManyBody,
-forceSimulation, forceX, and forceY from d3-force-3d.
+forceSimulation, forceX, and forceY from d3-force-3d. PKMS adds optional
+WebAssembly traversal of the 2D charge quadtree for uniform node strengths.
 
 d3-force-3d 3.0.2
 https://registry.npmjs.org/d3-force-3d/-/d3-force-3d-3.0.2.tgz

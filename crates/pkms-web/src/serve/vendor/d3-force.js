@@ -1496,17 +1496,69 @@ var PkmsD3 = (() => {
   }
 
   // node_modules/d3-force-3d/src/manyBody.js
-  function manyBody_default() {
+  function manyBody_default(wasm) {
     var nodes, nDim, node, random, alpha, strength = constant_default(-30), strengths, distanceMin2 = 1, distanceMax2 = Infinity, theta2 = 0.81;
     function force(_) {
       var i, n = nodes.length, tree = (nDim === 1 ? binarytree(nodes, x2) : nDim === 2 ? quadtree(nodes, x2, y2) : nDim === 3 ? octree(nodes, x2, y2, z2) : null).visitAfter(accumulate);
-      for (alpha = _, i = 0; i < n; ++i) node = nodes[i], tree.visit(apply);
+      alpha = _;
+      if (wasm?.charge_apply && nDim === 2 && uniformStrength !== undefined) {
+        acceleratedCharge(tree);
+      } else {
+        for (i = 0; i < n; ++i) node = nodes[i], tree.visit(apply);
+      }
+    }
+    var uniformStrength;
+    function acceleratedCharge(tree) {
+      // Flatten D3's own quadtree in preorder. Each entry gives the index
+      // after its subtree so the WASM loop can prune the same cells as D3.
+      var count = 0;
+      tree.visit(() => { count++; });
+      wasm.charge_allocate(nodes.length, count);
+      var bodies = new Float64Array(wasm.memory.buffer, wasm.charge_bodies(), 4 * nodes.length);
+      var cells = new Float64Array(wasm.memory.buffer, wasm.charge_cells(), 6 * count);
+      var cell = 0;
+      function flatten(branch, x0, y0, x1, y1) {
+        var index = cell++ * 6;
+        var width = x1 - x0;
+        cells[index] = branch.x;
+        cells[index + 1] = branch.y;
+        cells[index + 2] = branch.value;
+        cells[index + 3] = width * width / theta2;
+        cells[index + 5] = branch.length ? -1 : branch.next ? -2 : branch.data.index;
+        if (branch.length) {
+          var xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+          if (branch[0]) flatten(branch[0], x0, y0, xm, ym);
+          if (branch[1]) flatten(branch[1], xm, y0, x1, ym);
+          if (branch[2]) flatten(branch[2], x0, ym, xm, y1);
+          if (branch[3]) flatten(branch[3], xm, ym, x1, y1);
+        }
+        cells[index + 4] = cell;
+      }
+      if (tree._root) flatten(tree._root, tree._x0, tree._y0, tree._x1, tree._y1);
+      for (var i = 0; i < nodes.length; i++) {
+        node = nodes[i];
+        bodies[i * 4] = node.x;
+        bodies[i * 4 + 1] = node.y;
+        bodies[i * 4 + 2] = node.vx;
+        bodies[i * 4 + 3] = node.vy;
+      }
+      wasm.charge_apply(alpha, uniformStrength, distanceMin2, distanceMax2);
+      for (var i = 0; i < nodes.length; i++) {
+        node = nodes[i];
+        if (Number.isNaN(bodies[i * 4 + 2])) {
+          tree.visit(apply);
+        } else {
+          node.vx = bodies[i * 4 + 2];
+          node.vy = bodies[i * 4 + 3];
+        }
+      }
     }
     function initialize() {
       if (!nodes) return;
       var i, n = nodes.length, node2;
       strengths = new Array(n);
       for (i = 0; i < n; ++i) node2 = nodes[i], strengths[node2.index] = +strength(node2, i, nodes);
+      uniformStrength = strengths.every(value => value === strengths[0]) ? strengths[0] : undefined;
     }
     function accumulate(treeNode) {
       var strength2 = 0, q, c2, weight = 0, x3, y3, z3, i;

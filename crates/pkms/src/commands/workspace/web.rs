@@ -7,7 +7,9 @@ use crate::{
     output::OutputContext,
 };
 use anyhow::Result;
-use pkms_web::{LinkedDocument, LinkedTarget, LinkedView, NoteInventory, Project, ServeOptions};
+use pkms_web::{
+    GraphSettings, LinkedDocument, LinkedTarget, LinkedView, NoteInventory, Project, ServeOptions,
+};
 use std::path::{Path, PathBuf};
 
 pub(in crate::commands) struct View<W> {
@@ -156,6 +158,13 @@ pub(super) fn serve(
     let root = &workspace.sources[0].root;
     let runtime = config.runtime_inputs();
     let config = config.web_command_config();
+    let graph_settings = runtime.config_dir.as_ref().map(|directory| GraphSettings {
+        path: directory
+            .join("pkms")
+            .join("graph")
+            .join(format!("{}.json", args.settings_profile)),
+        import_browser: args.settings_profile == "default",
+    });
 
     let mut target = None;
     let mut initial_line = None;
@@ -178,6 +187,7 @@ pub(super) fn serve(
                     target: Some(path.to_string_lossy().into_owned()),
                     host: args.host.clone(),
                     port: args.port,
+                    graph_settings,
                 },
                 editor::open_target,
                 editor::DEFAULT_EDITOR,
@@ -209,6 +219,7 @@ pub(super) fn serve(
         target,
         host: args.host.clone(),
         port: args.port,
+        graph_settings,
     };
     pkms_web::serve_linked(
         &config,

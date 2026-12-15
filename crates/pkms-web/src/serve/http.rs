@@ -167,15 +167,24 @@ pub(crate) fn handle_connection(mut stream: TcpStream, server: &ServerState<'_>)
     let localhost = format!("localhost:{}", address.port());
     let trusted_host =
         headers.host == expected || (address.ip().is_loopback() && headers.host == localhost);
-    let editor_or_refresh = request.method == HttpMethod::Post
-        && matches!(request.path, "/open" | "/workspace/refresh");
+    let settings = request.path == "/workspace/graph-settings";
+    let local_only_post = request.method == HttpMethod::Post
+        && (settings || matches!(request.path, "/open" | "/workspace/refresh"));
     let local_post = address.ip().is_loopback()
         && trusted_host
         && headers.origin.strip_prefix("http://") == Some(headers.host.as_str())
         && (headers.site.is_empty() || headers.site == "same-origin");
     let response =
-        if (address.ip().is_loopback() && !trusted_host) || (editor_or_refresh && !local_post) {
+        if (address.ip().is_loopback() && !trusted_host) || (local_only_post && !local_post) {
             HttpResponse::status(403, "The request requires the local PKMS origin")
+        } else if settings && address.ip().is_loopback() {
+            match graph_settings_response(server, request.method, &headers, &mut reader) {
+                Ok(response) => response,
+                Err(error) => {
+                    log_request_error(&error);
+                    HttpResponse::status(500, "Could not read or save graph settings")
+                }
+            }
         } else if request.method == HttpMethod::Post
             && request.path == "/workspace/refresh"
             && server.linked.is_some()
@@ -216,6 +225,39 @@ pub(crate) fn handle_connection(mut stream: TcpStream, server: &ServerState<'_>)
             &response.body,
         )
     }
+}
+
+fn graph_settings_response(
+    server: &ServerState<'_>,
+    method: HttpMethod,
+    headers: &RequestHeaders,
+    reader: &mut impl Read,
+) -> Result<HttpResponse> {
+    let Some(settings) = server.graph_settings else {
+        return Ok(HttpResponse::not_found(
+            "Shared graph settings are unavailable",
+        ));
+    };
+    if method == HttpMethod::Post {
+        let Some(length) = headers
+            .content_length
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n <= 8 * 1024)
+        else {
+            return Ok(HttpResponse::status(400, "Invalid graph settings length"));
+        };
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body)?;
+        let Ok(update) = serde_json::from_slice::<super::settings::SettingsUpdate>(&body) else {
+            return Ok(HttpResponse::status(400, "Invalid graph settings"));
+        };
+        return HttpResponse::json(&settings.save(update)?);
+    }
+    HttpResponse::json(&serde_json::json!({
+        "preferences": settings.read()?,
+        "importLocal": settings.import_browser,
+    }))
 }
 
 pub(crate) fn response_for_viewer_request(
@@ -266,6 +308,7 @@ struct RequestHeaders {
     host: String,
     origin: String,
     site: String,
+    content_length: String,
 }
 
 fn read_headers(reader: &mut impl BufRead) -> Result<Option<RequestHeaders>> {
@@ -286,6 +329,7 @@ fn read_headers(reader: &mut impl BufRead) -> Result<Option<RequestHeaders>> {
             "host" => &mut headers.host,
             "origin" => &mut headers.origin,
             "sec-fetch-site" => &mut headers.site,
+            "content-length" => &mut headers.content_length,
             _ => continue,
         };
         if !field.is_empty() || value.trim().is_empty() {

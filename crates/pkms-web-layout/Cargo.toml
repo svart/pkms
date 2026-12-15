@@ -1,6 +1,6 @@
 [package]
 name = "pkms-web-layout"
-version = "0.2.0"
+version = "0.3.0"
 description = "Browser graph layout for the pkms web viewer"
 edition = "2024"
 license = "MIT"

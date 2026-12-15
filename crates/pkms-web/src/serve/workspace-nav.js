@@ -49,7 +49,7 @@
         document.body.prepend(graphElement);
       }
       const { mountGraph } = await import("/workspace/graph.js");
-      graph = mountGraph(graphElement);
+      graph = await mountGraph(graphElement);
       return graph;
     })().catch((error) => {
       graphMount = undefined;

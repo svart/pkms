@@ -27,7 +27,12 @@ pkms serve <uuid-or-title> --host 127.0.0.1 --port 8765
 pkms serve <uuid-or-title> --port 0
 ```
 
-`--port 0` asks the OS for a free port. On startup, text output prints the URL.
+If the requested port is in use, the viewer tries higher ports in order.
+After port 65535 it wraps to 1024 and tries the remaining unprivileged ports.
+This applies to the default port and to an explicit `--port` value.
+`--port 0` asks the OS for a free port. On startup, text output prints the URL
+with the port that was bound.
+
 JSON output prints the same startup event in structured form:
 
 ```bash
@@ -49,6 +54,13 @@ startup URL opens the global graph with no document selected. The project
 viewer binds to loopback. Its reader, search, preview, and graph use the same
 Org and Markdown catalog as the CLI. From the graph, open a document by
 double-clicking its node or using **Search**.
+
+Graph preferences are shared between loopback viewer instances, including
+instances that bind different ports. The default profile can import the old
+browser settings from the first origin where it finds them. Use
+`pkms serve --settings-profile review` for a separate, named set of graph
+preferences. Profiles are stored in the user's config directory under
+`pkms/graph/`. Refresh an open viewer to load changes saved by another instance.
 
 ## Browse linked sources
 
@@ -168,6 +180,14 @@ subtree with matching words highlighted. The browser remembers this setting.
 The project graph uses documents and Org heading IDs to show references and
 heading containment. Project and linked-workspace graphs show one node per
 canonical document.
+
+On first opening a smaller graph, the viewer gives disconnected components
+separate space. For complex connected components it groups communities into
+larger regions and uses a time-bounded search to reduce crossings between
+them. It draws that initial placement as soon as it is ready, then moves
+nodes on screen as the worker applies the saved physics settings. With
+reduced motion enabled, it draws the initial and settled positions.
+When WebAssembly is available, the worker uses it for the repulsion traversal.
 
 At 10,000 visible nodes the viewer switches to a multilevel force layout
 in a WebAssembly worker. The browser groups nearby nodes into circles

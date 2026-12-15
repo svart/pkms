@@ -2,7 +2,7 @@ const WASM_THRESHOLD = 10000;
 const LARGE_GRAPH = 100000;
 
 let engine, pending, animate, animateChange, initialAnimation, dragging, timer, revision, nodeCount;
-let lastFrame, frames;
+let lastFrame, frames, batchMs;
 
 self.onmessage = ({ data }) => {
   revision = data.revision;
@@ -27,7 +27,7 @@ async function initialize(data) {
   timer = undefined;
   engine = undefined;
   const queued = pending = {};
-  const { coordinates, motion, heat } = data;
+  const { coordinates, motion, heat, accelerate } = data;
   nodeCount = coordinates.length / 2;
   animate = motion;
   initialAnimation = motion && heat === "initial" && nodeCount < WASM_THRESHOLD;
@@ -35,19 +35,22 @@ async function initialize(data) {
   dragging = false;
   lastFrame = -Infinity;
   frames = 0;
+  // Amortize worker timer delays while still sending intermediate frames.
+  batchMs = accelerate ? (motion ? 24 : 48) : 8;
 
-  let layout;
-  if (nodeCount >= WASM_THRESHOLD) {
+  let layout, chargeWasm;
+  if (nodeCount >= WASM_THRESHOLD || accelerate) {
     try {
       const response = await fetch("/workspace/graph-layout.wasm");
       if (!response.ok) throw new Error("Graph layout WASM unavailable");
       const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());
       if (queued !== pending) return;
-      layout = wasmLayout(instance.exports, data);
+      if (nodeCount >= WASM_THRESHOLD) layout = wasmLayout(instance.exports, data);
+      else chargeWasm = instance.exports;
     } catch { /* The bundled JavaScript solver is available offline. */ }
   }
   if (queued !== pending) return;
-  engine = layout || d3Layout(data);
+  engine = layout || d3Layout(data, chargeWasm);
   pending = undefined;
   if (queued.physics) apply({ type: "physics", physics: queued.physics });
   if (queued.pin) apply(queued.pin);
@@ -79,7 +82,7 @@ function schedule(delay = 0) {
 function step() {
   timer = undefined;
   const now = performance.now();
-  const outcome = engine.advance(now + 8);
+  const outcome = engine.advance(now + (dragging ? 8 : batchMs));
   const done = outcome === 2;
   const large = engine.backend === "wasm" && nodeCount >= LARGE_GRAPH;
   // Cap copy bandwidth and intermediate frames as the coordinate buffer grows.
@@ -130,7 +133,7 @@ function wasmLayout(wasm, { coordinates, endpoints, heat, physics }) {
   };
 }
 
-function d3Layout({ coordinates, endpoints, heat, physics }) {
+function d3Layout({ coordinates, endpoints, heat, physics }, chargeWasm) {
   if (typeof PkmsD3 === "undefined") importScripts("/workspace/d3-force.js");
   const bodies = Array.from({ length: coordinates.length / 2 }, (_, i) => {
     const body = { x: coordinates[i * 2], y: coordinates[i * 2 + 1] };
@@ -149,7 +152,7 @@ function d3Layout({ coordinates, endpoints, heat, physics }) {
     .alpha(initial ? 1 : heat === "change" ? .07 : .25)
     .velocityDecay(.25)
     .force("link", PkmsD3.forceLink(links))
-    .force("charge", PkmsD3.forceManyBody())
+    .force("charge", PkmsD3.forceManyBody(chargeWasm))
     .force("center", initial ? PkmsD3.forceCenter().strength(.2) : null)
     .force("x", PkmsD3.forceX())
     .force("y", PkmsD3.forceY())

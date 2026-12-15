@@ -1,6 +1,7 @@
 //! Multilevel force layout for the workspace graph worker.
 
 use std::{cell::RefCell, mem};
+mod charge;
 
 type Point = [f32; 2];
 type Edge = [u32; 2];

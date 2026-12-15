@@ -9,6 +9,7 @@ pub(super) mod navigation;
 pub(super) mod org_html;
 pub(super) mod page;
 pub(super) mod project;
+pub(crate) mod settings;
 pub(super) mod workspace;
 
 pub(super) use http::HttpResponse;

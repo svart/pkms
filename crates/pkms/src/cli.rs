@@ -723,11 +723,27 @@ pub struct ServeArgs {
     #[arg(
         long,
         default_value_t = 8765,
-        help = "Port to bind, or 0 for any free port"
+        help = "First port to try, or 0 for an OS-assigned free port"
     )]
     pub port: u16,
+    #[arg(long, default_value = "default", value_parser = settings_profile,
+        help = "Graph settings profile shared across viewer ports")]
+    pub settings_profile: String,
     #[arg(long, help = "Open the served URL in the default browser")]
     pub open: bool,
+}
+
+#[cfg(feature = "web")]
+fn settings_profile(value: &str) -> Result<String, String> {
+    if !value.is_empty()
+        && value.len() <= 48
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Ok(value.to_ascii_lowercase());
+    }
+    Err("Use 1 to 48 letters, digits, hyphens, or underscores".into())
 }
 
 #[derive(Debug, Args)]

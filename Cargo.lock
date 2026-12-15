@@ -2898,7 +2898,7 @@ checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "pkms"
-version = "3.9.0"
+version = "3.10.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "pkms-web"
-version = "2.17.0"
+version = "2.18.0"
 dependencies = [
  "anyhow",
  "katex",
@@ -3032,7 +3032,7 @@ dependencies = [
 
 [[package]]
 name = "pkms-web-layout"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "plist"

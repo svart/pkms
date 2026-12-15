@@ -1,6 +1,7 @@
 import { createGraphPainter, createLargeGraphView, LARGE_GRAPH_SIZE, releaseLargeGraphResources } from "./graph-renderer.js";
 
 const SETTINGS_KEY = "pkms-graph-settings";
+const SETTINGS_URL = "/workspace/graph-settings";
 const DARK_DEGREES = ["#bf616a", "#65737e", "#ecbe7b", "#a3be8c", "#46d9ff", "#8fa1b3", "#c678dd", "#b48ead", "#d08770"];
 const LIGHT_DEGREES = ["#9b4552", "#66737f", "#946509", "#567541", "#16718b", "#476a84", "#9f4db6", "#7e5489", "#a95338"];
 const LEGACY_LINK_COLORS = new Map([
@@ -18,6 +19,8 @@ const LINK_DEFAULTS = {
   bibliography: ["#966224", "#dfad72"],
 };
 const LINK_COLOR_KEYS = { ordinary: "ordinaryColor", citation: "indexColor", bibliography: "bibliographyColor" };
+// Leave part of the one-second opening target for projection and painting.
+const INITIAL_SEARCH_MS = 700;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const labelSegments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
 
@@ -34,11 +37,46 @@ function truncateLabel(title, limit) {
   return title;
 }
 
-function settings() {
+function browserSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
-    return saved && typeof saved === "object" ? saved : {};
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
   } catch { return {}; }
+}
+
+async function updateSharedSettings(preferences, initialize = false) {
+  const response = await fetch(SETTINGS_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preferences, initialize }),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+}
+
+async function graphSettings() {
+  const legacy = browserSettings();
+  try {
+    const response = await fetch(SETTINGS_URL);
+    if (!response.ok) return { preferences: legacy };
+    const { preferences, importLocal } = await response.json();
+    if (preferences) return { preferences, shared: true };
+    const initial = importLocal && Object.keys(legacy).length
+      ? await updateSharedSettings(legacy, true)
+      : {};
+    return { preferences: initial, shared: true };
+  } catch {
+    return { preferences: legacy };
+  }
+}
+
+function changedSettings(previous, current) {
+  return Object.fromEntries(Object.entries(current).flatMap(([key, value]) => {
+    if (JSON.stringify(value) === JSON.stringify(previous[key])) return [];
+    if (!value || typeof value !== "object") return [[key, value]];
+    const changed = Object.entries(value).filter(([name, entry]) => entry !== previous[key]?.[name]);
+    return [[key, Object.fromEntries(changed)]];
+  }));
 }
 
 function parseRgb(value) {
@@ -51,7 +89,8 @@ function parseRgb(value) {
     ? "#" + channels.map((value) => value.toString(16).padStart(2, "0")).join("") : null;
 }
 
-function project(data, preferences, previous, source) {
+function project(data, preferences, previous, source, physics) {
+  const deadline = previous ? Infinity : performance.now() + INITIAL_SEARCH_MS;
   const useIndex = preferences.indexLinks !== false;
   const showBibliography = useIndex && preferences.bibliography;
   const nodes = [];
@@ -112,6 +151,12 @@ function project(data, preferences, previous, source) {
   }
 
   const coordinates = new Float32Array(nodes.length * 2);
+  const endpoints = used === pairs.length ? pairs : pairs.slice(0, used);
+  const scene = { nodes, byId, degree, coordinates, endpoints, links };
+  if (!previous && nodes.length < LARGE_GRAPH_SIZE) {
+    placeInitialNodes(scene, physics, deadline);
+    return scene;
+  }
   const added = new Set();
   for (const [index, node] of nodes.entries()) {
     const from = previous?.byId.get(node.id);
@@ -134,11 +179,10 @@ function project(data, preferences, previous, source) {
     coordinates[node * 2 + 1] = coordinates[neighbor * 2 + 1] + 45 * Math.sin(angle);
     added.delete(node);
   }
-  const endpoints = used === pairs.length ? pairs : pairs.slice(0, used);
-  return { nodes, byId, degree, coordinates, endpoints, links };
+  return scene;
 }
 
-function detectGroups(nodeCount, endpoints) {
+function detectGroups(nodeCount, endpoints, deadline = Infinity) {
   const neighbors = Array.from({ length: nodeCount }, () => []);
   let totalDegree = 0;
   for (let i = 0; i < endpoints.length; i += 2) {
@@ -156,9 +200,11 @@ function detectGroups(nodeCount, endpoints) {
     .sort((a, b) => groupDegrees[b] - groupDegrees[a]);
   const linksByGroup = new Map();
   // Use the local-moving phase of modularity optimization with a fixed sweep limit.
-  for (let pass = 0; pass < 12; pass++) {
+  for (let pass = 0; pass < 12 && performance.now() < deadline; pass++) {
     let moved = false;
-    for (const node of order) {
+    for (let i = 0; i < order.length; i++) {
+      if ((i & 63) === 0 && performance.now() >= deadline) break;
+      const node = order[i];
       const links = neighbors[node];
       const current = membership[node];
       groupDegrees[current] -= links.length;
@@ -193,13 +239,304 @@ function detectGroups(nodeCount, endpoints) {
   });
 }
 
+function placeInitialNodes(scene, physics, deadline) {
+  const { coordinates, degree, endpoints, nodes } = scene;
+  const count = nodes.length;
+  const parent = Int32Array.from({ length: count }, (_, i) => i);
+  const sizes = new Int32Array(count).fill(1);
+  function root(node) {
+    while (parent[node] !== node) {
+      parent[node] = parent[parent[node]];
+      node = parent[node];
+    }
+    return node;
+  }
+  for (let i = 0; i < endpoints.length; i += 2) {
+    let a = root(endpoints[i]), b = root(endpoints[i + 1]);
+    if (a === b) continue;
+    if (sizes[a] < sizes[b]) [a, b] = [b, a];
+    parent[b] = a;
+    sizes[a] += sizes[b];
+  }
+
+  const groups = scene.groups = detectGroups(count, endpoints, deadline);
+  const components = new Map();
+  const byGroup = new Map();
+  const nodeGroup = new Array(count);
+  const spacing = Math.max(26, Math.sqrt(physics.repulsion / Math.max(physics.linkStrength, .01)) * .4);
+  for (let i = 0; i < count; i++) {
+    const componentId = root(i);
+    let component = components.get(componentId);
+    if (!component) {
+      component = { groups: [], size: sizes[componentId] };
+      components.set(componentId, component);
+    }
+    // Group zero colors all isolates alike, but each has its own bounds.
+    const groupId = groups[i] || -1 - i;
+    let group = byGroup.get(groupId);
+    if (!group) {
+      group = { members: [], links: new Map(), x: 0, y: 0 };
+      byGroup.set(groupId, group);
+      component.groups.push(group);
+    }
+    group.members.push(i);
+    nodeGroup[i] = group;
+  }
+  for (let i = 0; i < endpoints.length; i += 2) {
+    const a = nodeGroup[endpoints[i]], b = nodeGroup[endpoints[i + 1]];
+    if (a === b) continue;
+    a.links.set(b, (a.links.get(b) ?? 0) + 1);
+    b.links.set(a, (b.links.get(a) ?? 0) + 1);
+  }
+
+  const ordered = [...components.values()].sort((a, b) => b.size - a.size);
+  let area = 0;
+  for (const component of ordered) {
+    const hasRegions = layoutRegions(component.groups, spacing, degree, deadline);
+    if (hasRegions) scene.accelerateLayout = true;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const group of component.groups) {
+      left = Math.min(left, group.x - group.radius);
+      top = Math.min(top, group.y - group.radius);
+      right = Math.max(right, group.x + group.radius);
+      bottom = Math.max(bottom, group.y + group.radius);
+    }
+    Object.assign(component, { left, top, width: right - left + spacing, height: bottom - top + spacing });
+    area += component.width * component.height;
+  }
+
+  // Pack whole component bounds into rows so disconnected components start
+  // outside one another, even if they contain very different numbers of nodes.
+  const rowWidth = Math.max(ordered[0]?.width ?? 0, Math.sqrt(area) * 1.2);
+  let x = 0, y = 0, rowHeight = 0, sumX = 0, sumY = 0;
+  for (const component of ordered) {
+    if (x + component.width > rowWidth) {
+      y += rowHeight;
+      x = rowHeight = 0;
+    }
+    for (const group of component.groups) {
+      const gx = x - component.left + group.x, gy = y - component.top + group.y;
+      group.members.sort((a, b) => degree[b] - degree[a]);
+      for (const [rank, index] of group.members.entries()) {
+        const radius = spacing * Math.sqrt(rank);
+        const angle = rank * GOLDEN_ANGLE;
+        coordinates[2 * index] = gx + radius * Math.cos(angle);
+        coordinates[2 * index + 1] = gy + radius * Math.sin(angle);
+        sumX += coordinates[2 * index];
+        sumY += coordinates[2 * index + 1];
+      }
+    }
+    x += component.width;
+    rowHeight = Math.max(rowHeight, component.height);
+  }
+  for (let i = 0; i < count; i++) {
+    coordinates[2 * i] -= sumX / count;
+    coordinates[2 * i + 1] -= sumY / count;
+  }
+}
+
+function layoutRegions(groups, spacing, degrees, deadline) {
+  if (groups.length < 20 || groups.length > 768 || performance.now() >= deadline) {
+    layoutCommunities(groups, spacing, deadline);
+    return false;
+  }
+  // Aggregate the fine coloring communities. Include internal links in
+  // each community's degree so a dense core is not merged due to size alone.
+  const degreesByGroup = new Map(groups.map(group => [
+    group, group.members.reduce((sum, node) => sum + degrees[node], 0),
+  ]));
+  const totalDegree = [...degreesByGroup.values()].reduce((a, b) => a + b, 0);
+  let regions = groups.map(group => ({
+    groups: [group], size: group.members.length, degree: degreesByGroup.get(group), links: new Map(),
+  }));
+  const byGroup = new Map(groups.map((group, i) => [group, regions[i]]));
+  for (const [group, region] of byGroup) {
+    for (const [neighbor, weight] of group.links) region.links.set(byGroup.get(neighbor), weight);
+  }
+
+  while (regions.length > 10 && performance.now() < deadline) {
+    let source, target;
+    let best = -Infinity;
+    for (const region of regions) {
+      for (const [neighbor, weight] of region.links) {
+        const gain = (weight - region.degree * neighbor.degree / totalDegree)
+          / Math.sqrt(region.size * neighbor.size);
+        if (gain <= best) continue;
+        best = gain;
+        source = region;
+        target = neighbor;
+      }
+    }
+    if (!source || (regions.length <= 18 && best <= 0)) break;
+    target.groups.push(...source.groups);
+    target.size += source.size;
+    target.degree += source.degree;
+    target.links.delete(source);
+    for (const [neighbor, weight] of source.links) {
+      if (neighbor === target) continue;
+      const combined = (target.links.get(neighbor) ?? 0) + weight;
+      target.links.set(neighbor, combined);
+      neighbor.links.delete(source);
+      neighbor.links.set(target, combined);
+    }
+    regions = regions.filter(region => region !== source);
+  }
+
+  if (regions.length > 18) {
+    layoutCommunities(groups, spacing, deadline);
+    return false;
+  }
+  for (const region of regions) {
+    layoutCommunities(region.groups, spacing, deadline);
+    region.radius = Math.max(...region.groups.map(g => Math.hypot(g.x, g.y) + g.radius));
+  }
+  placeRegionCenters(regions, deadline);
+  for (const region of regions) {
+    for (const group of region.groups) {
+      group.x += region.x;
+      group.y += region.y;
+    }
+  }
+  return true;
+}
+
+function placeRegionCenters(regions, deadline) {
+  // A bounded search over region positions scores the bundle crossings that
+  // are most visible in the overview. Shared region endpoints do not cross.
+  regions.sort((a, b) => b.size - a.size);
+  const position = new Map(regions.map((region, i) => [region, i]));
+  const edges = regions.flatMap((region, a) => [...region.links].flatMap(([other, weight]) => {
+    const b = position.get(other);
+    return b > a ? [{ a, b, weight: Math.sqrt(weight) }] : [];
+  }));
+  const bundles = edges.length > 64 ? edges.slice().sort((a, b) => b.weight - a.weight).slice(0, 64) : edges;
+  const pairs = [];
+  for (let i = 0; i < bundles.length; i++) {
+    for (let j = i + 1; j < bundles.length; j++) {
+      const first = bundles[i], second = bundles[j];
+      if (first.a !== second.a && first.a !== second.b && first.b !== second.a && first.b !== second.b) {
+        pairs.push([first, second]);
+      }
+    }
+  }
+  const slots = regions.map((_, i) => [
+    Math.sqrt(i) * Math.cos(i * GOLDEN_ANGLE), Math.sqrt(i) * Math.sin(i * GOLDEN_ANGLE),
+  ]);
+  const order = regions.map((_, i) => i);
+  const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const score = () => {
+    let cost = 0;
+    for (const edge of edges) {
+      const a = slots[order[edge.a]], b = slots[order[edge.b]];
+      cost += .25 * edge.weight * Math.hypot(a[0] - b[0], a[1] - b[1]);
+    }
+    for (const [first, second] of pairs) {
+      const a = slots[order[first.a]], b = slots[order[first.b]];
+      const c = slots[order[second.a]], d = slots[order[second.b]];
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) {
+        cost += first.weight * second.weight;
+      }
+    }
+    return cost;
+  };
+  let best = score();
+  for (let pass = 0; pass < 3 && performance.now() < deadline; pass++) {
+    let improved = false;
+    for (let i = 0; i < regions.length && performance.now() < deadline; i++) {
+      for (let j = i + 1; j < regions.length; j++) {
+        [order[i], order[j]] = [order[j], order[i]];
+        const cost = score();
+        if (cost < best) {
+          best = cost;
+          improved = true;
+        } else {
+          [order[i], order[j]] = [order[j], order[i]];
+        }
+      }
+    }
+    if (!improved) break;
+  }
+  let scale = 0;
+  for (let i = 0; i < regions.length; i++) {
+    const a = slots[order[i]];
+    for (let j = i + 1; j < regions.length; j++) {
+      const b = slots[order[j]];
+      const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      scale = Math.max(scale, (regions[i].radius + regions[j].radius) / distance);
+    }
+  }
+  for (let i = 0; i < regions.length; i++) {
+    const [x, y] = slots[order[i]];
+    regions[i].x = x * scale;
+    regions[i].y = y * scale;
+  }
+}
+
+function layoutCommunities(groups, spacing, deadline) {
+  groups.sort((a, b) => b.members.length - a.members.length);
+  let occupied = 0;
+  for (const [index, group] of groups.entries()) {
+    group.radius = spacing * Math.sqrt(group.members.length);
+    const distance = 1.25 * spacing * Math.sqrt(occupied);
+    group.x = distance * Math.cos(index * GOLDEN_ANGLE);
+    group.y = distance * Math.sin(index * GOLDEN_ANGLE);
+    occupied += group.members.length;
+  }
+  if (groups.length < 2 || performance.now() >= deadline) return;
+  const sweep = groups.slice();
+  const inRegion = new Set(groups);
+  // Attract along the sparse community graph, then separate overlapping
+  // groups in horizontal order. Limit work for unusually fragmented graphs.
+  const iterations = Math.min(24, Math.floor(8_000 / groups.length));
+  for (let pass = 0; pass < iterations && performance.now() < deadline; pass++) {
+    for (const a of groups) {
+      for (const [b, weight] of a.links) {
+        if (!inRegion.has(b)) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        const gap = distance - a.radius - b.radius;
+        if (gap <= 0) continue;
+        const step = Math.min(.09, weight * .008) * gap / distance;
+        a.x += dx * step;
+        a.y += dy * step;
+      }
+    }
+    for (const group of groups) {
+      group.left = group.x - group.radius;
+      group.dx = group.dy = 0;
+    }
+    sweep.sort((a, b) => a.left - b.left);
+    for (let i = 0; i < sweep.length; i++) {
+      const a = sweep[i];
+      const right = a.x + a.radius;
+      for (let j = i + 1; j < sweep.length && sweep[j].left < right; j++) {
+        const b = sweep[j];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const separation = a.radius + b.radius;
+        const squared = dx * dx + dy * dy;
+        if (squared >= separation * separation || squared === 0) continue;
+        const step = .35 * (separation / Math.sqrt(squared) - 1);
+        const share = b.members.length / (a.members.length + b.members.length);
+        a.dx -= dx * step * share;
+        a.dy -= dy * step * share;
+        b.dx += dx * step * (1 - share);
+        b.dy += dy * step * (1 - share);
+      }
+    }
+    for (const group of groups) {
+      group.x += group.dx;
+      group.y += group.dy;
+    }
+  }
+}
+
 function groupColor(group, dark) {
   if (group === 0) return (dark ? DARK_DEGREES : LIGHT_DEGREES)[1];
   const hue = (25 + (group - 1) * 137.508) % 360;
   return `hsl(${hue} 56% ${dark ? 65 : 40}%)`;
 }
 
-export function mountGraph(root) {
+export async function mountGraph(root) {
   const canvas = root.querySelector("canvas");
   const ctx = canvas.getContext("2d");
   const back = root.querySelector("[data-graph-back]");
@@ -209,7 +546,9 @@ export function mountGraph(root) {
   const error = root.querySelector("[data-graph-error]");
   const announcement = root.querySelector("[data-graph-selection]");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const preferences = settings();
+  const { preferences, shared } = await graphSettings();
+  let savedPreferences = structuredClone(preferences);
+  let savingPreferences = Promise.resolve();
   const sliders = new Map(Array.from(panel.querySelectorAll('.graph-slider input[type="range"]'),
     (input) => [input, input.closest("fieldset").dataset.settingsGroup]));
   const notesOnly = panel.querySelector('[value="notes"]');
@@ -383,7 +722,16 @@ export function mountGraph(root) {
     preferences.physics = { ...physics };
     preferences.labels = { ...labelSettings };
     preferences.view = { ...viewSettings };
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(preferences)); } catch { /* Keep tab settings. */ }
+    if (!shared) {
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(preferences)); } catch { /* Keep tab settings. */ }
+      return;
+    }
+    const next = structuredClone(preferences);
+    savingPreferences = savingPreferences.then(async () => {
+      const changed = changedSettings(savedPreferences, next);
+      if (Object.keys(changed).length) await updateSharedSettings(changed);
+      savedPreferences = next;
+    }).catch(error => console.warn("Could not save PKMS graph settings", error));
   }
 
   function queuePhysics() {
@@ -450,7 +798,7 @@ export function mountGraph(root) {
   function rebuild(liveUpdate = false) {
     stopLayout();
     const firstScene = !scene;
-    scene = project(data, preferences, scene, source.value);
+    scene = project(data, preferences, scene, source.value, physics);
     layoutHeat = firstScene ? "initial" : "change";
     const focus = visibleId(highlightId) || (firstScene ? visibleId(requestedFocus) : null);
     if (liveUpdate && !firstScene) autoFit = Boolean(cameraMotion);
@@ -565,7 +913,10 @@ export function mountGraph(root) {
       schedule();
     };
     run.onerror = () => {
-      if (run === worker) stopLayout();
+      if (run !== worker) return;
+      layoutHeat = null;
+      stopLayout();
+      schedule();
     };
     run.postMessage({
       type: "layout",
@@ -573,6 +924,7 @@ export function mountGraph(root) {
       coordinates: scene.coordinates,
       endpoints: scene.endpoints,
       motion: !reducedMotion.matches,
+      accelerate: Boolean(scene.accelerateLayout),
       heat: layoutHeat,
       physics,
     });

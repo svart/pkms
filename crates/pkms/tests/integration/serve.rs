@@ -1,7 +1,54 @@
 use super::*;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Stdio};
+
+#[test]
+fn test_serve_skips_consecutive_occupied_ports() {
+    let _server_guard = lock_server_test();
+    let (_dir, root) = setup_db();
+    let config_home = setup_test_config_home();
+    let (first, second, port) = (0..100)
+        .find_map(|_| {
+            let first = TcpListener::bind(("127.0.0.1", 0)).ok()?;
+            let port = first.local_addr().ok()?.port();
+            let second = TcpListener::bind(("127.0.0.1", port.checked_add(1)?)).ok()?;
+            let next = TcpListener::bind(("127.0.0.1", port.checked_add(2)?)).ok()?;
+            drop(next);
+            Some((first, second, port))
+        })
+        .expect("could not reserve consecutive ports for the fixture");
+    let mut child = Command::new(pkms_binary())
+        .arg("--project")
+        .arg(&root)
+        .args([
+            "serve",
+            "--port",
+            &port.to_string(),
+            "--output-format",
+            "ndjson",
+        ])
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .env_remove("PKMS_PROJECT_ROOT")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let _ = child.kill();
+    child.wait().unwrap();
+    drop((first, second));
+
+    let event: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(event["port"], port + 2);
+    assert_eq!(
+        event["url"],
+        format!("http://127.0.0.1:{}/workspace/graph", port + 2)
+    );
+}
 
 #[test]
 fn test_serve_renders_initial_note_and_linked_note() {

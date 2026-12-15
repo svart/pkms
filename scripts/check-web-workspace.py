@@ -34,6 +34,59 @@ def wait_for(check, description):
     raise AssertionError(description)
 
 
+
+def graph_preferences(url):
+    endpoint = urllib.parse.urljoin(url, "/workspace/graph-settings")
+    with urllib.request.urlopen(endpoint, timeout=3) as response:
+        return json.load(response)["preferences"] or {}
+
+
+def exercise_graph_profiles(binary, project, config):
+    def start(profile=None):
+        args = [binary, "--project", project, "serve", "--port", "0"]
+        if profile:
+            args += ["--settings-profile", profile]
+        app = subprocess.Popen(args, stdout=subprocess.PIPE, text=True,
+                               env={**os.environ, "XDG_CONFIG_HOME": str(config)})
+        servers.append(app)
+        url = urllib.parse.urlsplit(app.stdout.readline().removeprefix("Serving ").strip())
+        return f"{url.scheme}://{url.netloc}"
+
+    def save(url, origin, preferences, initialize=False):
+        request = urllib.request.Request(
+            f"{url}/workspace/graph-settings",
+            data=json.dumps({"preferences": preferences, "initialize": initialize}).encode(),
+            headers={"Origin": origin, "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            return json.load(response)
+
+    servers = []
+    try:
+        first, second, isolated = start(), start(), start("review")
+        assert len({first, second, isolated}) == 3
+        assert graph_preferences(first) == {}
+        initial = {"physics": {"gravity": 0.007}}
+        assert save(first, first, initial, initialize=True) == initial
+        assert graph_preferences(second) == initial
+        assert save(second, second, {"physics": {"gravity": 0.02}}, initialize=True) == initial
+        save(second, second, {"physics": {"repulsion": 1640}})
+        assert graph_preferences(first) == {"physics": {"gravity": 0.007, "repulsion": 1640}}
+        assert graph_preferences(isolated) == {}
+        save(isolated, isolated, {"physics": {"gravity": 0.02}})
+        assert graph_preferences(isolated) == {"physics": {"gravity": 0.02}}
+        try:
+            save(first, second, {"physics": {"gravity": 0.08}})
+        except urllib.error.HTTPError as error:
+            assert error.code == 403
+        else:
+            raise AssertionError("Another origin could modify the graph profile")
+        assert graph_preferences(first)["physics"]["gravity"] == 0.007
+    finally:
+        for app in servers:
+            app.terminate()
+            app.wait(timeout=5)
+
 def exercise(app, browser, root, screenshots):
     startup_url = app.stdout.readline().removeprefix("Serving ").strip()
     startup = urllib.parse.urlsplit(startup_url)
@@ -77,6 +130,65 @@ def exercise(app, browser, root, screenshots):
         return {"type": "pointerMove", "origin": "viewport", "x": x, "y": y, "duration": duration}
 
     down, up = {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}
+
+    # Delay the worker on a connected graph with many communities. Opening
+    # must paint its initial positions while the worker is still gated.
+    command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setEmulatedMedia", "params": {
+        "features": [{"name": "prefers-reduced-motion", "value": "no-preference"}],
+    }})
+    fixture = command("POST", "/goog/cdp/execute", {
+        "cmd": "Page.addScriptToEvaluateOnNewDocument",
+        "params": {"source": """
+          const size = 6, groups = 30;
+          const nodes = Array.from({length: size * groups}, (_, id) => ({id, title: String(id)}));
+          const edges = [];
+          for (let i = 0; i < nodes.length; i++) {
+            const start = i - i % size;
+            for (let j = i + 1; j < start + size; j++) edges.push({source: i, target: j});
+            if (i % size === 0 && i + size < nodes.length) edges.push({source: i, target: i + size});
+          }
+          const fetchPage = window.fetch.bind(window);
+          window.fetch = (input, ...args) => {
+            const path = new URL(input, location.href).pathname;
+            if (path === '/workspace/graph-data') return Promise.resolve(Response.json({
+              nodes, edges, generation: 'progressive-fixture',
+            }));
+            if (path === '/workspace/generation') return Promise.resolve(Response.json('progressive-fixture'));
+            return fetchPage(input, ...args);
+          };
+          const arc = CanvasRenderingContext2D.prototype.arc;
+          CanvasRenderingContext2D.prototype.arc = function(...args) {
+            if (this.canvas.matches('.graph-canvas')) window.fixtureSeedPainted = true;
+            return arc.apply(this, args);
+          };
+          window.Worker = class extends Worker {
+            postMessage(message) {
+              if (message.type !== 'layout') return super.postMessage(message);
+              window.fixtureAccelerates = message.accelerate;
+              window.releaseFixtureWorker = () => {
+                this.addEventListener('message', ({data}) => {
+                  if (!data.done) window.fixtureWorkerMoves = true;
+                });
+                super.postMessage(message);
+              };
+            }
+          };
+        """},
+    })["identifier"]
+    try:
+        command("POST", "/url", {"url": startup_url})
+        check("window.fixtureAccelerates && window.fixtureSeedPainted && typeof window.releaseFixtureWorker === 'function'",
+              "The community layout was not painted before its worker started")
+        assert inspect("return !window.fixtureWorkerMoves;")
+        inspect("window.releaseFixtureWorker();")
+        check("window.fixtureWorkerMoves", "The worker did not publish progressive positions")
+    finally:
+        command("POST", "/goog/cdp/execute", {
+            "cmd": "Page.removeScriptToEvaluateOnNewDocument", "params": {"identifier": fixture},
+        })
+        command("POST", "/goog/cdp/execute", {
+            "cmd": "Emulation.setEmulatedMedia", "params": {"features": []},
+        })
 
     command("POST", "/url", {"url": startup_url})
     check("""(
@@ -264,7 +376,10 @@ def exercise(app, browser, root, screenshots):
           });
         }
         postMessage(message) {
-          if (message.type === 'layout') window.fixtureLayoutsRequested.push(message.heat);
+          if (message.type === 'layout') {
+            window.fixtureLayoutsRequested.push(message.heat);
+            if (message.heat === 'initial') window.fixtureInitialLayout = message;
+          }
           if (message.physics) window.fixturePhysics.push(message.physics);
           return super.postMessage(message);
         }
@@ -367,6 +482,19 @@ def exercise(app, browser, root, screenshots):
     check("window.fixtureNodeDraws === 452 && window.fixtureLayouts > 0",
           "Full graph did not settle with every non-daily node")
     screenshot("graph.png")
+    assert inspect("""
+      const {coordinates, endpoints} = window.fixtureInitialLayout;
+      const count = coordinates.length / 2;
+      const distance = (a, b) => Math.hypot(coordinates[2*a] - coordinates[2*b],
+        coordinates[2*a+1] - coordinates[2*b+1]);
+      let linked = 0, arbitrary = 0;
+      for (let i = 0; i < endpoints.length; i += 2) {
+        const a = endpoints[i], b = endpoints[i+1];
+        linked += distance(a, b);
+        arbitrary += distance(a, (b + Math.floor(count / 2)) % count);
+      }
+      return count === 452 && coordinates.every(Number.isFinite) && linked < arbitrary / 2;
+    """), "Initial placement did not bring the fixture's linked notes together"
 
     # Advance the worker clock by one batch per tick. Check that the first
     # two snapshots arrive on consecutive batches regardless of host load.
@@ -394,6 +522,46 @@ def exercise(app, browser, root, screenshots):
           physics: {repulsion: 910, linkStrength: .06, gravity: .01, settling: .016}});
       }).finally(() => { worker.terminate(); URL.revokeObjectURL(url); });
     """), "Initial layout skipped a small graph animation batch"
+
+    # The WASM charge path must keep D3's coordinates, including when D3
+    # falls back to its own shared random source for coincident positions.
+    assert inspect("""
+      const source = `
+        let chargeCalls = 0;
+        const load = self.importScripts.bind(self);
+        const request = self.fetch.bind(self);
+        self.importScripts = path => load(new URL(path, "${location.origin}").href);
+        self.fetch = path => request(new URL(path, "${location.origin}").href);
+        const instantiate = WebAssembly.instantiate;
+        WebAssembly.instantiate = async (...args) => {
+          const loaded = await instantiate(...args);
+          const exports = loaded.instance.exports;
+          return {instance: {exports: {...exports, charge_apply: (...args) => {
+            chargeCalls++;
+            return exports.charge_apply(...args);
+          }}}};
+        };
+        importScripts("/workspace/graph-worker.js");
+        const send = self.postMessage.bind(self);
+        self.postMessage = (data, transfer) => send({...data, chargeCalls}, transfer);
+      `;
+      const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+      const settle = (accelerate) => {
+        const worker = new Worker(url);
+        return new Promise((resolve, reject) => {
+          worker.onerror = event => reject(new Error(event.message));
+          worker.onmessage = ({data}) => { if (data.done) resolve(data); };
+          worker.postMessage({type: "layout", motion: false, heat: "initial", revision: 1, accelerate,
+            coordinates: new Float32Array([0, 0, 0, 0, 40, 0, 68, 20, -35, 40, 20, -70]),
+            endpoints: new Int32Array([0, 2, 1, 2, 2, 3, 0, 4, 3, 5]),
+            physics: {repulsion: 1640, linkStrength: .09, gravity: .007, settling: .005}});
+        }).finally(() => worker.terminate());
+      };
+      return Promise.all([settle(false), settle(true)]).then(([plain, fast]) =>
+        fast.backend === "d3" && fast.chargeCalls === 600 && plain.chargeCalls === 0 &&
+          fast.coordinates.every((value, i) => value === plain.coordinates[i])
+      ).finally(() => URL.revokeObjectURL(url));
+    """), "Accelerated charge changed the D3 layout or skipped the WASM kernel"
 
     def motion_preference(value):
         command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setEmulatedMedia", "params": {
@@ -464,7 +632,8 @@ def exercise(app, browser, root, screenshots):
     assert inspect("return document.querySelector('#graph-scroll-sensitivity').valueAsNumber;") == 25
     check_wheel_zoom(.0015)
     send_keys("#graph-scroll-sensitivity", "\ue010")  # End
-    assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).view.scrollSensitivity;") == 100
+    wait_for(lambda: graph_preferences(url).get("view", {}).get("scrollSensitivity") == 100,
+             "Scroll sensitivity was not saved")
     check_wheel_zoom(.006)
     assert inspect("""
       return Array.from(document.querySelectorAll('.graph-physics input'), slider => slider.valueAsNumber);
@@ -483,10 +652,12 @@ def exercise(app, browser, root, screenshots):
     chosen = inspect("return document.getElementById('graph-repulsion').valueAsNumber;")
     assert chosen > 1100
     assert inspect("return document.querySelector('output[for=graph-repulsion]').textContent;") == str(chosen)
-    assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).physics.repulsion;") == chosen
+    wait_for(lambda: graph_preferences(url).get("physics", {}).get("repulsion") == chosen,
+             "Repulsion was not saved")
     click("[data-reset-physics]")
     check("window.fixturePhysics.at(-1)?.repulsion === 910", "Reset did not restore the worker physics")
-    assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).physics.repulsion;") == 910
+    wait_for(lambda: graph_preferences(url).get("physics", {}).get("repulsion") == 910,
+             "Reset repulsion was not saved")
     click("[name=graph-nodes][value=notes]")
     check("window.fixtureNodeDraws === 451", "Notes-only scope still drew the heading node")
     click("[name=graph-dailies]")
@@ -497,15 +668,15 @@ def exercise(app, browser, root, screenshots):
     send_keys("#graph-label-zoom", "\ue010")  # End
     check("window.fixtureLabels.length === 0", "Canvas labels ignored the minimum zoom")
     send_keys("#graph-label-zoom", "\ue011")
-    assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).labels;") == {"zoom": 0, "length": 4}
+    wait_for(lambda: graph_preferences(url).get("labels") == {"zoom": 0, "length": 4},
+             "Label settings were not saved")
     screenshot("settings.png")
     click("[data-graph-settings]")
     assert inspect("return !document.querySelector('.graph-settings').matches(':popover-open');")
     click(".graph-actions .theme-toggle")
-    assert inspect("""
-      const value = JSON.parse(localStorage.getItem('pkms-graph-settings'));
-      return value.notesOnly && value.dailies && localStorage.getItem('pkms-theme') === 'dark';
-    """)
+    preferences = graph_preferences(url)
+    assert preferences["notesOnly"] and preferences["dailies"]
+    assert inspect("return localStorage.getItem('pkms-theme') === 'dark';")
     click("[data-graph-back]")
     check("location.pathname === '/' && !document.body.classList.contains('pkms-graph-visible')", "Back did not return to the reader")
     assert inspect("return window.fixtureCanvas.width === 0;")
@@ -621,6 +792,7 @@ def exercise(app, browser, root, screenshots):
 
     click("[data-graph-settings]")
     click(groups)
+    wait_for(lambda: graph_preferences(url).get("coloring") == "groups", "Group coloring was not saved")
     command("POST", "/refresh", {})
     check("document.body.classList.contains('pkms-graph-visible')", "Reload did not restore the graph")
     click("[data-graph-settings]")
@@ -649,6 +821,9 @@ def exercise(app, browser, root, screenshots):
     ))
     check("window.layoutBackends.some(([name, count]) => name === 'wasm' && count >= 10000)",
           "The served WASM worker did not settle the large graph")
+    # The catalog refresh preserves the camera. Fit the newly expanded graph
+    # before checking overview rendering.
+    send_keys(".graph-canvas", "\ue00c")
     check("Number(document.querySelector('.graph-canvas').dataset.renderedClusters) > 0",
           "The large graph did not draw any overview clusters")
     screenshot("large-graph.png")
@@ -660,7 +835,7 @@ def exercise(app, browser, root, screenshots):
           "The large graph surface remained active after filtering")
 
 
-def exercise_project_links(binary, browser, root):
+def exercise_project_links(binary, browser, root, config):
     root.mkdir()
     (root / "README.md").write_text("# Start\n\n[Guide](guide.md)\n")
     (root / "guide.md").write_text("# Guide\n")
@@ -676,7 +851,7 @@ def exercise_project_links(binary, browser, root):
     }))
     app = subprocess.Popen([binary, "--project", root, "serve", "--port", "0"],
                            stdout=subprocess.PIPE, text=True,
-                           env={**os.environ, "XDG_CONFIG_HOME": str(root)})
+                           env={**os.environ, "XDG_CONFIG_HOME": str(config)})
     driver, session = browser
 
     def command(method, path, payload=None):
@@ -749,7 +924,8 @@ def exercise_project_links(binary, browser, root):
         click("[data-color-default]")
         assert inspect(f"return document.querySelector('{code}').validity.valid;")
         click(apply)
-        assert inspect("return JSON.parse(localStorage.getItem('pkms-graph-settings')).ordinaryColor;") == "auto"
+        wait_for(lambda: graph_preferences(start).get("ordinaryColor") == "auto",
+                 "Reset link color was not saved")
         click("[name=graph-arrows]")
         check("window.linkStrokes?.length === 3 && window.linkStrokes.every(([, segments]) => segments === 1)",
               "Turning off arrowheads removed links or left arrows")
@@ -757,6 +933,7 @@ def exercise_project_links(binary, browser, root):
         check("window.nodeArcs === 3 && window.linkStrokes?.length === 1"
               " && document.querySelector('[name=graph-bibliography]').disabled",
               "Turning off the index did not restore the ordinary graph")
+        wait_for(lambda: graph_preferences(start).get("indexLinks") is False, "Index setting was not saved")
         command("POST", "/refresh", {})
         check("window.nodeArcs === 3 && window.linkStrokes?.length === 1"
               " && !document.querySelector('[name=graph-index]').checked"
@@ -910,6 +1087,7 @@ def main():
     with (
         tempfile.TemporaryDirectory(prefix="pkms-workspace-") as temp,
         tempfile.TemporaryDirectory(prefix="pkms-browser-profile-") as chrome_profile,
+        tempfile.TemporaryDirectory(prefix="pkms-browser-config-") as config,
     ):
         root = Path(temp)
         (root / "start.org").write_text(note(0, "Field notebook",
@@ -934,9 +1112,11 @@ def main():
             (root / f"{i}.org").write_text(note(i, f"Fixture {i}", body))
         (root / "daily").mkdir()
         (root / "daily" / "fixture.org").write_text(note(501, "Daily fixture"))
+        with tempfile.TemporaryDirectory(prefix="pkms-graph-config-") as fixture_config:
+            exercise_graph_profiles(args.binary.resolve(), root, fixture_config)
         app = subprocess.Popen(
             [args.binary.resolve(), "--project", root, "serve", "--port", "0"],
-            stdout=subprocess.PIPE, text=True, env={**os.environ, "XDG_CONFIG_HOME": str(root)},
+            stdout=subprocess.PIPE, text=True, env={**os.environ, "XDG_CONFIG_HOME": config},
         )
         with socket.socket() as free_port:
             free_port.bind(("127.0.0.1", 0))
@@ -970,7 +1150,8 @@ def main():
                 ]}
             }}})["sessionId"]
             exercise(app, (driver, session), root, args.screenshots)
-            exercise_project_links(args.binary.resolve(), (driver, session), root / "project")
+            exercise_project_links(args.binary.resolve(), (driver, session), root / "project",
+                                   Path(config) / "link-test")
             exercise_linked_sources(args.binary.resolve(), (driver, session), root / "linked")
             rag = subprocess.run([args.binary.resolve(), "rag", "--help"], capture_output=True)
             if rag.returncode == 0:
